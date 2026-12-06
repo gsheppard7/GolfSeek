@@ -198,7 +198,8 @@ export function buildFeatureGeometry(
   if (!faces.length) return null;
   const vertices2d = triangulationVertices(feature);
   const positions = new Float32Array(faces.length * 9);
-  const liftM = 0.35;
+  // The drawn mesh is about 3 m. A smaller lift disappears under those triangles.
+  const liftM = 2.5;
   let offset = 0;
   for (const face of faces) {
     for (const vertexIndex of face) {

@@ -1,0 +1,8 @@
+{
+"type": "FeatureCollection",
+"name": "sand-ridge-holes",
+"properties": { "course_id": "sand-ridge", "verified_extent": false, "holes_traced": [ 18 ], "note": "The first traced polygons were labeled hole 1 Overture. On 2026-12-06 they were identified in QGIS as hole 18. Scorecard name Split, par 5. Hole 1 still needs to be drawn. Verified stays false until all 18 are checked." },
+"features": [
+
+]
+}
