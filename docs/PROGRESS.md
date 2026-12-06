@@ -41,7 +41,7 @@ Viewer integration for resting clouds, phone tracking, field validation, drone b
 
 ## Next task
 
-No runnable overnight task until `T14` (person verifies Sand Ridge extent) or `T20` (field inputs) is unblocked. `T14` remains blocked on a person.
+`T21` checks that holes 1 through 18 are numbered on the playing corridors. Those corridors are currently `class` `rough` because the color draft mislabeled them. T21 retags only the numbered ones to `fairway`. If a number is missing, that task blocks itself and the overnight run stops. `T14` and `T20` stay blocked.
 
 ## Handoff
 

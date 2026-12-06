@@ -113,14 +113,14 @@ function FeatureOverlayMeshes({
   return (
     <>
       {items.map(({ feature, geometry, color }) => (
-        <mesh key={feature.id} geometry={geometry}>
-          <meshStandardMaterial
+        <mesh key={feature.id} geometry={geometry} renderOrder={10}>
+          <meshBasicMaterial
             color={color}
             transparent
-            opacity={0.55}
+            opacity={0.72}
+            depthTest={false}
             depthWrite={false}
-            roughness={1}
-            metalness={0}
+            side={THREE.DoubleSide}
           />
         </mesh>
       ))}

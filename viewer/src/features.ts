@@ -38,11 +38,11 @@ const CLASS_ALIASES: Record<string, KnownSurfaceClass> = {
 export const SURFACE_COLORS: Record<KnownSurfaceClass, string> = {
   tee: "#5bd0a7",
   green: "#3ccb6f",
-  fairway: "#5ca84a",
-  rough: "#3f6b35",
-  bunker: "#e8cf8e",
-  water: "#3d7ee8",
-  tree_canopy: "#2f5a32",
+  fairway: "#39ff14",
+  rough: "#168a32",
+  bunker: "#ffe14a",
+  water: "#3aa0ff",
+  tree_canopy: "#0d5c28",
   cart_path: "#9a9a9a",
   unknown: "#d070c8",
 };
