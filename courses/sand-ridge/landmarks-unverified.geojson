@@ -1,0 +1,50 @@
+{
+  "type": "FeatureCollection",
+  "name": "sand-ridge-landmarks-unverified",
+  "non_authoritative": true,
+  "verified_extent": false,
+  "eighteen_holes_confirmed": false,
+  "purpose": "Visual registration check for the working AOI. Not a survey. No hole numbers. Do not copy into features.geojson or set courses/sand-ridge/config.json verified to true.",
+  "working_extent_note": "The meter rectangle in config.json was expanded beyond OSIP tile N2320680 (2006) for coverage; it is still not an 18-hole boundary. Individual holes were not traced or confirmed.",
+  "imagery_support": {
+    "display_texture": {
+      "source": "Ohio OSIP osip_most_current ImageServer exportImage",
+      "retrieved_utc": "2026-12-06T05:52:14.962025+00:00",
+      "sidecar": "data/raw/sand-ridge/imagery/osip-export.json",
+      "export_pixels": "4000 x 3673 at about 2.58 US survey feet per pixel (service size cap)",
+      "footprint_at_aoi_center": "gea_2025, LowPS 0.5 ft (native frame name only; the export is coarser)",
+      "also_listed": "gea_2017_6in (inactive footprint at AOI center)",
+      "resampled_onto_grid": "bilinear to 1 m for display only; texture_coverage_fraction 1 on last prepare"
+    },
+    "reference_only": {
+      "tile": "N2320680",
+      "capture": "March–April 2006 leaf-off natural color, 1 ft state plane",
+      "role": "Shows clubhouse and part of the course; fairways continue past north and west edges; prepare does not drape it"
+    },
+    "elevation": {
+      "source": "USGS 3DEP 1 m DEM OH_Statewide_Phase1_2019_B19",
+      "vertical": "NAVD88 meters per product definition, not a local benchmark"
+    },
+    "limits": "Imagery dates and footprints can differ from today's course. Clubhouse position is a published map point for pipeline checks, not independently surveyed here."
+  },
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [-81.205, 41.535]
+      },
+      "properties": {
+        "label": "published clubhouse check",
+        "role": "visual_registration",
+        "crs_horizontal": "EPSG:26917",
+        "easting_m": 482899.343,
+        "northing_m": 4598170.19,
+        "inside_working_aoi": true,
+        "elevation_analysis_grid_m": 364.23,
+        "elevation_note": "Bilinear sample of elevation.bin on the 1 m analysis grid from the last prepare run. Not a benchmark occupation.",
+        "wgs84_transform_note": "EPSG:4326 from NAD83 UTM via PROJ null NAD83-to-WGS84 step; about one meter uncertainty vs a true WGS84 survey in this area."
+      }
+    }
+  ]
+}

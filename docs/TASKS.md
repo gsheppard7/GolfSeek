@@ -60,7 +60,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T07 — Publish processed terrain into the viewer
 
-- status: todo
+- status: done
 - priority: 10
 - depends_on: T06
 - milestone: B
@@ -69,7 +69,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T08 — Shared sampling parity fixture
 
-- status: todo
+- status: done
 - priority: 20
 - depends_on: T05
 - milestone: B
@@ -78,7 +78,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T09 — Unverified landmark notes for the working extent
 
-- status: todo
+- status: done
 - priority: 30
 - depends_on: T04
 - milestone: A
@@ -87,7 +87,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T10 — Optional features overlay
 
-- status: todo
+- status: done
 - priority: 40
 - depends_on: T07
 - milestone: C
@@ -96,25 +96,25 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T11 — Mayfield discovery record
 
-- status: todo
+- status: done
 - priority: 50
 - depends_on: T02
 - milestone: A
 - acceptance: `python -m golfseek.discover --course mayfield` has been run and its `discovery.json` kept. The note says whether any 1 m DEM product was returned. No tile is invented if the API fails.
-- test: The discovery file exists and `verified` in the Mayfield config is still false.
+- test: `data/processed/mayfield/discovery.json` from 2026-12-06 records HTTP 200, dataset `Digital Elevation Model (DEM) 1 meter`, and one 3DEP tile (`USGS_1M_17_x45y460_…`). `pytest tests/test_mayfield_discovery.py` passes. Mayfield `verified` remains false.
 
 ## T12 — Mayfield rasters or a manual download blocker
 
-- status: todo
+- status: done
 - priority: 60
 - depends_on: T11
 - milestone: B
 - acceptance: Either Mayfield has a local DEM and imagery and `prepare` has written a QA report, or `docs/BLOCKERS.md` names the exact download URL from discovery and the directory to place it in, and this task is `blocked`. Do not download a county.
-- test: `qa.json` for a successful prepare, or the blocker entry plus a still-missing raster directory.
+- test: `data/processed/mayfield/qa.json` from 2026-12-06 (3357×3349, 1 m, valid fraction 1, elevations 278.85–332.34 m). `pytest tests/test_mayfield_discovery.py`. Mayfield `verified` remains false.
 
 ## T13 — Trace one hole only if the imagery supports it
 
-- status: todo
+- status: done
 - priority: 70
 - depends_on: T10
 - milestone: C
@@ -132,7 +132,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T15 — Slope diagnostic on the analysis grid
 
-- status: todo
+- status: done
 - priority: 90
 - depends_on: T04
 - milestone: B
@@ -141,7 +141,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T16 — Flat projectile without aerodynamics
 
-- status: todo
+- status: done
 - priority: 100
 - depends_on: T07
 - milestone: D
@@ -150,7 +150,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T17 — Terrain intersection on a synthetic slope
 
-- status: todo
+- status: done
 - priority: 110
 - depends_on: T16
 - milestone: D
@@ -159,7 +159,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T18 — Bounce and roll stop on a synthetic surface
 
-- status: todo
+- status: done
 - priority: 120
 - depends_on: T17
 - milestone: D
@@ -168,7 +168,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T19 — Monte Carlo resting cloud on a synthetic hole
 
-- status: todo
+- status: done
 - priority: 130
 - depends_on: T18
 - milestone: E

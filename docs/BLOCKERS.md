@@ -12,10 +12,6 @@ The 2006 tile `N2320680` does not cover the whole course. The OSIP export used f
 
 Hole numbers and bunker outlines need a scorecard check or tracing the agent is willing to defend from the imagery date. There is no club-provided survey in the repo. Do not fetch private course data.
 
-## B3 — Mayfield has no local rasters
-
-Expected once `T12` either prepares them or writes the concrete manual URL here. Until then this note is the reminder: do not invent a Mayfield surface.
-
 ## B4 — Phone, field, and drone inputs do not exist
 
 There are no consented videos, launch-monitor shots, or drone approvals in the repo. Task `T20` stays blocked. Do not synthesize a phone pipeline to fill the gap.

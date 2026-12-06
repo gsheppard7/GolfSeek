@@ -2,6 +2,12 @@ import { useEffect, useMemo } from "react";
 import { Canvas, type ThreeEvent, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
+import {
+  buildFeatureGeometry,
+  parseFeatureCollection,
+  SURFACE_COLORS,
+  type ParsedFeaturePolygon,
+} from "./features";
 import { sampleGrid, type Manifest, type Sample } from "./geo";
 
 function axisSamples(count: number, stride: number): number[] {
@@ -77,6 +83,51 @@ function CameraRig({
   return null;
 }
 
+function FeatureOverlayMeshes({
+  manifest,
+  elevation,
+  mask,
+  features,
+}: {
+  manifest: Manifest;
+  elevation: Float32Array;
+  mask: Uint8Array;
+  features: ParsedFeaturePolygon[];
+}) {
+  const items = useMemo(
+    () =>
+      features
+        .map((feature) => {
+          const geometry = buildFeatureGeometry(manifest, elevation, mask, feature);
+          if (!geometry) return null;
+          return {
+            feature,
+            geometry,
+            color: SURFACE_COLORS[feature.canonicalClass],
+          };
+        })
+        .filter((item): item is NonNullable<typeof item> => item !== null),
+    [manifest, elevation, mask, features],
+  );
+  if (!items.length) return null;
+  return (
+    <>
+      {items.map(({ feature, geometry, color }) => (
+        <mesh key={feature.id} geometry={geometry}>
+          <meshStandardMaterial
+            color={color}
+            transparent
+            opacity={0.55}
+            depthWrite={false}
+            roughness={1}
+            metalness={0}
+          />
+        </mesh>
+      ))}
+    </>
+  );
+}
+
 export function TerrainView({
   manifest,
   elevation,
@@ -84,6 +135,7 @@ export function TerrainView({
   texture,
   exaggeration,
   topDown,
+  featuresGeoJson,
   onSample,
 }: {
   manifest: Manifest;
@@ -92,6 +144,7 @@ export function TerrainView({
   texture: THREE.Texture;
   exaggeration: number;
   topDown: boolean;
+  featuresGeoJson: unknown | null;
   onSample: (sample: Sample, meshElevation: number) => void;
 }) {
   const geometry = useMemo(
@@ -104,6 +157,10 @@ export function TerrainView({
     if (!box) return [0, 0, 0];
     return [(box.min.x + box.max.x) / 2, 0, (box.min.z + box.max.z) / 2];
   }, [geometry]);
+  const featurePolygons = useMemo(
+    () => (featuresGeoJson ? parseFeatureCollection(manifest, featuresGeoJson) : []),
+    [manifest, featuresGeoJson],
+  );
 
   function handleClick(event: ThreeEvent<MouseEvent>) {
     event.stopPropagation();
@@ -123,6 +180,12 @@ export function TerrainView({
         <mesh geometry={geometry} onClick={handleClick}>
           <meshStandardMaterial map={texture} roughness={1} metalness={0} />
         </mesh>
+        <FeatureOverlayMeshes
+          manifest={manifest}
+          elevation={elevation}
+          mask={mask}
+          features={featurePolygons}
+        />
       </group>
       <mesh position={[center[0], 40, -50]} rotation={[-Math.PI / 2, 0, 0]}>
         <coneGeometry args={[14, 48, 10]} />

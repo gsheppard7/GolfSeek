@@ -2,7 +2,7 @@
 
 Local terrain for Sand Ridge Golf Club, Chardon, Ohio. This milestone builds a georeferenced elevation grid and a browser viewer. It does not estimate ball flight.
 
-The same commands work for another course. Mayfield Country Club has a config and no rasters yet.
+The same commands work for another course. Mayfield Country Club has a config, local DEM and OSIP imagery under `data/raw/mayfield/`, and a prepared package under `data/processed/mayfield/` when you have run the commands below.
 
 ## Setup
 
@@ -24,6 +24,7 @@ cd viewer && npm install && cd ..
 | `data/raw/<course>/imagery/*.tif` | Orthophotos draped on that grid. |
 | `data/raw/<course>/imagery-2006/` | Older imagery kept for reference. Prepare does not drape it. |
 | `data/processed/<course>/` | Analysis grid, texture, manifest, QA. Gitignored. |
+| `viewer/public/courses/<course>/` | Symlinks or copies of the viewer files from processed. Gitignored. |
 | `courses/<course>/config.json` | AOI, CRS, and those paths. |
 
 Sand Ridge's DEM is already linked:
@@ -41,7 +42,9 @@ source .venv/bin/activate
 python -m golfseek.discover --course sand-ridge
 python -m golfseek.fetch_imagery --course sand-ridge
 python -m golfseek.prepare --course sand-ridge
+python -m golfseek.publish --course sand-ridge
 pytest
+cd viewer && npm run test:parity
 cd viewer && npm run dev
 ```
 
@@ -58,9 +61,11 @@ Open http://localhost:5173 . Another course is `http://localhost:5173/?course=ma
 - `valid-mask.bin` — uint8, 1 = valid
 - `terrain.tif` — same grid, nodata −999999, for QGIS
 - `texture.png` and `hillshade.png` — display only
-- `qa.json` — bounds, relief, timing
+- `qa.json` — bounds, relief, slope rise-over-run summary, timing
 
 Exit code 2 means the package was written but the AOI is not fully covered or the grid contains nodata.
+
+`publish` writes `manifest.json`, `elevation.bin`, `valid-mask.bin`, `texture.png`, `hillshade.png`, `qa.json`, and `discovery.json` from `data/processed/<course>/` into `viewer/public/courses/<course>/`, plus `features.geojson` when prepare copied one. On macOS and Linux the default is symlinks so the large binaries are not duplicated; pass `--copy` to materialize files (default on Windows). Re-run publish after prepare whenever the grid or textures change.
 
 ## Course extent
 
@@ -71,7 +76,7 @@ Exit code 2 means the package was written but the AOI is not fully covered or th
 
 The working rectangle is the 2006 tile plus about 1.5 km west and about 1.3 km north, stopped 20 m inside the DEM. It is stored in UTM so a longitude/latitude envelope cannot grow it. A look at the draped orthophoto shows maintained golf ground inside that rectangle, with woods and a lake beyond the holes. Holes were not numbered or traced, so this is not a claim that all 18 holes were checked one by one.
 
-Mayfield's config is only a provisional window around published coordinates near 41.515 N, 81.509 W. Nothing has been downloaded for it. Put GeoTIFFs in `data/raw/mayfield/{dem,imagery}` and run the same three commands with `--course mayfield`.
+Mayfield's config is a provisional window around published coordinates near 41.515 N, 81.509 W. The USGS tile is `USGS 1 Meter 17 x45y460 OH_Statewide_Phase1_2019_B19` in `data/raw/mayfield/dem/`. Run discover (refresh inventory), `fetch_imagery`, `prepare`, and `publish` with `--course mayfield` the same way as Sand Ridge. `verified` stays false until a person checks every hole.
 
 ## Coordinates
 
@@ -96,7 +101,9 @@ The drawn mesh steps every 3 m. Hills are true relative height at exaggeration 1
 
 On this Mac (Apple M4 Pro, 24 GB, Python 3.12.0) `prepare` for Sand Ridge took 8.4 s. The grid is 3100×2838, every cell valid, elevations 346.43–393.62 m, texture covering every cell. The DEM read was a direct window; the source tiepoint was 0.049 mm off the integer grid and was not resampled.
 
-`pytest` covers pixel centers versus GeoTIFF corners, north-to-south rows, the south-positive Z axis, yard conversion, a NAD83/UTM round trip, flat and sloped sampling, refusal to interpolate across nodata, hillshade light direction, binary shape, image-to-grid alignment on a synthetic fixture, a nodata gap exiting 2, and refusal to upsample. Synthetic fixtures are labeled test-only and are not served as Sand Ridge.
+`pytest` covers pixel centers versus GeoTIFF corners, north-to-south rows, the south-positive Z axis, yard conversion, a NAD83/UTM round trip, flat and sloped sampling, refusal to interpolate across nodata, hillshade light direction, slope QA on a synthetic plane (±0.002 rise over run), binary shape, image-to-grid alignment on a synthetic fixture, a nodata gap exiting 2, and refusal to upsample. Synthetic fixtures are labeled test-only and are not served as Sand Ridge.
+
+`tests/fixtures/sampling_parity.json` is the shared grid for Python `sample_height` and the viewer bilinear rule. Run `pytest tests/test_sampling_parity.py` and `cd viewer && npm run test:parity` together when you change `src/golfseek/sample.py` or `viewer/src/geo.ts`.
 
 A published clubhouse coordinate (−81.205, 41.535) lands inside the grid at about 364.2 m. That checks the pipeline. It is not a benchmark.
 
@@ -123,7 +130,8 @@ OSIP tiles can also be saved by hand from https://gis1.oit.ohio.gov/geodatadownl
 - Hillshade (2 m contour ticks) versus orthophoto.
 - Click: longitude, latitude, UTM, and 1 m elevation. Changing exaggeration does not change those numbers.
 - East–west profile of the clicked row.
-- Missing `manifest.json` shows the prepare command instead of a fake course.
+- Missing `manifest.json` shows the prepare and publish commands instead of a fake course.
+- When `features.geojson` is published with the course, semi-transparent surface polygons drape on the terrain. They do not change click elevation. Unknown `class` values still draw with an unknown style.
 
 ## Not done, on purpose
 

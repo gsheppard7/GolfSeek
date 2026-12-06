@@ -35,7 +35,7 @@ from shapely.geometry import box
 from golfseek.config import ConfigError, find_root, load_course
 from golfseek.crsutil import aoi_bounds, bounds_to_crs, linear_unit_to_meters, to_pyproj, transform_xy
 from golfseek.grid import GridSpec, grid_from_edges
-from golfseek.shade import hillshade_image
+from golfseek.shade import hillshade_image, slope_summary
 
 TIF_NODATA = -999999.0
 
@@ -514,6 +514,7 @@ def prepare(root: Path, course_id: str) -> int:
         "resampled_elevation": manifest["resampled_elevation"],
         "dem_methods": [item["method"] for item in dem_reports],
         "verified_extent": manifest["verified_extent"],
+        "slope_rise_over_run": slope_summary(elevation, valid, grid.spacing),
     }
     (out_dir / "qa.json").write_text(json.dumps(qa, indent=2))
     print(

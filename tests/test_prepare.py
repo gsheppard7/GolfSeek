@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 import numpy as np
@@ -79,6 +80,22 @@ def _synthetic_arrays():
     return elevation, color
 
 
+def test_prepare_slope_summary_matches_synthetic_plane(tmp_path: Path):
+    """Plane z = 200 + easting + 0.25 * northing → known rise over run on the 1 m grid."""
+    elevation, color = _synthetic_arrays()
+    _write_course(tmp_path, elevation, color)
+    assert prepare(tmp_path, "fixture") == 0
+    qa = json.loads((tmp_path / "data" / "processed" / "fixture" / "qa.json").read_text())
+    slope = qa["slope_rise_over_run"]
+    expected = math.sqrt(1.0**2 + 0.25**2)
+    tolerance = 0.002
+    assert slope["min"] == pytest.approx(expected, abs=tolerance)
+    assert slope["max"] == pytest.approx(expected, abs=tolerance)
+    assert slope["percentile_95"] == pytest.approx(expected, abs=tolerance)
+    assert slope["sample_cells"] == 18 * 18
+    assert "ruts" in slope["note"]
+
+
 def test_prepare_axis_binary_and_image_alignment(tmp_path: Path):
     elevation, color = _synthetic_arrays()
     _write_course(tmp_path, elevation, color)
@@ -112,6 +129,18 @@ def test_prepare_axis_binary_and_image_alignment(tmp_path: Path):
     assert image.shape[2] == 4
     assert manifest["origin_pixel_center_m"]["easting"] == pytest.approx(10.5)
     assert manifest["bounds_wgs84"]["west"] < manifest["bounds_wgs84"]["east"]
+    assert not (out / "features.geojson").is_file()
+
+
+def test_prepare_copies_features_geojson_when_present(tmp_path: Path):
+    elevation, color = _synthetic_arrays()
+    _write_course(tmp_path, elevation, color)
+    feature_doc = {"type": "FeatureCollection", "features": []}
+    (tmp_path / "courses" / "fixture" / "features.geojson").write_text(json.dumps(feature_doc))
+    assert prepare(tmp_path, "fixture") == 0
+    out = tmp_path / "data" / "processed" / "fixture"
+    copied = json.loads((out / "features.geojson").read_text())
+    assert copied == feature_doc
 
 
 def test_prepare_nodata_exits_with_gaps(tmp_path: Path):

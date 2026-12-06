@@ -1,3 +1,4 @@
+README.md
 pyproject.toml
 src/golfseek/__init__.py
 src/golfseek/config.py
@@ -6,6 +7,7 @@ src/golfseek/discover.py
 src/golfseek/fetch_imagery.py
 src/golfseek/grid.py
 src/golfseek/prepare.py
+src/golfseek/publish.py
 src/golfseek/sample.py
 src/golfseek/shade.py
 src/golfseek.egg-info/PKG-INFO
@@ -14,4 +16,9 @@ src/golfseek.egg-info/dependency_links.txt
 src/golfseek.egg-info/requires.txt
 src/golfseek.egg-info/top_level.txt
 tests/test_grid_and_sample.py
+tests/test_landmark_notes.py
+tests/test_overnight_runtime.py
+tests/test_overnight_status.py
 tests/test_prepare.py
+tests/test_publish.py
+tests/test_sampling_parity.py

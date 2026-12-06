@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import * as THREE from "three";
 import { TerrainView } from "./Terrain";
+import { parseFeatureCollection } from "./features";
 import {
   metersToFeet,
   metersToYards,
@@ -14,6 +15,7 @@ type Loaded = {
   mask: Uint8Array;
   ortho: THREE.Texture;
   hillshade: THREE.Texture;
+  featuresGeoJson: unknown | null;
 };
 
 async function loadCourse(courseId: string): Promise<Loaded> {
@@ -22,11 +24,11 @@ async function loadCourse(courseId: string): Promise<Loaded> {
   const manifestText = await manifestResponse.text();
   if (!manifestResponse.ok || !manifestText.trim().startsWith("{")) {
     throw new Error(
-      `No prepared terrain for "${courseId}". From the repo root run: python -m golfseek.prepare --course ${courseId}`,
+      `No prepared terrain for "${courseId}". From the repo root run: python -m golfseek.prepare --course ${courseId} then python -m golfseek.publish --course ${courseId}`,
     );
   }
   const manifest = JSON.parse(manifestText) as Manifest;
-  const [elevationBuffer, maskBuffer, ortho, hillshade] = await Promise.all([
+  const [elevationBuffer, maskBuffer, ortho, hillshade, featuresGeoJson] = await Promise.all([
     fetch(`${base}/elevation.bin`).then((response) => {
       if (!response.ok) throw new Error("elevation.bin is missing");
       return response.arrayBuffer();
@@ -37,6 +39,15 @@ async function loadCourse(courseId: string): Promise<Loaded> {
     }),
     loadTexture(`${base}/texture.png`),
     loadTexture(`${base}/hillshade.png`),
+    fetch(`${base}/features.geojson`)
+      .then(async (response) => {
+        if (response.status === 404) return null;
+        if (!response.ok) return null;
+        const text = await response.text();
+        if (!text.trim()) return null;
+        return JSON.parse(text) as unknown;
+      })
+      .catch(() => null),
   ]);
   const elevation = new Float32Array(elevationBuffer);
   const mask = new Uint8Array(maskBuffer);
@@ -46,7 +57,7 @@ async function loadCourse(courseId: string): Promise<Loaded> {
       `Grid file size does not match the manifest (${elevation.length} and ${mask.length} cells, expected ${expected}).`,
     );
   }
-  return { manifest, elevation, mask, ortho, hillshade };
+  return { manifest, elevation, mask, ortho, hillshade, featuresGeoJson };
 }
 
 function loadTexture(url: string): Promise<THREE.Texture> {
@@ -96,6 +107,9 @@ export function App() {
   }, [courseId]);
 
   const manifest = loaded?.manifest;
+  const featureSummary = loaded
+    ? summarizeFeatures(loaded.manifest, loaded.featuresGeoJson)
+    : null;
   return (
     <div className="app">
       <aside className="panel">
@@ -153,6 +167,13 @@ export function App() {
               Drawing is {manifest.render_spacing_m} m. Elevations below are the {manifest.output_resolution_m} m
               grid. Exaggeration changes only the picture.
             </p>
+            {featureSummary && (
+              <p className="note">
+                Surface overlay: {featureSummary.count} polygon
+                {featureSummary.count === 1 ? "" : "s"} ({featureSummary.labels}). Classes are visual only and do
+                not change elevation.
+              </p>
+            )}
             <dl>
               <dt>Horizontal</dt>
               <dd>{manifest.crs_horizontal}</dd>
@@ -222,6 +243,7 @@ export function App() {
             texture={layer === "ortho" ? loaded.ortho : loaded.hillshade}
             exaggeration={exaggeration}
             topDown={topDown}
+            featuresGeoJson={loaded.featuresGeoJson}
             onSample={(next, mesh) => {
               setSample(next);
               setMeshElevation(mesh);
@@ -232,6 +254,14 @@ export function App() {
       </main>
     </div>
   );
+}
+
+function summarizeFeatures(manifest: Manifest, featuresGeoJson: unknown | null): { count: number; labels: string } | null {
+  if (!featuresGeoJson) return null;
+  const polygons = parseFeatureCollection(manifest, featuresGeoJson);
+  if (!polygons.length) return null;
+  const labels = [...new Set(polygons.map((feature) => feature.displayClass))].sort().join(", ");
+  return { count: polygons.length, labels };
 }
 
 function Profile({

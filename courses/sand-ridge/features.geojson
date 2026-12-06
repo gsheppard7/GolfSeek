@@ -1,0 +1,178 @@
+{
+  "type": "FeatureCollection",
+  "name": "sand-ridge-hole-01-overture",
+  "properties": {
+    "course_id": "sand-ridge",
+    "verified_extent": false,
+    "holes_traced": 1,
+    "note": "Hole 1 only. Course verified flag stays false until a person checks all 18 holes."
+  },
+  "features": [
+    {
+      "type": "Feature",
+      "id": "hole-01-tee",
+      "properties": {
+        "hole": 1,
+        "hole_name": "Overture",
+        "par": 4,
+        "scorecard_source": "https://www.mayfieldsandridge.com/Sand_Ridge_Golf_Club/The_Course",
+        "scorecard_checked_utc": "2026-12-06",
+        "imagery_source": "Ohio OSIP osip_most_current ImageServer exportImage",
+        "imagery_sidecar": "data/raw/sand-ridge/imagery/osip-export.json",
+        "imagery_footprint_name": "gea_2025",
+        "imagery_export_retrieved_utc": "2026-12-06T05:52:14.962025+00:00",
+        "imagery_note": "Display export ~2.58 ft/pixel, bilinear to 1 m grid; footprint name only, not native capture date.",
+        "trace_source": "data/processed/sand-ridge/texture.png",
+        "trace_method": "manual vertex placement on 1 m OSIP-backed texture; not surveyed",
+        "class": "tee"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -81.20285882,
+              41.5370873
+            ],
+            [
+              -81.20246321,
+              41.537088
+            ],
+            [
+              -81.20246231,
+              41.53679976
+            ],
+            [
+              -81.20285792,
+              41.53679906
+            ],
+            [
+              -81.20285882,
+              41.5370873
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "hole-01-fairway",
+      "properties": {
+        "hole": 1,
+        "hole_name": "Overture",
+        "par": 4,
+        "scorecard_source": "https://www.mayfieldsandridge.com/Sand_Ridge_Golf_Club/The_Course",
+        "scorecard_checked_utc": "2026-12-06",
+        "imagery_source": "Ohio OSIP osip_most_current ImageServer exportImage",
+        "imagery_sidecar": "data/raw/sand-ridge/imagery/osip-export.json",
+        "imagery_footprint_name": "gea_2025",
+        "imagery_export_retrieved_utc": "2026-12-06T05:52:14.962025+00:00",
+        "imagery_note": "Display export ~2.58 ft/pixel, bilinear to 1 m grid; footprint name only, not native capture date.",
+        "trace_source": "data/processed/sand-ridge/texture.png",
+        "trace_method": "manual vertex placement on 1 m OSIP-backed texture; not surveyed",
+        "class": "fairway"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -81.20246315,
+              41.53706998
+            ],
+            [
+              -81.20417729,
+              41.53701291
+            ],
+            [
+              -81.20537593,
+              41.53695673
+            ],
+            [
+              -81.20645469,
+              41.53690075
+            ],
+            [
+              -81.2071379,
+              41.53686349
+            ],
+            [
+              -81.20713635,
+              41.5363771
+            ],
+            [
+              -81.20645314,
+              41.53641435
+            ],
+            [
+              -81.20537394,
+              41.53632621
+            ],
+            [
+              -81.20417508,
+              41.53631033
+            ],
+            [
+              -81.20321626,
+              41.53638409
+            ],
+            [
+              -81.20246225,
+              41.53678175
+            ],
+            [
+              -81.20246315,
+              41.53706998
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "hole-01-green",
+      "properties": {
+        "hole": 1,
+        "hole_name": "Overture",
+        "par": 4,
+        "scorecard_source": "https://www.mayfieldsandridge.com/Sand_Ridge_Golf_Club/The_Course",
+        "scorecard_checked_utc": "2026-12-06",
+        "imagery_source": "Ohio OSIP osip_most_current ImageServer exportImage",
+        "imagery_sidecar": "data/raw/sand-ridge/imagery/osip-export.json",
+        "imagery_footprint_name": "gea_2025",
+        "imagery_export_retrieved_utc": "2026-12-06T05:52:14.962025+00:00",
+        "imagery_note": "Display export ~2.58 ft/pixel, bilinear to 1 m grid; footprint name only, not native capture date.",
+        "trace_source": "data/processed/sand-ridge/texture.png",
+        "trace_method": "manual vertex placement on 1 m OSIP-backed texture; not surveyed",
+        "class": "green"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -81.20713721,
+              41.53664732
+            ],
+            [
+              -81.20660985,
+              41.53668429
+            ],
+            [
+              -81.20656104,
+              41.53641416
+            ],
+            [
+              -81.20708839,
+              41.53637718
+            ],
+            [
+              -81.20713721,
+              41.53664732
+            ]
+          ]
+        ]
+      }
+    }
+  ]
+}

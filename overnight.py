@@ -444,6 +444,25 @@ def choose_model(requested: str | None, help_text: str, models_text: str, models
     )
 
 
+def cli_login_problem(status_text: str, environ: dict[str, str] | None = None) -> str | None:
+    """Return a user-facing stop reason when the CLI cannot authenticate."""
+    env = os.environ if environ is None else environ
+    if any(env.get(name) for name in ("CURSOR_API_KEY", "GROK_BUILD_API_KEY", "CURSOR_AUTH_TOKEN")):
+        return None
+    plain = strip_ansi(status_text)
+    if "Not logged in" in plain or "Authentication required" in plain:
+        return (
+            "Cursor CLI is not logged in. Run `cursor-agent login`, or set CURSOR_API_KEY, "
+            "then start overnight again."
+        )
+    return None
+
+
+def agent_output_is_auth_failure(text: str) -> bool:
+    plain = strip_ansi(text)
+    return "Authentication required" in plain or "Not logged in" in plain
+
+
 def query_model_support(cli: str) -> tuple[str, str, bool]:
     """Return (help text, models output, whether the catalog command succeeded)."""
     help_proc = subprocess.run([cli, "--help"], check=False, capture_output=True, text=True)
@@ -843,6 +862,12 @@ def main(argv: list[str] | None = None) -> int:
             print("[overnight] STOP file exists; not launching.", flush=True)
             code = _finish(record, EXIT_STOP_FILE, "STOP file exists")
             return code
+        status_proc = subprocess.run([cli, "status"], check=False, capture_output=True, text=True)
+        login_problem = cli_login_problem((status_proc.stdout or "") + "\n" + (status_proc.stderr or ""))
+        if login_problem:
+            print(f"[overnight] {login_problem}", file=sys.stderr)
+            code = _finish(record, EXIT_ERROR, login_problem)
+            return code
 
         lock = SingleInstance(root / LOCK_PATH)
         try:
@@ -921,6 +946,18 @@ def main(argv: list[str] | None = None) -> int:
             )
             record.agent_exits.append(f"iteration {iteration} task {report.task.id} outcome={outcome or 'ok'} exit={agent_code}")
             print(f"[overnight] iteration {iteration} finished outcome={outcome or 'ok'} exit={agent_code}", flush=True)
+            log_text = log_path.read_text(encoding="utf-8", errors="replace") if log_path.is_file() else ""
+            if agent_output_is_auth_failure(log_text):
+                print(
+                    "[overnight] Cursor CLI is not logged in. Run `cursor-agent login`, or set CURSOR_API_KEY, then start overnight again.",
+                    file=sys.stderr,
+                )
+                code = _finish(record, EXIT_ERROR, "Cursor CLI authentication required")
+                return code
+            if agent_code not in (0, None):
+                detail = " ".join(line.strip() for line in log_text.splitlines() if line.strip() and not line.startswith("#"))
+                if detail:
+                    print(f"[overnight] agent error: {detail[:500]}", file=sys.stderr)
             if outcome == "stop":
                 code = _finish(record, EXIT_STOP_FILE, "STOP file during an agent run")
                 return code
