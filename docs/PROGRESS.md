@@ -45,4 +45,4 @@ Deterministic flight, bounce and roll, Monte Carlo search regions, phone trackin
 
 ## Handoff
 
-Run `python overnight.py --dry-run` to confirm the CLI and the chosen task. Run `python overnight.py` for a four-hour session. Create a `STOP` file in the repo root to halt it. Logs go to `logs/overnight/`.
+Run `python overnight.py --dry-run` to confirm the CLI, the model, and the chosen task. Run `python overnight.py` for a four-hour session. The default model is `composer-2.5`. Create a `STOP` file in the repo root to halt it. Logs go to `logs/overnight/`. The exit summary is `docs/OVERNIGHT_REPORT.md`.

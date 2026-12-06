@@ -54,4 +54,8 @@ The repository has no commits and the remote tracking branch is gone. Large terr
 
 ## D14 — Cursor CLI for overnight sessions
 
-`overnight.py` launches `cursor-agent` with `--print --force --trust --workspace`. It does not use the Grok `agent` binary, which has a different flag set. Each session is a new process group so a timeout can signal the whole tree.
+`overnight.py` launches `cursor-agent` with `--print --force --trust --workspace` and `--model`. It does not use the Grok `agent` binary, which has a different flag set. Each session is a new process group so a timeout can signal the whole tree. A second orchestrator exits while the lock file under `logs/overnight/` is held.
+
+## D15 — Default overnight model is composer-2.5
+
+This Cursor CLI build rewrites the slug `composer-2` to `composer-2.5`. `cursor-agent --help` documents parameter overrides only inside that id: `context`, `effort`, and `fast`. There is no separate reasoning flag. `cursor-agent models` on this machine requires a login, so the account catalog could not be listed. The unattended default is therefore `composer-2.5` with no extra parameters. Pass `--model` to override. The script rejects parameter keys the help text does not document.

@@ -16,7 +16,7 @@ Stop conditions this script detects:
 - every task in docs/TASKS.md is done
 - no task is runnable because the rest are blocked or depend on blocked work
 - the task file is missing or not parseable
-- several iterations in a row leave the worktree unchanged
+- several iterations in a row change neither HEAD, tracked diffs, nor task status
 - the time limit or iteration limit is reached
 - a STOP file exists
 """
@@ -24,6 +24,8 @@ Stop conditions this script detects:
 from __future__ import annotations
 
 import argparse
+import atexit
+import fcntl
 import hashlib
 import os
 import re
@@ -49,9 +51,20 @@ TERMINATE_GRACE_SECONDS = 10
 CLI_NAME = "cursor-agent"
 TASKS_PATH = Path("docs/TASKS.md")
 LOG_DIR = Path("logs/overnight")
+LOCK_PATH = LOG_DIR / "orchestrator.lock"
+REPORT_PATH = Path("docs/OVERNIGHT_REPORT.md")
 STOP_NAME = "STOP"
 
-REQUIRED_HELP_FLAGS = ("--print", "--force", "--trust", "--workspace", "--output-format")
+# This CLI build rewrites the slug composer-2 to composer-2.5. There is no
+# separate --effort or --context flag; those keys belong inside --model.
+DEFAULT_MODEL = "composer-2.5"
+MODEL_PARAM_KEYS = ("context", "effort", "fast")
+
+REQUIRED_HELP_FLAGS = ("--print", "--force", "--trust", "--workspace", "--output-format", "--model")
+
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+MODEL_SPEC = re.compile(r"^(?P<id>[A-Za-z0-9][A-Za-z0-9._:-]*)(?:\[(?P<params>[^\]]*)\])?$")
+MODEL_LINE = re.compile(r"^(\S+)")
 
 EXIT_COMPLETE = 0
 EXIT_ERROR = 1
@@ -94,6 +107,27 @@ class Limits:
     iterations: int
     stall_limit: int
     poll_seconds: float
+
+
+@dataclass(frozen=True)
+class ModelChoice:
+    spec: str
+    model_id: str
+    parameters: tuple[tuple[str, str], ...]
+    source: str
+    parameter_keys: tuple[str, ...]
+    catalog: str
+
+
+@dataclass
+class RunRecord:
+    reason: str = "not finished"
+    exit_code: int | None = None
+    iterations_started: int = 0
+    last_task: str = ""
+    agent_exits: list[str] = field(default_factory=list)
+    started_at: str = ""
+    elapsed_seconds: float = 0.0
 
 
 def parse_depends(raw: str) -> tuple[str, ...]:
@@ -222,36 +256,245 @@ def format_clock(seconds: float) -> str:
     return f"{hours:02d}:{minutes:02d}:{secs:02d}"
 
 
-def worktree_fingerprint(root: Path) -> str:
-    """Hash git status, ignoring orchestrator logs and the STOP file."""
+def _ignored_repo_path(path: str) -> bool:
+    name = path.strip().strip('"')
+    if " -> " in name:
+        name = name.split(" -> ", 1)[1].strip()
+    return (
+        name.startswith("logs/")
+        or name == STOP_NAME
+        or name == REPORT_PATH.as_posix()
+        or "node_modules/" in name
+        or "__pycache__/" in name
+    )
+
+
+def _git_text(root: Path, args: list[str]) -> tuple[int, str]:
     proc = subprocess.run(
-        ["git", "status", "--porcelain", "-uall"],
+        ["git", *args],
         cwd=root,
         check=False,
         capture_output=True,
         text=True,
     )
-    if proc.returncode != 0:
-        digest = hashlib.sha256()
+    return proc.returncode, proc.stdout
+
+
+def task_status_digest(root: Path) -> str:
+    """Stable id:status lines. A status edit counts as progress even if Git ignores the file."""
+    path = root / TASKS_PATH
+    if not path.is_file():
+        return "tasks missing"
+    try:
+        tasks = parse_tasks(path.read_text(encoding="utf-8"))
+    except ValueError as exc:
+        return f"tasks invalid: {exc}"
+    return "\n".join(f"{task.id}:{task.status}" for task in tasks)
+
+
+def worktree_fingerprint(root: Path) -> str:
+    """Hash HEAD, tracked diffs, untracked paths, and task statuses.
+
+    A successful commit advances HEAD while `git status` is clean, so a
+    status-only hash would treat that commit as a stall.
+    """
+    digest = hashlib.sha256()
+    code, head = _git_text(root, ["rev-parse", "HEAD"])
+    digest.update(b"HEAD\n")
+    digest.update((head.strip() if code == 0 else "none").encode())
+    digest.update(b"\n")
+    if code == 0:
+        for label, args in (
+            ("diff", ["diff", "--binary", "HEAD"]),
+            ("cached", ["diff", "--cached", "--binary"]),
+        ):
+            diff_code, diff = _git_text(root, args)
+            digest.update(label.encode() + b"\n")
+            if diff_code == 0:
+                digest.update(diff.encode())
+    status_code, status = _git_text(root, ["status", "--porcelain", "-uall"])
+    digest.update(b"status\n")
+    if status_code == 0:
+        for line in status.splitlines():
+            path = line[3:] if len(line) > 3 else line
+            if _ignored_repo_path(path):
+                continue
+            digest.update(line.encode())
+            digest.update(b"\n")
+    else:
         for path in sorted(root.rglob("*")):
             if not path.is_file():
                 continue
             rel = path.relative_to(root).as_posix()
-            if rel.startswith("logs/") or rel == STOP_NAME or "node_modules/" in rel or "__pycache__/" in rel:
+            if _ignored_repo_path(rel):
                 continue
             stat = path.stat()
-            digest.update(f"{rel}:{stat.st_size}:{stat.st_mtime_ns}".encode())
-        return digest.hexdigest()
-    kept = []
-    for line in proc.stdout.splitlines():
-        path = line[3:].strip().strip('"')
-        if path.startswith("logs/") or path == STOP_NAME or "node_modules/" in path or "__pycache__/" in path:
+            digest.update(f"{rel}:{stat.st_size}:{stat.st_mtime_ns}\n".encode())
+    digest.update(b"tasks\n")
+    digest.update(task_status_digest(root).encode())
+    return digest.hexdigest()
+
+
+def strip_ansi(text: str) -> str:
+    return ANSI.sub("", text)
+
+
+def documented_parameter_keys(help_text: str) -> tuple[str, ...]:
+    """Keys this CLI documents inside a --model id[key=value] spec."""
+    plain = strip_ansi(help_text)
+    if "--model" not in plain:
+        raise ValueError("Cursor CLI help does not document --model")
+    found = []
+    for match in re.finditer(r"\[([A-Za-z0-9,=._-]+)\]", plain):
+        body = match.group(1)
+        if "=" not in body:
             continue
-        kept.append(line)
-    return hashlib.sha256("\n".join(kept).encode()).hexdigest()
+        for piece in body.split(","):
+            key = piece.split("=", 1)[0].strip()
+            if key and key not in found:
+                found.append(key)
+    if not found:
+        raise ValueError("Cursor CLI help does not document model parameter keys")
+    return tuple(found)
 
 
-def verify_cli(explicit: str | None) -> tuple[str, str]:
+def parse_model_spec(spec: str, allowed_keys: tuple[str, ...]) -> tuple[str, tuple[tuple[str, str], ...]]:
+    match = MODEL_SPEC.match(spec.strip())
+    if not match:
+        raise ValueError(f"model spec {spec!r} is not id or id[key=value,...]")
+    params: list[tuple[str, str]] = []
+    raw = match.group("params")
+    if raw:
+        for piece in raw.split(","):
+            if "=" not in piece:
+                raise ValueError(f"model parameter {piece!r} is missing a value")
+            key, value = piece.split("=", 1)
+            key, value = key.strip(), value.strip()
+            if key not in allowed_keys:
+                raise ValueError(
+                    f"model parameter {key!r} is not documented by this CLI ({', '.join(allowed_keys)})"
+                )
+            if not value:
+                raise ValueError(f"model parameter {key!r} has an empty value")
+            params.append((key, value))
+    return match.group("id"), tuple(params)
+
+
+def parse_model_catalog(text: str) -> tuple[str, ...]:
+    """Ids from `cursor-agent models`. Empty when the command did not list any."""
+    ids: list[str] = []
+    for line in strip_ansi(text).splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("Available models") or stripped.startswith("Tip:"):
+            continue
+        if "Authentication required" in stripped or stripped.startswith("Error:"):
+            continue
+        match = MODEL_LINE.match(stripped)
+        if not match:
+            continue
+        token = match.group(1)
+        if token.startswith("-") or token in {"or", "use"}:
+            continue
+        ids.append(token)
+    return tuple(dict.fromkeys(ids))
+
+
+def choose_model(requested: str | None, help_text: str, models_text: str, models_ok: bool) -> ModelChoice:
+    keys = documented_parameter_keys(help_text)
+    catalog_ids = parse_model_catalog(models_text) if models_ok else ()
+    if models_ok and not catalog_ids:
+        catalog = "cursor-agent models returned no ids"
+    elif models_ok:
+        catalog = f"{len(catalog_ids)} ids from cursor-agent models"
+    elif "Authentication required" in models_text or "Authentication failed" in models_text:
+        catalog = "cursor-agent models unavailable (authentication required)"
+    else:
+        catalog = "cursor-agent models failed"
+    if requested:
+        model_id, params = parse_model_spec(requested, keys)
+        if catalog_ids and model_id not in catalog_ids:
+            raise ValueError(f"{model_id} is not in the account model list")
+        spec = requested.strip()
+        source = "command line"
+    else:
+        model_id = DEFAULT_MODEL
+        if catalog_ids and model_id not in catalog_ids:
+            marked = [line.strip() for line in strip_ansi(models_text).splitlines() if "(default)" in line]
+            picked = MODEL_LINE.match(marked[0]) if marked else None
+            if picked:
+                model_id = picked.group(1)
+                source = "account default from cursor-agent models; composer-2.5 was not listed"
+            else:
+                raise ValueError("composer-2.5 is not in the account model list and no default is marked")
+        else:
+            source = (
+                "CLI slug composer-2.5 (this build rewrites composer-2 to it); account catalog was not listed"
+                if not catalog_ids
+                else "composer-2.5 is in the account model list"
+            )
+        params = ()
+        spec = model_id
+    return ModelChoice(
+        spec=spec,
+        model_id=model_id,
+        parameters=params,
+        source=source,
+        parameter_keys=keys,
+        catalog=catalog,
+    )
+
+
+def query_model_support(cli: str) -> tuple[str, str, bool]:
+    """Return (help text, models output, whether the catalog command succeeded)."""
+    help_proc = subprocess.run([cli, "--help"], check=False, capture_output=True, text=True)
+    help_text = (help_proc.stdout or "") + "\n" + (help_proc.stderr or "")
+    if help_proc.returncode != 0:
+        raise SystemExit(f"`{cli} --help` exited {help_proc.returncode}")
+    models_proc = subprocess.run([cli, "models"], check=False, capture_output=True, text=True)
+    models_text = (models_proc.stdout or "") + "\n" + (models_proc.stderr or "")
+    return help_text, models_text, models_proc.returncode == 0
+
+
+class SingleInstance:
+    """Exclusive flock so a second overnight.py exits instead of launching more agents."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self._fd: int | None = None
+
+    def acquire(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(self.path, os.O_CREAT | os.O_RDWR, 0o644)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            os.close(fd)
+            raise RuntimeError(
+                f"Another overnight orchestrator holds {self.path}. Leave that run alone or stop it before starting a second one."
+            ) from None
+        os.ftruncate(fd, 0)
+        os.write(fd, f"pid={os.getpid()}\nstarted={datetime.now(timezone.utc).isoformat()}\n".encode())
+        self._fd = fd
+
+    def release(self) -> None:
+        if self._fd is None:
+            return
+        fcntl.flock(self._fd, fcntl.LOCK_UN)
+        os.close(self._fd)
+        self._fd = None
+
+
+_ACTIVE_AGENT: dict[str, subprocess.Popen | None] = {"proc": None}
+
+
+def cleanup_active_agent() -> None:
+    proc = _ACTIVE_AGENT.get("proc")
+    if proc is None or proc.poll() is not None:
+        return
+    kill_process_group(proc, TERMINATE_GRACE_SECONDS)
+
+
+def verify_cli(explicit: str | None) -> str:
     """Return the executable path and its help text after checking flags."""
     if explicit:
         path = explicit
@@ -281,7 +524,7 @@ def verify_cli(explicit: str | None) -> tuple[str, str]:
         )
     if "Cursor Agent" not in help_text and "--print" not in help_text:
         raise SystemExit(f"`{path}` help text does not look like the Cursor Agent CLI.")
-    return path, help_text
+    return path
 
 
 def agent_prompt(task: Task) -> str:
@@ -369,6 +612,7 @@ def launch_agent(
             text=True,
             start_new_session=True,
         )
+        _ACTIVE_AGENT["proc"] = proc
 
         def pump() -> None:
             assert proc.stdout is not None
@@ -411,10 +655,79 @@ def launch_agent(
             print("\n[overnight] interrupted; terminating the agent.", flush=True)
             kill_process_group(proc, TERMINATE_GRACE_SECONDS)
             outcome = "interrupt"
+        finally:
+            if proc.poll() is None:
+                kill_process_group(proc, TERMINATE_GRACE_SECONDS)
+            if _ACTIVE_AGENT.get("proc") is proc:
+                _ACTIVE_AGENT["proc"] = None
         reader.join(timeout=5)
         code = proc.poll()
         log.write(f"\n# finished {datetime.now(timezone.utc).isoformat()} exit={code} orchestrator={outcome or 'agent-exited'}\n")
     return outcome, code
+
+
+def configuration_lines(
+    *,
+    cli: str,
+    limits: Limits,
+    model: ModelChoice,
+    dry_run: bool,
+) -> list[str]:
+    params = ", ".join(f"{key}={value}" for key, value in model.parameters) or "(none)"
+    return [
+        f"cli: {cli}",
+        f"model: {model.spec}",
+        f"model id: {model.model_id}",
+        f"model parameters: {params}",
+        f"model source: {model.source}",
+        f"documented parameter keys: {', '.join(model.parameter_keys)}",
+        f"account catalog: {model.catalog}",
+        f"max hours: {limits.total_seconds / 3600:g}",
+        f"max agent minutes: {limits.agent_seconds / 60:g}",
+        f"max iterations: {limits.iterations}",
+        f"stall limit: {limits.stall_limit}",
+        f"poll seconds: {limits.poll_seconds:g}",
+        f"terminate grace seconds: {TERMINATE_GRACE_SECONDS}",
+        f"dry run: {dry_run}",
+    ]
+
+
+def render_report(
+    *,
+    record: RunRecord,
+    config_lines: list[str],
+    next_task: str,
+) -> str:
+    exits = "\n".join(f"- {line}" for line in record.agent_exits) or "- none"
+    return "\n".join(
+        [
+            "# Overnight report",
+            "",
+            f"- finished: {datetime.now(timezone.utc).isoformat()}",
+            f"- started: {record.started_at or 'not started'}",
+            f"- elapsed: {format_clock(record.elapsed_seconds)}",
+            f"- stop reason: {record.reason}",
+            f"- exit code: {record.exit_code if record.exit_code is not None else 'unset'}",
+            f"- iterations started: {record.iterations_started}",
+            f"- last task: {record.last_task or 'none'}",
+            f"- next runnable task: {next_task}",
+            "",
+            "## Configuration",
+            "",
+            *[f"- {line}" for line in config_lines],
+            "",
+            "## Agent exits",
+            "",
+            exits,
+            "",
+        ]
+    )
+
+
+def write_report(root: Path, text: str) -> None:
+    path = root / REPORT_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -424,7 +737,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-iterations", type=int, default=MAX_ITERATIONS)
     parser.add_argument("--stall-limit", type=int, default=STALL_LIMIT, help="unchanged worktree iterations before stopping")
     parser.add_argument("--poll-seconds", type=float, default=POLL_SECONDS)
-    parser.add_argument("--model", default=None, help="optional --model value passed to cursor-agent")
+    parser.add_argument(
+        "--model",
+        default=None,
+        help=f"--model value for cursor-agent (default: {DEFAULT_MODEL}; parameters go inside the id as key=value)",
+    )
     parser.add_argument("--cli", default=None, help="Cursor CLI executable (default: cursor-agent on PATH)")
     parser.add_argument("--dry-run", action="store_true", help="verify the CLI and print the next task, then exit")
     return parser
@@ -444,81 +761,152 @@ def limits_from_args(args: argparse.Namespace) -> Limits:
     )
 
 
+def _finish(record: RunRecord, code: int, reason: str) -> int:
+    record.exit_code = code
+    record.reason = reason
+    return code
+
+
+def _next_task_label(tasks_file: Path) -> str:
+    if not tasks_file.is_file():
+        return "tasks file missing"
+    try:
+        report = assess(parse_tasks(tasks_file.read_text(encoding="utf-8")))
+    except ValueError as exc:
+        return str(exc)
+    if report.task is not None:
+        return report.task.id
+    return report.reason
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    limits = limits_from_args(args)
     root = Path(__file__).resolve().parent
     os.chdir(root)
-    cli, _help = verify_cli(args.cli)
-    tasks_file = root / TASKS_PATH
-    if not tasks_file.is_file():
-        print(f"[overnight] missing {TASKS_PATH}", file=sys.stderr)
-        return EXIT_ERROR
-    try:
-        tasks = parse_tasks(tasks_file.read_text(encoding="utf-8"))
-        report = assess(tasks)
-    except ValueError as exc:
-        print(f"[overnight] {exc}", file=sys.stderr)
-        return EXIT_ERROR
-    print(f"[overnight] CLI {cli}", flush=True)
-    print(f"[overnight] {report.reason}", flush=True)
-    if args.dry_run:
-        return EXIT_COMPLETE if report.kind in {"run", "complete", "blocked"} else EXIT_ERROR
-    if report.kind == "complete":
-        return EXIT_COMPLETE
-    if report.kind == "blocked":
-        return EXIT_BLOCKED
-    if report.kind != "run" or report.task is None:
-        print(f"[overnight] {report.reason}", file=sys.stderr)
-        return EXIT_ERROR
-    if stop_file(root):
-        print("[overnight] STOP file exists; not launching.", flush=True)
-        return EXIT_STOP_FILE
-
+    record = RunRecord(started_at=datetime.now(timezone.utc).isoformat())
     started = time.monotonic()
-    deadline = started + limits.total_seconds
-    previous = worktree_fingerprint(root)
-    stalls = 0
-    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    config_lines: list[str] = []
+    lock: SingleInstance | None = None
+    previous_signals: dict[int, signal.Handlers] = {}
+    code = EXIT_ERROR
 
-    for iteration in range(1, limits.iterations + 1):
-        now = time.monotonic()
-        if now >= deadline:
-            print(f"[overnight] total time limit reached before iteration {iteration}.", flush=True)
-            return EXIT_TIME
-        if stop_file(root):
-            print("[overnight] STOP file exists; stopping.", flush=True)
-            return EXIT_STOP_FILE
+    def on_signal(signum: int, _frame: object) -> None:
+        print(f"\n[overnight] signal {signum}; terminating the active agent.", flush=True)
+        cleanup_active_agent()
+        raise KeyboardInterrupt
+
+    try:
+        limits = limits_from_args(args)
+        cli = verify_cli(args.cli)
+        help_text, models_text, models_ok = query_model_support(cli)
+        try:
+            model = choose_model(args.model, help_text, models_text, models_ok)
+        except ValueError as exc:
+            record.reason = str(exc)
+            print(f"[overnight] {exc}", file=sys.stderr)
+            code = EXIT_ERROR
+            return code
+        config_lines = configuration_lines(cli=cli, limits=limits, model=model, dry_run=args.dry_run)
+        print("[overnight] configuration", flush=True)
+        for line in config_lines:
+            print(f"[overnight]   {line}", flush=True)
+        tasks_file = root / TASKS_PATH
+        if not tasks_file.is_file():
+            print(f"[overnight] missing {TASKS_PATH}", file=sys.stderr)
+            code = _finish(record, EXIT_ERROR, f"missing {TASKS_PATH}")
+            return code
         try:
             tasks = parse_tasks(tasks_file.read_text(encoding="utf-8"))
             report = assess(tasks)
         except ValueError as exc:
             print(f"[overnight] {exc}", file=sys.stderr)
-            return EXIT_ERROR
+            code = _finish(record, EXIT_ERROR, str(exc))
+            return code
+        print(f"[overnight] {report.reason}", flush=True)
+        if args.dry_run:
+            if report.kind in {"run", "complete", "blocked"}:
+                code = _finish(record, EXIT_COMPLETE, f"dry-run: {report.reason}")
+            else:
+                code = _finish(record, EXIT_ERROR, f"dry-run: {report.reason}")
+            return code
         if report.kind == "complete":
-            print("[overnight] project complete.", flush=True)
-            return EXIT_COMPLETE
+            code = _finish(record, EXIT_COMPLETE, report.reason)
+            return code
         if report.kind == "blocked":
-            print(f"[overnight] {report.reason}", flush=True)
-            return EXIT_BLOCKED
+            code = _finish(record, EXIT_BLOCKED, report.reason)
+            return code
         if report.kind != "run" or report.task is None:
             print(f"[overnight] {report.reason}", file=sys.stderr)
-            return EXIT_ERROR
-        remaining = deadline - time.monotonic()
-        if remaining < 1:
-            print("[overnight] less than a second remains; not starting another agent.", flush=True)
-            return EXIT_TIME
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        log_path = root / LOG_DIR / f"{stamp}-iter{iteration:03d}.log"
-        print(
-            f"[overnight] starting iteration {iteration}/{limits.iterations}  "
-            f"elapsed {format_clock(time.monotonic() - started)}  "
-            f"remaining {format_clock(remaining)}  "
-            f"task {report.task.id}  log {log_path.relative_to(root)}",
-            flush=True,
-        )
+            code = _finish(record, EXIT_ERROR, report.reason)
+            return code
+        if stop_file(root):
+            print("[overnight] STOP file exists; not launching.", flush=True)
+            code = _finish(record, EXIT_STOP_FILE, "STOP file exists")
+            return code
+
+        lock = SingleInstance(root / LOCK_PATH)
         try:
-            outcome, code = launch_agent(
+            lock.acquire()
+        except RuntimeError as exc:
+            print(f"[overnight] {exc}", file=sys.stderr)
+            code = _finish(record, EXIT_ERROR, str(exc))
+            lock = None
+            return code
+        atexit.register(cleanup_active_agent)
+        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            previous_signals[sig] = signal.signal(sig, on_signal)
+
+        deadline = started + limits.total_seconds
+        previous = worktree_fingerprint(root)
+        stalls = 0
+        (root / LOG_DIR).mkdir(parents=True, exist_ok=True)
+
+        for iteration in range(1, limits.iterations + 1):
+            now = time.monotonic()
+            if now >= deadline:
+                print(f"[overnight] total time limit reached before iteration {iteration}.", flush=True)
+                code = _finish(record, EXIT_TIME, "total time limit reached")
+                return code
+            if stop_file(root):
+                print("[overnight] STOP file exists; stopping.", flush=True)
+                code = _finish(record, EXIT_STOP_FILE, "STOP file exists")
+                return code
+            try:
+                tasks = parse_tasks(tasks_file.read_text(encoding="utf-8"))
+                report = assess(tasks)
+            except ValueError as exc:
+                print(f"[overnight] {exc}", file=sys.stderr)
+                code = _finish(record, EXIT_ERROR, str(exc))
+                return code
+            if report.kind == "complete":
+                print("[overnight] project complete.", flush=True)
+                code = _finish(record, EXIT_COMPLETE, report.reason)
+                return code
+            if report.kind == "blocked":
+                print(f"[overnight] {report.reason}", flush=True)
+                code = _finish(record, EXIT_BLOCKED, report.reason)
+                return code
+            if report.kind != "run" or report.task is None:
+                print(f"[overnight] {report.reason}", file=sys.stderr)
+                code = _finish(record, EXIT_ERROR, report.reason)
+                return code
+            remaining = deadline - time.monotonic()
+            if remaining < 1:
+                print("[overnight] less than a second remains; not starting another agent.", flush=True)
+                code = _finish(record, EXIT_TIME, "less than a second remains")
+                return code
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            log_path = root / LOG_DIR / f"{stamp}-iter{iteration:03d}.log"
+            record.iterations_started = iteration
+            record.last_task = report.task.id
+            print(
+                f"[overnight] starting iteration {iteration}/{limits.iterations}  "
+                f"elapsed {format_clock(time.monotonic() - started)}  "
+                f"remaining {format_clock(remaining)}  "
+                f"task {report.task.id}  model {model.spec}  log {log_path.relative_to(root)}",
+                flush=True,
+            )
+            outcome, agent_code = launch_agent(
                 root=root,
                 cli=cli,
                 task=report.task,
@@ -526,39 +914,69 @@ def main(argv: list[str] | None = None) -> int:
                 agent_seconds=min(limits.agent_seconds, remaining),
                 deadline=deadline,
                 poll_seconds=limits.poll_seconds,
-                model=args.model,
+                model=model.spec,
                 iteration=iteration,
                 iterations=limits.iterations,
                 started=started,
             )
-        except KeyboardInterrupt:
-            print("\n[overnight] interrupted.", flush=True)
-            return EXIT_INTERRUPT
-        print(f"[overnight] iteration {iteration} finished outcome={outcome or 'ok'} exit={code}", flush=True)
-        if outcome == "stop":
-            return EXIT_STOP_FILE
-        if outcome == "time":
-            return EXIT_TIME
-        if outcome == "interrupt":
-            return EXIT_INTERRUPT
-        current = worktree_fingerprint(root)
-        if current == previous:
-            stalls += 1
-            print(f"[overnight] worktree unchanged ({stalls}/{limits.stall_limit}).", flush=True)
-            if stalls >= limits.stall_limit:
-                print("[overnight] stopping because the worktree stopped changing.", flush=True)
-                return EXIT_STALL
-        else:
-            stalls = 0
-            previous = current
+            record.agent_exits.append(f"iteration {iteration} task {report.task.id} outcome={outcome or 'ok'} exit={agent_code}")
+            print(f"[overnight] iteration {iteration} finished outcome={outcome or 'ok'} exit={agent_code}", flush=True)
+            if outcome == "stop":
+                code = _finish(record, EXIT_STOP_FILE, "STOP file during an agent run")
+                return code
+            if outcome == "time":
+                code = _finish(record, EXIT_TIME, "total time limit during an agent run")
+                return code
+            if outcome == "interrupt":
+                code = _finish(record, EXIT_INTERRUPT, "keyboard interrupt")
+                return code
+            current = worktree_fingerprint(root)
+            if current == previous:
+                stalls += 1
+                print(f"[overnight] no HEAD, diff, or task-status change ({stalls}/{limits.stall_limit}).", flush=True)
+                if stalls >= limits.stall_limit:
+                    print("[overnight] stopping because the repository stopped changing.", flush=True)
+                    code = _finish(record, EXIT_STALL, "no progress across iterations")
+                    return code
+            else:
+                stalls = 0
+                previous = current
 
-    print("[overnight] iteration limit reached.", flush=True)
-    return EXIT_ITERATIONS
+        print("[overnight] iteration limit reached.", flush=True)
+        code = _finish(record, EXIT_ITERATIONS, "iteration limit reached")
+        return code
+    except KeyboardInterrupt:
+        cleanup_active_agent()
+        print("\n[overnight] interrupted.", flush=True)
+        code = _finish(record, EXIT_INTERRUPT, "keyboard interrupt")
+        return code
+    except SystemExit as exc:
+        cleanup_active_agent()
+        status = exc.code
+        code = status if isinstance(status, int) else EXIT_ERROR
+        if record.reason == "not finished":
+            record.reason = str(exc) or "exited"
+        record.exit_code = code
+        return code
+    finally:
+        record.elapsed_seconds = time.monotonic() - started
+        for sig, handler in previous_signals.items():
+            signal.signal(sig, handler)
+        if lock is not None:
+            lock.release()
+        try:
+            write_report(
+                root,
+                render_report(
+                    record=record,
+                    config_lines=config_lines,
+                    next_task=_next_task_label(root / TASKS_PATH),
+                ),
+            )
+            print(f"[overnight] wrote {REPORT_PATH}", flush=True)
+        except OSError as exc:
+            print(f"[overnight] could not write {REPORT_PATH}: {exc}", file=sys.stderr)
 
 
 if __name__ == "__main__":
-    try:
-        raise SystemExit(main())
-    except KeyboardInterrupt:
-        print("\n[overnight] interrupted.", flush=True)
-        raise SystemExit(EXIT_INTERRUPT)
+    raise SystemExit(main())
