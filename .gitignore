@@ -1,0 +1,22 @@
+.venv/
+logs/overnight/
+STOP
+__pycache__/
+**/__pycache__/
+.pytest_cache/
+*.pyc
+node_modules/
+viewer/dist/
+.DS_Store
+
+# Large raw and generated terrain. Keep directory placeholders.
+data/**
+!data/raw/
+!data/raw/**/
+!data/raw/**/.gitkeep
+*.tif
+*.tiff
+*.zip
+*.bin
+*.las
+*.sid

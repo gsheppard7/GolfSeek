@@ -1,0 +1,12 @@
+Metadata-Version: 2.4
+Name: golfseek
+Version: 0.1.0
+Summary: Local terrain ingestion and viewing for GolfSeek.
+Requires-Python: >=3.11
+Requires-Dist: numpy
+Requires-Dist: pyproj
+Requires-Dist: rasterio
+Requires-Dist: shapely
+Requires-Dist: pillow
+Provides-Extra: dev
+Requires-Dist: pytest; extra == "dev"

@@ -1,0 +1,23 @@
+{
+  "id": "mayfield",
+  "name": "Mayfield Country Club",
+  "address": "1545 Sheridan Road, South Euclid, Ohio",
+  "verified": false,
+  "verification_note": "Provisional window around published club coordinates near 41.515 N, 81.509 W. Not checked against imagery and not a course boundary. No Mayfield rasters are in this repo yet.",
+  "aoi": {
+    "type": "bbox",
+    "crs": "EPSG:4326",
+    "west": -81.530,
+    "south": 41.500,
+    "east": -81.490,
+    "north": 41.530,
+    "note": "Discovery window only. Longitude is inside UTM zone 17, so the same horizontal CRS as Sand Ridge is appropriate until a tile says otherwise."
+  },
+  "horizontal_crs": "EPSG:26917",
+  "render_spacing_m": 3,
+  "inputs": {
+    "dem": "data/raw/mayfield/dem",
+    "imagery": "data/raw/mayfield/imagery",
+    "reference": []
+  }
+}

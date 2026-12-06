@@ -1,0 +1,27 @@
+[project]
+name = "golfseek"
+version = "0.1.0"
+description = "Local terrain ingestion and viewing for GolfSeek."
+requires-python = ">=3.11"
+dependencies = [
+  "numpy",
+  "pyproj",
+  "rasterio",
+  "shapely",
+  "pillow",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+pythonpath = ["."]

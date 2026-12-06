@@ -1,0 +1,29 @@
+# Blockers
+
+Items here need a person. Agents record new ones; they do not delete an entry because it is inconvenient.
+
+## B1 — Sand Ridge extent is not verified
+
+`courses/sand-ridge/config.json` has `verified: false`. Task `T14` stays blocked until a person has looked at all 18 holes on the imagery and agreed the working rectangle contains them, including plausible misses off the fairway. An agent must not set `verified` to true.
+
+The 2006 tile `N2320680` does not cover the whole course. The OSIP export used for the texture is coarser than the native frame. Either source can be older than a renovation.
+
+## B2 — No permission to treat club GIS or scorecard geometry as ours
+
+Hole numbers and bunker outlines need a scorecard check or tracing the agent is willing to defend from the imagery date. There is no club-provided survey in the repo. Do not fetch private course data.
+
+## B3 — Mayfield has no local rasters
+
+Expected once `T12` either prepares them or writes the concrete manual URL here. Until then this note is the reminder: do not invent a Mayfield surface.
+
+## B4 — Phone, field, and drone inputs do not exist
+
+There are no consented videos, launch-monitor shots, or drone approvals in the repo. Task `T20` stays blocked. Do not synthesize a phone pipeline to fill the gap.
+
+## B5 — Git history is not established
+
+`git status` shows no commits, and the upstream `origin/main` ref is gone. Agents must not create the initial commit, push, or rewrite remotes. A person should decide what belongs in the first commit after the generated terrain files are ignored.
+
+## Not a blocker
+
+USGS and OSIP responded for Sand Ridge on 2026-12-06. Discovery and the imagery export succeeded. The Python tests pass without network access.

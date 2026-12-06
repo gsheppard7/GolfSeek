@@ -1,0 +1,34 @@
+{
+  "id": "sand-ridge",
+  "name": "Sand Ridge Golf Club",
+  "address": "12150 Mayfield Road, Chardon, Ohio",
+  "verified": false,
+  "verification_note": "Working extent is a meter rectangle around golf ground visible on OSIP tile N2320680 (2006, 1 foot, public domain). Fairways continue past that tile's north and west edges, so the rectangle adds about 1,500 m west and about 1,300 m north, and stops 20 m inside the USGS DEM. This is not a traced 18-hole boundary. verified stays false until each hole is checked on imagery.",
+  "discovery_aoi": {
+    "crs": "EPSG:4326",
+    "west": -81.225,
+    "south": 41.520,
+    "east": -81.185,
+    "north": 41.550,
+    "note": "Original provisional search window. It is not a course boundary. The local USGS 1 m tile covers it."
+  },
+  "aoi": {
+    "type": "bbox",
+    "crs": "EPSG:26917",
+    "west": 480433,
+    "south": 4597148,
+    "east": 483533,
+    "north": 4599986,
+    "note": "Pixel-edge bounds in NAD83 / UTM zone 17N meters. Stored in the projected CRS so a longitude/latitude envelope cannot silently grow the rectangle."
+  },
+  "horizontal_crs": "EPSG:26917",
+  "vertical_datum": "NAVD88",
+  "vertical_units": "meters",
+  "vertical_datum_note": "The GeoTIFF geokeys contain EPSG:26917 only, no vertical CRS. NAVD88 meters is the USGS 3DEP 1-meter product definition, not a benchmark occupied for this project.",
+  "render_spacing_m": 3,
+  "inputs": {
+    "dem": "data/raw/sand-ridge/dem",
+    "imagery": "data/raw/sand-ridge/imagery",
+    "reference": ["data/raw/sand-ridge/imagery-2006"]
+  }
+}
