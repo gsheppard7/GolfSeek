@@ -1,0 +1,45 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "fixture-fairway",
+      "properties": {
+        "class": "fairway",
+        "label": "synthetic overlay for viewer test"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [14, 18],
+            [18, 18],
+            [18, 16],
+            [14, 16],
+            [14, 18]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "fixture-custom",
+      "properties": {
+        "class": "practice_area",
+        "label": "unknown class stays visible"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [15, 17],
+            [17, 17],
+            [17, 16.5],
+            [15, 16.5],
+            [15, 17]
+          ]
+        ]
+      }
+    }
+  ]
+}

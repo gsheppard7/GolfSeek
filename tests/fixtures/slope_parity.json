@@ -1,0 +1,14 @@
+{
+  "spacing_m": 1,
+  "row": 1,
+  "col": 1,
+  "elevation": [
+    [10, 10, 10],
+    [10, 10, 12],
+    [10, 10, 14]
+  ],
+  "slope_rise_over_run": 1.118033988749895,
+  "slope_percent": 111.8033988749895,
+  "dz_deast": 1,
+  "dz_dsouth": 0.5
+}

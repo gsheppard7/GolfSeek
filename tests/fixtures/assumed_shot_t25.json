@@ -1,0 +1,38 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": { "class": "fairway", "hole": 1 },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [100.0, 10.0],
+            [380.0, 10.0],
+            [420.0, 25.0],
+            [380.0, 40.0],
+            [100.0, 40.0],
+            [100.0, 10.0]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "class": "bunker", "hole": 1 },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [215.0, 18.0],
+            [235.0, 18.0],
+            [235.0, 32.0],
+            [215.0, 32.0],
+            [215.0, 18.0]
+          ]
+        ]
+      }
+    }
+  ]
+}

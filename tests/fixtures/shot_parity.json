@@ -1,0 +1,27 @@
+{
+  "note": "Synthetic slope. Test-only. Not Sand Ridge.",
+  "shots": [
+    {
+      "easting": 40.5,
+      "northing": 19.5,
+      "aim_azimuth_deg": 0.0,
+      "speed_m_s": 22.0,
+      "launch_angle_deg": 15.0,
+      "carry_m": 13.19982155036282,
+      "rest_easting": 141.3159899011983,
+      "rest_northing": 19.5,
+      "water": false
+    },
+    {
+      "easting": 40.5,
+      "northing": 19.5,
+      "aim_azimuth_deg": 180.0,
+      "speed_m_s": 22.0,
+      "launch_angle_deg": 15.0,
+      "carry_m": 35.30337004360251,
+      "rest_easting": 0.5463758911294123,
+      "rest_northing": 19.5,
+      "water": false
+    }
+  ]
+}

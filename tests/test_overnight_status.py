@@ -7,12 +7,20 @@ from overnight import assess, parse_tasks
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_real_roadmap_is_runnable_at_publish_step():
+def test_real_roadmap_has_no_runnable_agent_tasks_after_t33():
     tasks = parse_tasks((ROOT / "docs" / "TASKS.md").read_text(encoding="utf-8"))
     report = assess(tasks)
-    assert report.kind == "run"
-    assert report.task is not None
-    assert report.task.id == "T07"
+    assert report.kind in {"run", "blocked"}
+    by_id = {task.id: task for task in tasks}
+    assert by_id["T33"].status == "done"
+    assert by_id["T60"].status == "done"
+    assert by_id["T14"].status == "blocked"
+    assert by_id["T20"].status == "blocked"
+    assert by_id["T61"].status == "blocked"
+    assert by_id["T64"].status == "blocked"
+    if report.kind == "run":
+        assert report.task is not None
+        assert report.task.id not in {"T14", "T20", "T61", "T62", "T63", "T64"}
 
 
 def test_complete_and_blocked_graphs():

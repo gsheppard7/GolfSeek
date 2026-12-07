@@ -1,48 +1,34 @@
 # Progress
 
-Updated 2026-12-06 while adding the overnight workflow. No application source was rewritten in that session.
+Updated 2026-12-07 after the full hand trace, pin placement, lie-scaled dispersion, and the fairway-first heuristic.
 
 ## Current milestone
 
-Gate B (terrain MVP) is running on Sand Ridge and is not finished. The course extent is not verified. Mayfield has a config and no rasters. Gates D–H are specified and not started.
+Sand Ridge holes 1–18 are on `features-manual.geojson`, exported from `features-manual.gpkg`. `verified` stays false. The computer map and trace draft were not overwritten. Shot Lab simulates a new dispersion draw each time, aims at a pin on the green, and scales the launch for the lie under the ball. Strategy prefers green, then a closer fairway, then rough, and treats water as a penalty that can still happen.
 
 ## Verified this session
 
-- Read `GolfSeek_Project_Blueprint.pdf` (8 pages) and `GolfSeek_Cursor_Starter.md`.
-- Read the Python package, both course configs, the viewer sources, Vite config, tests, Sand Ridge `qa.json`, and `discovery.json`.
-- `pytest` from the repo root: 13 passed.
-- `cd viewer && npm run build`: TypeScript check and Vite build succeeded. The bundle is about 1.1 MB minified. That is a size warning, not a failed build.
-- A browser click-through was not repeated. The README checklist is the previous manual record.
-- `cursor-agent` on PATH is the Cursor Agent CLI (version `2026.12.04-3564be9`) and its help text includes `--print`, `--force`, `--trust`, `--workspace`, and `--output-format`.
+- `python -m golfseek.playing export-manual --course sand-ridge` wrote 157 features, with tee, fairway, green, and rough on every hole.
+- `python -m golfseek.holes_index --course sand-ridge` reported 18 numbered fairways.
+- `python -m golfseek.tee_shot_carry --course sand-ridge` wrote 22 stored shots and no missing holes. `python -m golfseek.assumed_shot --course sand-ridge --shots` wrote 18 shots and no missing holes.
+- `python -m golfseek.publish --course sand-ridge` updated the viewer course files. The shot server must be restarted to load the new polygons and routes.
 
-## What already works
+## Files
 
-- Discover, OSIP export, and prepare for a course id.
-- Sand Ridge package: 3100×2838 at 1 m, every cell valid, elevation 346.43–393.62 m, texture coverage 1, DEM copied by a direct window (source tiepoint within 0.049 mm). Prepare time on this Mac was 8.36 s (Apple M4 Pro, 24 GB, Python 3.12.0).
-- Working AOI in EPSG:26917, pixel edges west 480433, south 4597148, east 483533, north 4599986. `verified` is false.
-- Viewer source implements orbit/pan/zoom, top-down, hillshade toggle, north indicator, analysis-grid inspect, profile, and a missing-manifest error.
-- Those viewer files exist as a hand copy in `viewer/public/courses/sand-ridge/`. Prepare itself only writes `data/processed/sand-ridge/`.
+`courses/sand-ridge/features-manual.geojson`, `courses/sand-ridge/holes.json`, `data/processed/sand-ridge/tee-shots.json`, `data/processed/sand-ridge/shots.json`, `viewer/public/courses/sand-ridge/features.geojson`, `src/golfseek/lie.py`, `pins.py`, `strategy.py`, `shot_api.py`, `monte_carlo.py`, `play_server.py`, `viewer/src/App.tsx`, `viewer/src/modes/ShotLabPanel.tsx`, `viewer/src/round.ts`, `viewer/src/shot.ts`, `viewer/src/Terrain.tsx`, `viewer/src/roundMapMarkersLayer.tsx`, `viewer/src/shell/ResultsDrawer.tsx`, `docs/DECISIONS.md`, `docs/HOLE_COVERAGE.md`.
 
-## What is partial
+## Checks
 
-- Extent confirmation: the DEM covers the search window and the working rectangle is full of valid elevations. Holes were not traced. `verified_extent` in the manifest is false.
-- Imagery is an OSIP export capped near 4000 pixels (about 2.58 US survey feet per pixel), bilinearly draped onto the 1 m grid. Footprints at the AOI center include `gea_2025` (LowPS 0.5) and an inactive `gea_2017_6in`. Do not call the texture a 6-inch 2025 survey.
-- Vertical datum is NAVD88 because that is the 3DEP 1 m product definition. The GeoTIFF has no vertical CRS key.
-- EPSG:26917 to EPSG:4326 is PROJ's null NAD83-to-WGS84 step. That is about a meter away from a true WGS84 tie in northern Ohio.
-- Feature copy is implemented. No `features.geojson` exists. The viewer does not draw features.
-- Slope is used inside the hillshade. It is not a QA statistic.
-- Mayfield config is a discovery window only.
-- The DEM path is a symlink to `data/USGS_1M_17_x48y460_OH_Statewide_Phase1_2019_B19.tif`. Both the tif and the processed package are gitignored.
-- Git has no commits. `origin/main` is recorded as gone. Do not make the initial commit from an agent session.
+`python3 -m pytest -q` passed. `cd viewer && npx tsc --noEmit` passed. `npm run test` passed (144). The shot server was restarted and `GET /api/pins` returned 18 green-interior pins with `verified` false.
 
 ## Not started
 
-Deterministic flight, bounce and roll, Monte Carlo search regions, phone tracking, field validation, and any drone behavior.
+Phone, video, and drone work stay blocked (T20, T61–T64). Extent confirmation stays blocked (T14). Round simulation stays unavailable until short game and putting exist. The ballistic coefficients and lie scales are not calibrated to a launch monitor. Pins are placed markers, not the club's pin sheet.
 
 ## Next task
 
-`T07` — publish `data/processed/<course>` into `viewer/public/courses/<course>` and ignore those generated files.
+Restart the shot server, open a hole, click a lie, and Simulate. Move a pin on the green if you want the target off center. Create `STOP` in the repo root to halt overnight runs. Do not create the initial git commit from an agent session.
 
 ## Handoff
 
-Run `python overnight.py --dry-run` to confirm the CLI, the model, and the chosen task. Run `python overnight.py` for a four-hour session. The default model is `composer-2.5`. Create a `STOP` file in the repo root to halt it. Logs go to `logs/overnight/`. The exit summary is `docs/OVERNIGHT_REPORT.md`.
+Start both processes with `python -m golfseek.dev --course sand-ridge`. Diagnostics stay behind Settings. Simulate draws a dispersion cloud with a new seed. The highlighted path is the sample nearest the median carry.

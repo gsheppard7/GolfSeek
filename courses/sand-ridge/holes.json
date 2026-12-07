@@ -1,0 +1,400 @@
+{
+  "note": "Fairway centroids come from the numbered corridor polygons in features.geojson. A centroid is not a tee location and not a green location. The course extent is not verified.",
+  "horizontal_crs": "EPSG:26917",
+  "geometry_source_crs": "EPSG:4326",
+  "wgs84_transform_note": "EPSG:26917 (NAD83) to EPSG:4326 uses PROJ's null NAD83-to-WGS84 step. These coordinates are not surveyed control.",
+  "holes": [
+    {
+      "hole": 1,
+      "attached_polygon_counts": {
+        "bunker": 3,
+        "green": 1,
+        "rough": 1,
+        "tee": 1
+      },
+      "fairway_area_m2": 4328.23,
+      "fairway_polygon_count": 1,
+      "centroid_projected": {
+        "crs": "EPSG:26917",
+        "easting": 482751.041,
+        "northing": 4597984.838
+      },
+      "centroid_wgs84": {
+        "longitude": -81.20677249,
+        "latitude": 41.533327291
+      },
+      "centroid_in_prepared_grid": true
+    },
+    {
+      "hole": 2,
+      "attached_polygon_counts": {
+        "bunker": 4,
+        "green": 1,
+        "rough": 1,
+        "tee": 1
+      },
+      "fairway_area_m2": 5029.34,
+      "fairway_polygon_count": 1,
+      "centroid_projected": {
+        "crs": "EPSG:26917",
+        "easting": 482526.089,
+        "northing": 4598214.353
+      },
+      "centroid_wgs84": {
+        "longitude": -81.209475766,
+        "latitude": 41.535389727
+      },
+      "centroid_in_prepared_grid": true
+    },
+    {
+      "hole": 3,
+      "attached_polygon_counts": {
+        "bunker": 15,
+        "green": 1,
+        "rough": 1,
+        "tee": 1
+      },
+      "fairway_area_m2": 11000.35,
+      "fairway_polygon_count": 1,
+      "centroid_projected": {
+        "crs": "EPSG:26917",
+        "easting": 482166.605,
+        "northing": 4598483.363
+      },
+      "centroid_wgs84": {
+        "longitude": -81.213793182,
+        "latitude": 41.537804859
+      },
+      "centroid_in_prepared_grid": true
+    },
+    {
+      "hole": 4,
+      "attached_polygon_counts": {
+        "bunker": 2,
+        "green": 1,
+        "rough": 1,
+        "tee": 1
+      },
+      "fairway_area_m2": 251.82,
+      "fairway_polygon_count": 1,
+      "centroid_projected": {
+        "crs": "EPSG:26917",
+        "easting": 482033.587,
+        "northing": 4598479.177
+      },
+      "centroid_wgs84": {
+        "longitude": -81.215387713,
+        "latitude": 41.537764183
+      },
+      "centroid_in_prepared_grid": true
+    },
+    {
+      "hole": 5,
+      "attached_polygon_counts": {
+        "bunker": 3,
+        "green": 1,
+        "rough": 1,
+        "tee": 1
+      },
+      "fairway_area_m2": 5658.13,
+      "fairway_polygon_count": 1,
+      "centroid_projected": {
+        "crs": "EPSG:26917",
+        "easting": 482330.984,
+        "northing": 4598237.482
+      },
+      "centroid_wgs84": {
+        "longitude": -81.21181533,
+        "latitude": 41.535593778
+      },
+      "centroid_in_prepared_grid": true
+    },
+    {
+      "hole": 6,
+      "attached_polygon_counts": {
+        "bunker": 5,
+        "green": 1,
+        "rough": 1,
+        "tee": 1
+      },
+      "fairway_area_m2": 8580.19,
+      "fairway_polygon_count": 1,
+      "centroid_projected": {
+        "crs": "EPSG:26917",
+        "easting": 482158.122,
+        "northing": 4598129.384
+      },
+      "centroid_wgs84": {
+        "longitude": -81.213884367,
+        "latitude": 41.534616269
+      },
+      "centroid_in_prepared_grid": true
+    },
+    {
+      "hole": 7,
+      "attached_polygon_counts": {
+        "bunker": 4,
+        "green": 1,
+        "rough": 1,
+        "tee": 1
+      },
+      "fairway_area_m2": 5773.84,
+      "fairway_polygon_count": 1,
+      "centroid_projected": {
+        "crs": "EPSG:26917",
+        "easting": 482120.538,
+        "northing": 4597965.01
+      },
+      "centroid_wgs84": {
+        "longitude": -81.214330033,
+        "latitude": 41.533134853
+      },
+      "centroid_in_prepared_grid": true
+    },
+    {
+      "hole": 8,
+      "attached_polygon_counts": {
+        "bunker": 1,
+        "green": 1,
+        "rough": 1,
+        "tee": 1,
+        "water": 1
+      },
+      "fairway_area_m2": 398.73,
+      "fairway_polygon_count": 1,
+      "centroid_projected": {
+        "crs": "EPSG:26917",
+        "easting": 482611.799,
+        "northing": 4597864.959
+      },
+      "centroid_wgs84": {
+        "longitude": -81.208438179,
+        "latitude": 41.532244483
+      },
+      "centroid_in_prepared_grid": true
+    },
+    {
+      "hole": 9,
+      "attached_polygon_counts": {
+        "bunker": 4,
+        "green": 1,
+        "rough": 1,
+        "tee": 1,
+        "water": 1
+      },
+      "fairway_area_m2": 4874.62,
+      "fairway_polygon_count": 2,
+      "centroid_projected": {
+        "crs": "EPSG:26917",
+        "easting": 482646.343,
+        "northing": 4598206.451
+      },
+      "centroid_wgs84": {
+        "longitude": -81.208033947,
+        "latitude": 41.535321174
+      },
+      "centroid_in_prepared_grid": true
+    },
+    {
+      "hole": 10,
+      "attached_polygon_counts": {
+        "bunker": 1,
+        "green": 1,
+        "rough": 1,
+        "tee": 1,
+        "water": 1
+      },
+      "fairway_area_m2": 5541.12,
+      "fairway_polygon_count": 1,
+      "centroid_projected": {
+        "crs": "EPSG:26917",
+        "easting": 483048.483,
+        "northing": 4598027.958
+      },
+      "centroid_wgs84": {
+        "longitude": -81.203208131,
+        "latitude": 41.533722041
+      },
+      "centroid_in_prepared_grid": true
+    },
+    {
+      "hole": 11,
+      "attached_polygon_counts": {
+        "bunker": 4,
+        "green": 1,
+        "rough": 1,
+        "tee": 1
+      },
+      "fairway_area_m2": 5746.15,
+      "fairway_polygon_count": 1,
+      "centroid_projected": {
+        "crs": "EPSG:26917",
+        "easting": 483151.043,
+        "northing": 4598138.167
+      },
+      "centroid_wgs84": {
+        "longitude": -81.201981776,
+        "latitude": 41.534716895
+      },
+      "centroid_in_prepared_grid": true
+    },
+    {
+      "hole": 12,
+      "attached_polygon_counts": {
+        "bunker": 1,
+        "green": 2,
+        "rough": 1,
+        "tee": 1
+      },
+      "fairway_area_m2": 353.15,
+      "fairway_polygon_count": 1,
+      "centroid_projected": {
+        "crs": "EPSG:26917",
+        "easting": 483322.865,
+        "northing": 4598403.618
+      },
+      "centroid_wgs84": {
+        "longitude": -81.199929388,
+        "latitude": 41.53711151
+      },
+      "centroid_in_prepared_grid": true
+    },
+    {
+      "hole": 13,
+      "attached_polygon_counts": {
+        "bunker": 4,
+        "green": 1,
+        "rough": 1,
+        "tee": 1
+      },
+      "fairway_area_m2": 5885.55,
+      "fairway_polygon_count": 1,
+      "centroid_projected": {
+        "crs": "EPSG:26917",
+        "easting": 483102.455,
+        "northing": 4598578.881
+      },
+      "centroid_wgs84": {
+        "longitude": -81.202576624,
+        "latitude": 41.538685533
+      },
+      "centroid_in_prepared_grid": true
+    },
+    {
+      "hole": 14,
+      "attached_polygon_counts": {
+        "bunker": 6,
+        "green": 1,
+        "rough": 1,
+        "tee": 1
+      },
+      "fairway_area_m2": 8040.72,
+      "fairway_polygon_count": 1,
+      "centroid_projected": {
+        "crs": "EPSG:26917",
+        "easting": 482665.803,
+        "northing": 4598699.018
+      },
+      "centroid_wgs84": {
+        "longitude": -81.207814872,
+        "latitude": 41.53975831
+      },
+      "centroid_in_prepared_grid": true
+    },
+    {
+      "hole": 15,
+      "attached_polygon_counts": {
+        "bunker": 6,
+        "green": 1,
+        "rough": 1,
+        "tee": 1
+      },
+      "fairway_area_m2": 4919.98,
+      "fairway_polygon_count": 1,
+      "centroid_projected": {
+        "crs": "EPSG:26917",
+        "easting": 482283.013,
+        "northing": 4598801.398
+      },
+      "centroid_wgs84": {
+        "longitude": -81.21240702,
+        "latitude": 41.540672095
+      },
+      "centroid_in_prepared_grid": true
+    },
+    {
+      "hole": 16,
+      "attached_polygon_counts": {
+        "bunker": 7,
+        "green": 1,
+        "rough": 1,
+        "tee": 1,
+        "water": 1
+      },
+      "fairway_area_m2": 4900.79,
+      "fairway_polygon_count": 1,
+      "centroid_projected": {
+        "crs": "EPSG:26917",
+        "easting": 482286.959,
+        "northing": 4598505.578
+      },
+      "centroid_wgs84": {
+        "longitude": -81.212351001,
+        "latitude": 41.538007632
+      },
+      "centroid_in_prepared_grid": true
+    },
+    {
+      "hole": 17,
+      "attached_polygon_counts": {
+        "bunker": 2,
+        "green": 1,
+        "rough": 1,
+        "tee": 1
+      },
+      "fairway_area_m2": 489.21,
+      "fairway_polygon_count": 1,
+      "centroid_projected": {
+        "crs": "EPSG:26917",
+        "easting": 482527.914,
+        "northing": 4598415.962
+      },
+      "centroid_wgs84": {
+        "longitude": -81.209459746,
+        "latitude": 41.537205729
+      },
+      "centroid_in_prepared_grid": true
+    },
+    {
+      "hole": 18,
+      "attached_polygon_counts": {
+        "bunker": 5,
+        "green": 1,
+        "rough": 3,
+        "tee": 1
+      },
+      "fairway_area_m2": 10833.7,
+      "fairway_polygon_count": 1,
+      "centroid_projected": {
+        "crs": "EPSG:26917",
+        "easting": 482937.263,
+        "northing": 4598342.007
+      },
+      "centroid_wgs84": {
+        "longitude": -81.204550302,
+        "latitude": 41.536548426
+      },
+      "centroid_in_prepared_grid": true
+    }
+  ],
+  "prepared_grid_bounds": {
+    "crs": "EPSG:26917",
+    "west": 481771.0,
+    "south": 4597414.0,
+    "east": 483513.0,
+    "north": 4599034.0
+  },
+  "course_id": "sand-ridge",
+  "features_path": "courses/sand-ridge/features-manual.geojson",
+  "manifest_path": "data/processed/sand-ridge/manifest.json"
+}

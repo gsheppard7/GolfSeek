@@ -14,6 +14,11 @@ data/**
 !data/raw/
 !data/raw/**/
 !data/raw/**/.gitkeep
+
+# Viewer course payloads are copies or symlinks of processed packages.
+viewer/public/courses/**
+!viewer/public/courses/**/
+!viewer/public/courses/**/.gitkeep
 *.tif
 *.tiff
 *.zip

@@ -11,6 +11,8 @@ import pytest
 from overnight import (
     DEFAULT_MODEL,
     EXIT_COMPLETE,
+    agent_output_is_auth_failure,
+    cli_login_problem,
     Limits,
     ModelChoice,
     RunRecord,
@@ -139,6 +141,15 @@ def test_installed_cli_documents_the_same_parameter_keys():
     if models.returncode != 0:
         chosen = choose_model(None, cli.stdout, models.stdout + models.stderr, False)
         assert chosen.spec == "composer-2.5"
+
+
+def test_missing_login_stops_before_a_stall():
+    message = cli_login_problem("Not logged in\n", {})
+    assert message is not None
+    assert "cursor-agent login" in message
+    assert cli_login_problem("Not logged in\n", {"CURSOR_API_KEY": "present"}) is None
+    assert cli_login_problem("Logged in as a@example.com\n", {}) is None
+    assert agent_output_is_auth_failure("Error: Authentication required. Please run 'agent login' first.\n")
 
 
 def test_report_records_the_stop_reason_and_four_hour_default(tmp_path: Path):

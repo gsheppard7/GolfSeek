@@ -25,7 +25,7 @@ The blueprint sketched `terrain/golfseek` and `web/`. The code lives in `src/gol
 
 `python -m golfseek.prepare --course <id>` reads the config, clips DEM tiles onto an EPSG:26917 meter grid, and writes the analysis package. When the source is already on that grid it copies a window instead of resampling. A requested spacing finer than the coarsest DEM is an error. Imagery may be bilinearly resampled onto the same grid and is labeled as display-only. Nodata stays nodata. Exit code 2 means the package was written but coverage is incomplete.
 
-Shared geometry is `GridSpec` in `src/golfseek/grid.py`. Sampling is `sample_height` in `src/golfseek/sample.py`. The viewer repeats that bilinear rule in `viewer/src/geo.ts` and projects with proj4. Those two implementations must keep agreeing.
+Shared geometry is `GridSpec` in `src/golfseek/grid.py`. Sampling is `sample_height` in `src/golfseek/sample.py`. The viewer repeats that bilinear rule in `viewer/src/geo.ts` and projects with proj4. Those two implementations must keep agreeing. The checked-in contract test is `tests/fixtures/sampling_parity.json`, exercised by `pytest tests/test_sampling_parity.py` and `cd viewer && npm run test:parity`.
 
 ### Rendering
 
@@ -50,10 +50,10 @@ Keep this split as later gates arrive.
 | Piece | Where it should live | When |
 | --- | --- | --- |
 | Ingest and grids | `src/golfseek` | Now |
-| Viewer publish | One explicit copy or link from `data/processed/<id>` to `viewer/public/courses/<id>` | Next. Today the Sand Ridge viewer files are a separate copy made by hand |
-| Surface classes | `courses/<id>/features.geojson`, copied by prepare, drawn by the viewer | After the publish step. Classes: tee, green, fairway, rough, bunker, water, tree canopy, cart path, unknown |
-| Deterministic ball step | A new module beside sampling, tested on synthetic surfaces first | After Gate B tasks are done |
-| Monte Carlo and search regions | A later module that calls the deterministic step | After the deterministic tests pass |
+| Viewer publish | `python -m golfseek.publish --course <id>` from `data/processed/<id>` to `viewer/public/courses/<id>` | Now |
+| Surface classes | `courses/<id>/features.geojson`, copied by prepare, drawn by the viewer | After the publish step. Classes: tee, green, fairway, rough, deep rough, bunker, water, tree canopy, cart path, unknown |
+| Deterministic ball step | `src/golfseek/projectile.py` (vacuum flight; terrain contact; one bounce and roll with assumed surface coefficients) | Gate D |
+| Monte Carlo and search regions | `src/golfseek/monte_carlo.py` calls `simulate_shot_to_rest` with declared launch noise; per-mode 50% and 90% containment disks | Gate E (synthetic tests; viewer overlay later) |
 | Phone and drone | Not in this repository's viewer | Blocked on recordings, permission, and field protocol |
 
 Physics must sample `elevation.bin` / the analysis grid, not the 3 m mesh, and must ignore the exaggeration slider.
@@ -66,13 +66,14 @@ config.json
     -> fetch_imagery or a manual GeoTIFF
     -> prepare
          -> data/processed/<id>/{manifest,elevation.bin,valid-mask.bin,terrain.tif,texture.png,hillshade.png,qa.json}
-         -> viewer/public/courses/<id>   (manual today; should become part of the pipeline)
+         -> python -m golfseek.publish --course <id>
+         -> viewer/public/courses/<id>
     -> Vite viewer
          -> mesh at render spacing
          -> click -> proj4 + bilinear sample of the full grid
 ```
 
-Mayfield uses the same commands and a different config. No Mayfield rasters are on disk.
+Mayfield uses the same commands and a different config. Local DEM and OSIP imagery live under `data/raw/mayfield/`; the prepared package is under `data/processed/mayfield/` after `prepare`.
 
 ## Boundaries
 
