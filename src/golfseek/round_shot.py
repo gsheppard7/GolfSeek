@@ -50,6 +50,21 @@ def load_bag(path: Path) -> dict[str, Any] | None:
     return payload
 
 
+def club_for_carry_m(bag: dict[str, Any] | None, carry_m: float) -> dict[str, Any] | None:
+    """Return the bag club whose nominal ``carry_m`` is closest to ``carry_m``."""
+    if not bag:
+        return None
+    best: dict[str, Any] | None = None
+    best_delta: float | None = None
+    for club in bag.get("clubs") or []:
+        nominal = float(club.get("carry_m") or 0.0)
+        delta = abs(nominal - float(carry_m))
+        if best is None or delta < best_delta:
+            best = club
+            best_delta = delta
+    return best
+
+
 def club_launch(bag: dict[str, Any] | None, club_id: str | None) -> dict[str, Any]:
     """Numbers for one club. Missing bag or id falls back to the shared assumption."""
     fallback = {
@@ -498,7 +513,11 @@ def next_tee_after_green(rest_class: str, hole: int | None, tee_by_hole: dict[in
         return {"hole": None, "note": "Round complete. No next tee."}
     tee = tee_by_hole.get(nxt)
     if tee is None:
-        return {"hole": nxt, "tee": None, "note": "No tee polygon. Click a start."}
+        return {
+            "hole": nxt,
+            "tee": None,
+            "note": f"Hole {nxt} has no tee polygon. Click a start.",
+        }
     return {"hole": nxt, "tee": tee, "note": "Next hole tee from the playing map. Not a surveyed tee."}
 
 

@@ -1,40 +1,34 @@
 # Progress
 
-Updated 2026-12-07 after **T34–T60** (round play on the trace-model draft).
+Updated 2026-12-07 after the full hand trace, pin placement, lie-scaled dispersion, and the fairway-first heuristic.
 
 ## Current milestone
 
-The Sand Ridge viewer plays on `trace-model-draft.geojson`. A click sets a start and an aim. One shot, a dispersion cloud, a round log, a club bag, and eye-height / replay cameras live in the existing viewer. `verified` stays false. T61–T64 stay blocked until a recording exists.
+Sand Ridge holes 1–18 are on `features-manual.geojson`, exported from `features-manual.gpkg`. `verified` stays false. The computer map and trace draft were not overwritten. Shot Lab simulates a new dispersion draw each time, aims at a pin on the green, and scales the launch for the lie under the ball. Strategy prefers green, then a closer fairway, then rough, and treats water as a penalty that can still happen.
 
-## Verified this session (T34–T60)
+## Verified this session
 
-- `playing_features` is `trace-model-draft.geojson`. Publish copies it into the viewer and writes `features-source.json`. `courses/sand-ridge/features.geojson` and the processed copy stay the computer map.
-- Lie readout uses the analysis-grid Horn slope (`src/golfseek/lie.py`, `viewer/src/lie.ts`, `tests/fixtures/slope_parity.json`).
-- `holes.json` and `shots.json` were regenerated from the draft. Missing fairways: holes 4 and 8. Shots remain assumptions.
-- One aimed shot, the shared fixture `tests/fixtures/shot_parity.json`, round log, bag, clouds, aim ranking, batch summary, green fall line, and hole book are in `src/golfseek/round_shot.py`. The viewer talks to `python -m golfseek.play_server`.
-- `features-manual.geojson` and `features-diff.json` were written. `playing_features` was not switched.
-- T61–T64 stay blocked in `docs/BLOCKERS.md` (B6).
+- `python -m golfseek.playing export-manual --course sand-ridge` wrote 157 features, with tee, fairway, green, and rough on every hole.
+- `python -m golfseek.holes_index --course sand-ridge` reported 18 numbered fairways.
+- `python -m golfseek.tee_shot_carry --course sand-ridge` wrote 22 stored shots and no missing holes. `python -m golfseek.assumed_shot --course sand-ridge --shots` wrote 18 shots and no missing holes.
+- `python -m golfseek.publish --course sand-ridge` updated the viewer course files. The shot server must be restarted to load the new polygons and routes.
 
 ## Files
 
-`src/golfseek/playing.py`, `lie.py`, `round_shot.py`, `play_server.py`, `publish.py`, `holes_index.py`, `assumed_shot.py`, `viewer/src/App.tsx`, `Terrain.tsx`, `RoundPanel.tsx`, `round.ts`, `lie.ts`, `courses/sand-ridge/bag.json`, `config.json`, `holes.json`, `docs/TASKS.md`, `docs/DECISIONS.md`, `docs/HOLE_COVERAGE.md`, `docs/BLOCKERS.md`.
+`courses/sand-ridge/features-manual.geojson`, `courses/sand-ridge/holes.json`, `data/processed/sand-ridge/tee-shots.json`, `data/processed/sand-ridge/shots.json`, `viewer/public/courses/sand-ridge/features.geojson`, `src/golfseek/lie.py`, `pins.py`, `strategy.py`, `shot_api.py`, `monte_carlo.py`, `play_server.py`, `viewer/src/App.tsx`, `viewer/src/modes/ShotLabPanel.tsx`, `viewer/src/round.ts`, `viewer/src/shot.ts`, `viewer/src/Terrain.tsx`, `viewer/src/roundMapMarkersLayer.tsx`, `viewer/src/shell/ResultsDrawer.tsx`, `docs/DECISIONS.md`, `docs/HOLE_COVERAGE.md`.
 
 ## Checks
 
-`.venv/bin/pytest`. `npm test` and `tsc --noEmit` in `viewer/`. `python -m golfseek.holes_index --course sand-ridge`. `python -m golfseek.assumed_shot --course sand-ridge --shots`. `python -m golfseek.publish --course sand-ridge`. `python -m golfseek.playing export-manual` and `diff`.
-
-## What already works
-
-Discover, prepare, and publish for Sand Ridge and Mayfield. The playing overlay is the draft. Assumed shots skip holes 4 and 8. The round panel can fire one shot when the local play server is running.
+`python3 -m pytest -q` passed. `cd viewer && npx tsc --noEmit` passed. `npm run test` passed (144). The shot server was restarted and `GET /api/pins` returned 18 green-interior pins with `verified` false.
 
 ## Not started
 
-Phone, field, and video work stay blocked (T20, T61–T64). Extent confirmation stays blocked (T14).
+Phone, video, and drone work stay blocked (T20, T61–T64). Extent confirmation stays blocked (T14). Round simulation stays unavailable until short game and putting exist. The ballistic coefficients and lie scales are not calibrated to a launch monitor. Pins are placed markers, not the club's pin sheet.
 
 ## Next task
 
-**T89.** The round buttons currently do nothing until a start is set and the shot server is running, and the narrow layout lets the map sit on the controls. Fix the buttons and the camera first. **T65** (hand-map tee shots for holes 1–9) follows that. T61–T64, T14, and T20 stay blocked.
+Restart the shot server, open a hole, click a lie, and Simulate. Move a pin on the green if you want the target off center. Create `STOP` in the repo root to halt overnight runs. Do not create the initial git commit from an agent session.
 
 ## Handoff
 
-Start the viewer with `python -m golfseek.play_server --course sand-ridge` and `npm run dev` in `viewer/`. Create `STOP` in the repo root to halt overnight runs. Do not create the initial git commit from an agent session.
+Start both processes with `python -m golfseek.dev --course sand-ridge`. Diagnostics stay behind Settings. Simulate draws a dispersion cloud with a new seed. The highlighted path is the sample nearest the median carry.

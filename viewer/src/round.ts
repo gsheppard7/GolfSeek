@@ -1,11 +1,19 @@
+import { fetchJson } from "./api";
 import type { HoleShotCloud, HoleShotResult } from "./shot";
+import { playServerOfflineMessage } from "./roundHints";
 
 export interface Club {
   id: string;
   name: string;
-  carry_m: number;
-  speed_m_s: number;
-  launch_angle_deg: number;
+  carry_m?: number;
+  speed_m_s?: number;
+  launch_angle_deg?: number;
+  typical_carry_yd?: number | null;
+  typical_total_yd?: number | null;
+  max_carry_yd?: number | null;
+  max_total_yd?: number | null;
+  source?: string;
+  flight?: string;
 }
 
 export interface BagFile {
@@ -50,58 +58,132 @@ export interface AimRank {
   counts: Record<string, number>;
 }
 
-async function postJson<T>(path: string, body: unknown): Promise<T> {
-  const response = await fetch(path, {
+async function postJson<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
+  return fetchJson<T>(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    signal,
   });
-  const payload = (await response.json()) as T & { error?: string };
-  if (!response.ok) throw new Error(payload.error || `Request failed (${response.status})`);
-  return payload;
 }
 
-export function loadBag(): Promise<BagFile> {
-  return fetch("/api/bag").then((response) => {
-    if (!response.ok) throw new Error("Bag request failed. Start python -m golfseek.play_server --course sand-ridge");
-    return response.json() as Promise<BagFile>;
+export function loadBag(courseId = "sand-ridge"): Promise<BagFile> {
+  return fetchJson<BagFile>("/api/bag").catch((reason: unknown) => {
+    if (reason instanceof Error && reason.message) throw new Error(playServerOfflineMessage(courseId));
+    throw new Error(playServerOfflineMessage(courseId));
   });
 }
 
 export function loadRound(): Promise<{ shots: PlayedShot[]; assumptions: boolean; verified: boolean }> {
-  return fetch("/api/round").then((response) => response.json());
+  return fetchJson("/api/round");
 }
 
-export function recordShot(body: Record<string, unknown>): Promise<PlayedShot> {
-  return postJson("/api/shot", { ...body, record: true });
+export function recordShot(body: Record<string, unknown>, signal?: AbortSignal): Promise<PlayedShot> {
+  return postJson("/api/shot", { ...body, record: true }, signal);
 }
 
-export function previewShot(body: Record<string, unknown>): Promise<PlayedShot> {
-  return postJson("/api/shot", body);
+export function previewShot(body: Record<string, unknown>, signal?: AbortSignal): Promise<PlayedShot> {
+  return postJson("/api/shot", body, signal);
 }
 
-export function requestCloud(body: Record<string, unknown>): Promise<HoleShotCloud & { surface_mix: SurfaceMix; search_region: string }> {
-  return postJson("/api/cloud", body);
+export function requestCloud(body: Record<string, unknown>, signal?: AbortSignal): Promise<HoleShotCloud & { surface_mix: SurfaceMix; search_region: string }> {
+  return postJson("/api/cloud", body, signal);
 }
 
-export function requestGuide(body: Record<string, unknown>): Promise<{ score_definition: string; aims: AimRank[] }> {
-  return postJson("/api/guide", body);
+export function requestGuide(body: Record<string, unknown>, signal?: AbortSignal): Promise<{ score_definition: string; aims: AimRank[] }> {
+  return postJson("/api/guide", body, signal);
 }
 
-export function requestGreen(easting: number, northing: number): Promise<{ drop_m: number | null; note: string; downhill_azimuth_deg_from_north?: number }> {
-  return postJson("/api/green-read", { easting, northing });
+export function requestGreen(easting: number, northing: number, signal?: AbortSignal): Promise<{ drop_m: number | null; note: string; downhill_azimuth_deg_from_north?: number }> {
+  return postJson("/api/green-read", { easting, northing }, signal);
 }
 
-export function requestHoleBook(): Promise<{ note: string; holes: { hole: number; tee_to_green_m: number | null; elevation_change_m: number | null; bunker_count: number; water: boolean }[] }> {
-  return fetch("/api/hole-book").then((response) => response.json());
+export function requestHoleBook(courseId = "sand-ridge"): Promise<{
+  note: string;
+  holes: {
+    hole: number;
+    tee_to_green_m: number | null;
+    elevation_change_m: number | null;
+    bunker_count: number;
+    water: boolean;
+  }[];
+}> {
+  return fetchJson<{
+    note: string;
+    holes: {
+      hole: number;
+      tee_to_green_m: number | null;
+      elevation_change_m: number | null;
+      bunker_count: number;
+      water: boolean;
+    }[];
+  }>("/api/hole-book").catch(() => {
+    throw new Error(playServerOfflineMessage(courseId));
+  });
 }
 
-export function recordDrop(body: Record<string, unknown>): Promise<PlayedShot> {
-  return postJson("/api/drop", body);
+export function recordDrop(body: Record<string, unknown>, signal?: AbortSignal): Promise<PlayedShot> {
+  return postJson("/api/drop", body, signal);
 }
 
-export function clearHole(hole: number): Promise<{ shots: PlayedShot[] }> {
-  return postJson("/api/round/clear", { hole });
+export function clearHole(hole: number, signal?: AbortSignal): Promise<{ shots: PlayedShot[] }> {
+  return postJson("/api/round/clear", { hole }, signal);
+}
+
+export interface PinRecord {
+  hole: number;
+  easting: number | null;
+  northing: number | null;
+  source: string | null;
+}
+
+export function loadPlayer(): Promise<{ id: string; name: string; clubs: Club[]; note?: string }> {
+  return fetchJson("/api/player");
+}
+
+export function loadPins(): Promise<{ pins: PinRecord[]; note?: string }> {
+  return fetchJson("/api/pins");
+}
+
+export function savePin(hole: number, easting: number, northing: number): Promise<{ pins: PinRecord[] }> {
+  return fetchJson("/api/pins", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ hole, easting, northing }),
+  });
+}
+
+export function resetPin(hole: number): Promise<{ pins: PinRecord[] }> {
+  return fetchJson("/api/pins", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ hole, reset: true }),
+  });
+}
+
+export function savePlayerRanges(clubs: Club[]): Promise<{ clubs: Club[] }> {
+  return fetchJson("/api/player", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ player_id: "default", clubs }),
+  });
+}
+
+export function requestStrategy(body: Record<string, unknown>, signal?: AbortSignal) {
+  return postJson<{
+    formula?: string;
+    note?: string;
+    recommendation?: { club_name?: string; target_label?: string; expected_cost?: number; fairway_rate?: number; water_rate?: number } | null;
+    alternatives?: { club_name?: string; target_label?: string; expected_cost?: number }[];
+  }>("/api/strategy", body, signal);
+}
+
+export function requestFind(body: Record<string, unknown>, signal?: AbortSignal): Promise<HoleShotCloud> {
+  return postJson("/api/find", body, signal);
+}
+
+export function confirmFind(body: Record<string, unknown>): Promise<{ saved: boolean }> {
+  return postJson("/api/find/confirm", body);
 }
 
 export function requestAim(startEasting: number, startNorthing: number, aimEasting: number, aimNorthing: number) {

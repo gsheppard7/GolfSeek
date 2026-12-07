@@ -198,6 +198,24 @@ def test_next_tee_only_after_green():
     assert missing is not None and missing["tee"] is None
 
 
+def test_next_tee_after_green_hand_map_nine_tees():
+    """Tees on holes 2–9 only (hand-traced front nine); hole 10 has no polygon."""
+    tees = {hole: {"easting": float(hole), "northing": float(hole) * 10.0} for hole in range(2, 10)}
+    for hole in range(1, 9):
+        offered = next_tee_after_green("green", hole, tees)
+        assert offered is not None
+        assert offered["hole"] == hole + 1
+        assert offered["tee"] == tees[hole + 1]
+        assert "tee from the playing map" in offered["note"]
+
+    after_nine = next_tee_after_green("green", 9, tees)
+    assert after_nine is not None
+    assert after_nine["hole"] == 10
+    assert after_nine["tee"] is None
+    assert after_nine["note"] == "Hole 10 has no tee polygon. Click a start."
+    assert 10 not in tees
+
+
 def test_surface_mix_and_cloud_and_aims():
     grid, elevation, valid = _slope_grid()
     start_e, start_n = grid.center(30, 20)
@@ -297,10 +315,20 @@ def test_green_drop_and_hole_book():
     assert hole1["tee_to_green_m"] == pytest.approx(10, abs=0.1)
 
 
-def test_sand_ridge_playing_features_stay_on_the_draft():
+def test_sand_ridge_playing_features_use_hand_map_front_nine():
     config = json.loads((ROOT / "courses" / "sand-ridge" / "config.json").read_text())
-    assert config["playing_features"] == "trace-model-draft.geojson"
+    assert config["playing_features"] == "features-manual.geojson"
     assert config["verified"] is False
+    manual = json.loads((ROOT / "courses" / "sand-ridge" / "features-manual.geojson").read_text())
+    holes = {
+        int(f["properties"]["hole"])
+        for f in manual["features"]
+        if f.get("properties", {}).get("hole") is not None
+    }
+    assert holes == set(range(1, 19))
+    computer = ROOT / "courses" / "sand-ridge" / "features.geojson"
+    draft = ROOT / "courses" / "sand-ridge" / "trace-model-draft.geojson"
+    assert computer.is_file() and draft.is_file()
 
 
 def test_export_and_diff(tmp_path: Path):

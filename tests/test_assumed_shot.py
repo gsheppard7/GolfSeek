@@ -20,7 +20,6 @@ from golfseek.features_holes import (
     centroid_to_far_fairway_aim_azimuth_rad,
     fairway_farthest_boundary_point_from_centroid,
     interior_point_in_numbered_fairway,
-    numbered_fairway_hole_count,
     numbered_fairway_union,
 )
 from golfseek.grid import grid_from_edges, point_in_projected_bounds
@@ -126,37 +125,71 @@ def test_sand_ridge_hole_one_shot_when_prepared():
     assert out.is_file()
 
 
-def test_sand_ridge_shots_json_one_record_per_numbered_fairway():
+def test_tee_assumed_shot_on_synthetic_grid():
+    from tests.test_tee_shot_carry import _flat_grid, _flat_hole_doc
+
+    from golfseek.assumed_shot import (
+        PLAYING_SHOTS_FILE_NOTE,
+        run_tee_assumed_shot_on_prepared,
+    )
+
+    doc = _flat_hole_doc()
+    grid, elevation, valid, base = _flat_grid()
+    result = run_tee_assumed_shot_on_prepared(
+        grid=grid,
+        elevation=elevation,
+        valid=valid,
+        base_elevation_m=base,
+        features_doc=doc,
+        hole=1,
+        horizontal_crs=CRS,
+        geometry_crs=CRS,
+    )
+    assert result is not None
+    assert "tee polygon" in result["note"].lower() or "green centroid" in result["note"].lower()
+    assert result["start"]["surface_class"] == "tee"
+    assert "tee" in result["start"]["note"].lower()
+    assert result["launch_assumptions"]["speed_m_s"] > 0
+    assert result["carry_m"] > 0
+
+
+def test_sand_ridge_shots_json_uses_tee_start_and_green_aim():
+    from golfseek.config import load_course
     from golfseek.playing import course_features_path
 
     playing = course_features_path(ROOT, "sand-ridge")
     if not playing.is_file():
         pytest.skip("sand-ridge playing features missing")
-    doc = _load(playing)
-    fairway_holes = numbered_fairway_hole_count(doc)
-    if fairway_holes == 0:
-        pytest.skip("no numbered fairways")
+    config = load_course(ROOT, "sand-ridge")
+    if not config.get("playing_features"):
+        pytest.skip("sand-ridge has no playing_features config")
     manifest_path = SAND_RIDGE_PROCESSED / "manifest.json"
     if not manifest_path.is_file():
         pytest.skip("run prepare for sand-ridge")
-    from golfseek.assumed_shot import load_prepared_package, write_course_shots_json
+    from golfseek.assumed_shot import (
+        PLAYING_SHOTS_FILE_NOTE,
+        load_prepared_package,
+        write_course_shots_json,
+    )
 
     grid, _elev, _valid, _base, _ = load_prepared_package(SAND_RIDGE_PROCESSED)
     out = write_course_shots_json(ROOT, "sand-ridge")
     assert out == SAND_RIDGE_PROCESSED / "shots.json"
     payload = _load(out)
-    assert len(payload["shots"]) == fairway_holes
+    assert PLAYING_SHOTS_FILE_NOTE.split(".")[0] in payload["note"]
+    assert "tee polygon" in payload["note"].lower()
+    assert "green" in payload["note"].lower()
+    assert "not a measured" in payload["note"].lower()
+    assert payload["missing_holes"] == []
+    assert len(payload["shots"]) == 18
     shot_holes = [s["hole"] for s in payload["shots"]]
-    assert set(payload["missing_holes"]) | set(shot_holes) == set(range(1, 19))
-    if all_numbered_fairways_present(doc):
-        assert payload["missing_holes"] == []
-        assert len(payload["shots"]) == 18
-    assert shot_holes == sorted(shot_holes)
-    assert len(shot_holes) == len(set(shot_holes))
+    assert shot_holes == list(range(1, 19))
     for shot in payload["shots"]:
+        assert shot["start"]["surface_class"] == "tee"
         assert shot["launch_assumptions"]["speed_m_s"] > 0
-        assert shot["carry_m"] <= 320
         assert shot["launch_assumptions"]["launch_angle_deg"] == ASSUMED_LAUNCH_ANGLE_DEG
+        assert "green" in shot["launch_assumptions"]["aim_note"].lower()
+        assert "fairway centroid" not in shot["launch_assumptions"]["aim_note"].lower()
         rest = shot["rest"]
         assert point_in_projected_bounds(rest["easting"], rest["northing"], grid)
 

@@ -14,12 +14,24 @@ import {
 } from "./features";
 import { sampleGrid, type Manifest, type Sample } from "./geo";
 import { ShotOverlay } from "./shotOverlay";
+import {
+  courseOrbitFrame,
+  holeOrbitFrame,
+  EYE_HEIGHT_M,
+  eyeLookPoint,
+  replayCameraPose,
+  type CameraView,
+  type LocalBoundsXZ,
+} from "./roundCamera";
+import { analysisGridBoundsXZ, clampOrbitPanTarget, orbitZoomLimits } from "./orbitClamp";
+import { applyOrbitPanNudge, applyOrbitZoomDolly, type OrbitKeyboardCommand } from "./orbitKeyboard";
+import { northUpOrbitPose, orbitHeadingDegFromNorth } from "./orbitHeading";
+import { RoundMapMarkers } from "./roundMapMarkersLayer";
+import { StoredTeeShotMarkers } from "./storedTeeShotMarkersLayer";
+import type { StoredTeeShotRecord } from "./teeShot";
 import { buildShotPathPoints, localGroundYOffset, type HoleShotCloud, type HoleShotResult } from "./shot";
 
-export type CameraView =
-  | { mode: "orbit" }
-  | { mode: "eye"; x: number; z: number; groundY: number; aimDegFromEast: number }
-  | { mode: "replay"; points: { x: number; y: number; z: number }[] };
+export type { CameraView } from "./roundCamera";
 
 function axisSamples(count: number, stride: number): number[] {
   const samples: number[] = [];
@@ -71,65 +83,168 @@ function buildGeometry(manifest: Manifest, elevation: Float32Array, mask: Uint8A
 
 function CameraRig({
   topDown,
-  center,
+  manifest,
   cameraView,
+  orbitFrameSeq,
+  northResetSeq,
+  orbitHoleBounds,
+  gridBounds,
+  zoomLimits,
+  orbitNudgeSeq,
+  orbitNudge,
+  onHeadingChange,
 }: {
   topDown: boolean;
-  center: [number, number, number];
+  manifest: Manifest;
   cameraView: CameraView;
+  /** Incremented by Reset view so orbit reframes even when already in orbit mode. */
+  orbitFrameSeq: number;
+  /** Incremented by the compass control to snap heading to north without moving the target. */
+  northResetSeq: number;
+  /** When set, orbit targets the selected hole's polygons instead of the full grid. */
+  orbitHoleBounds: LocalBoundsXZ | null;
+  gridBounds: LocalBoundsXZ;
+  zoomLimits: { minDistance: number; maxDistance: number };
+  /** Incremented when arrow keys or − / = nudge the orbit camera. */
+  orbitNudgeSeq: number;
+  orbitNudge: OrbitKeyboardCommand | null;
+  onHeadingChange: (headingDeg: number) => void;
 }) {
   const { camera, controls } = useThree();
   const replay = useRef(0);
   useEffect(() => {
-    const orbit = controls as { enabled?: boolean; target: THREE.Vector3; update: () => void } | null;
+    if (cameraView.mode === "replay") replay.current = 0;
+  }, [cameraView]);
+
+  useEffect(() => {
+    const orbit = controls as { enabled?: boolean } | null;
     if (orbit) orbit.enabled = cameraView.mode === "orbit";
+  }, [cameraView.mode, controls]);
+
+  // Intentional orbit reframes: orbitFrameSeq (reset, hole frame, top down), manifest change, or topDown.
+  // orbitHoleBounds is read when those fire (not listed as a dep so empty-hole selection does not reframe).
+  useEffect(() => {
     if (cameraView.mode !== "orbit") return;
-    const [cx, , cz] = center;
-    if (topDown) {
-      camera.up.set(0, 0, -1);
-      camera.position.set(cx, Math.max(cz, 800), cz);
-    } else {
-      camera.up.set(0, 1, 0);
-      camera.position.set(cx + cz * 0.15, Math.max(cz * 0.45, 400), cz + cz * 0.85);
-    }
-    camera.lookAt(cx, 0, cz);
-    orbit?.target.set(cx, 0, cz);
+    const orbit = controls as { target: THREE.Vector3; update: () => void } | null;
+    const frame = orbitHoleBounds
+      ? holeOrbitFrame(orbitHoleBounds, topDown)
+      : courseOrbitFrame(manifest, topDown);
+    camera.up.set(frame.up.x, frame.up.y, frame.up.z);
+    camera.position.set(frame.position.x, frame.position.y, frame.position.z);
+    camera.lookAt(frame.target.x, frame.target.y, frame.target.z);
+    orbit?.target.set(frame.target.x, frame.target.y, frame.target.z);
     orbit?.update();
-  }, [topDown, center, camera, controls, cameraView]);
+  }, [topDown, manifest, camera, controls, cameraView.mode, orbitFrameSeq]);
+
+  useEffect(() => {
+    if (cameraView.mode !== "orbit" || northResetSeq < 1) return;
+    const orbit = controls as { target: THREE.Vector3; update: () => void } | null;
+    const pose = northUpOrbitPose(
+      orbit?.target.x ?? 0,
+      orbit?.target.y ?? 0,
+      orbit?.target.z ?? 0,
+      camera.position.x,
+      camera.position.y,
+      camera.position.z,
+      topDown,
+    );
+    camera.up.set(pose.up.x, pose.up.y, pose.up.z);
+    camera.position.set(pose.position.x, pose.position.y, pose.position.z);
+    camera.lookAt(orbit?.target.x ?? 0, orbit?.target.y ?? 0, orbit?.target.z ?? 0);
+    orbit?.update();
+  }, [northResetSeq, cameraView.mode, topDown, camera, controls]);
+
+  useEffect(() => {
+    if (cameraView.mode !== "orbit" || orbitNudgeSeq < 1 || !orbitNudge) return;
+    if (orbitNudge.type !== "pan" && orbitNudge.type !== "zoom") return;
+    const orbit = controls as { target: THREE.Vector3; update: () => void } | null;
+    if (!orbit) return;
+    if (orbitNudge.type === "pan") {
+      const next = applyOrbitPanNudge(
+        orbit.target.x,
+        orbit.target.z,
+        camera.position.x,
+        camera.position.z,
+        orbitNudge.deltaEastM,
+        orbitNudge.deltaSouthM,
+        gridBounds,
+      );
+      orbit.target.x = next.targetX;
+      orbit.target.z = next.targetZ;
+      camera.position.x = next.cameraX;
+      camera.position.z = next.cameraZ;
+    } else {
+      const next = applyOrbitZoomDolly(
+        orbit.target.x,
+        orbit.target.y,
+        orbit.target.z,
+        camera.position.x,
+        camera.position.y,
+        camera.position.z,
+        orbitNudge.direction,
+        zoomLimits,
+      );
+      camera.position.set(next.cameraX, next.cameraY, next.cameraZ);
+    }
+    orbit.update();
+  }, [orbitNudgeSeq, orbitNudge, cameraView.mode, camera, controls, gridBounds, zoomLimits]);
 
   useFrame((_, delta) => {
-    if (cameraView.mode === "eye") {
-      const aim = (cameraView.aimDegFromEast * Math.PI) / 180;
-      const eyeY = cameraView.groundY + 1.7;
+    if (cameraView.mode === "orbit") {
+      const orbit = controls as {
+        target: THREE.Vector3;
+        update: () => void;
+      } | null;
+      if (orbit) {
+        const clamped = clampOrbitPanTarget(orbit.target.x, orbit.target.z, gridBounds);
+        if (clamped.x !== orbit.target.x || clamped.z !== orbit.target.z) {
+          const dx = clamped.x - orbit.target.x;
+          const dz = clamped.z - orbit.target.z;
+          orbit.target.x = clamped.x;
+          orbit.target.z = clamped.z;
+          camera.position.x += dx;
+          camera.position.z += dz;
+          orbit.update();
+        }
+        onHeadingChange(
+          orbitHeadingDegFromNorth(
+            orbit.target.x,
+            orbit.target.z,
+            camera.position.x,
+            camera.position.z,
+            topDown,
+          ),
+        );
+      }
+    }
+    if (cameraView.mode === "isometric") {
       camera.up.set(0, 1, 0);
-      camera.position.set(cameraView.x, eyeY, cameraView.z);
-      const look = new THREE.Vector3(
-        cameraView.x + Math.cos(aim) * 40,
-        cameraView.groundY + 1.2,
-        cameraView.z + Math.sin(aim) * 40,
-      );
-      camera.lookAt(look);
-      const orbit = controls as { target: THREE.Vector3 } | null;
-      orbit?.target.copy(look);
+      camera.position.set(cameraView.x + 220, 160, cameraView.z + 220);
+      camera.lookAt(cameraView.x, 30, cameraView.z);
+      const orbit = controls as { target: THREE.Vector3; enabled?: boolean } | null;
+      if (orbit) {
+        orbit.target.set(cameraView.x, 20, cameraView.z);
+        orbit.enabled = false;
+      }
       return;
     }
-    if (cameraView.mode !== "replay" || cameraView.points.length < 2) return;
+    if (cameraView.mode === "eye") {
+      const eyeY = cameraView.groundY + EYE_HEIGHT_M;
+      camera.up.set(0, 1, 0);
+      camera.position.set(cameraView.x, eyeY, cameraView.z);
+      const look = eyeLookPoint(cameraView.x, cameraView.z, cameraView.groundY, cameraView.aimDegFromEast);
+      camera.lookAt(look.x, look.y, look.z);
+      const orbit = controls as { target: THREE.Vector3 } | null;
+      orbit?.target.set(look.x, look.y, look.z);
+      return;
+    }
+    if (cameraView.mode !== "replay") return;
     replay.current = (replay.current + delta * 0.12) % 1;
-    const points = cameraView.points;
-    const cursor = replay.current * (points.length - 1);
-    const index = Math.min(points.length - 2, Math.floor(cursor));
-    const t = cursor - index;
-    const a = points[index];
-    const b = points[index + 1];
-    const x = a.x + (b.x - a.x) * t;
-    const y = a.y + (b.y - a.y) * t;
-    const z = a.z + (b.z - a.z) * t;
-    const dx = b.x - a.x;
-    const dz = b.z - a.z;
-    const length = Math.hypot(dx, dz) || 1;
+    const pose = replayCameraPose(cameraView.points, replay.current);
+    if (!pose) return;
     camera.up.set(0, 1, 0);
-    camera.position.set(x - (dx / length) * 8, y + 4, z - (dz / length) * 8);
-    camera.lookAt(x, y + 1, z);
+    camera.position.set(pose.position.x, pose.position.y, pose.position.z);
+    camera.lookAt(pose.lookAt.x, pose.lookAt.y, pose.lookAt.z);
   });
   return null;
 }
@@ -140,12 +255,14 @@ function FeatureOverlayMeshes({
   mask,
   features,
   onFeatureClick,
+  overlayOpacity,
 }: {
   manifest: Manifest;
   elevation: Float32Array;
   mask: Uint8Array;
   features: ParsedFeaturePolygon[];
   onFeatureClick: (event: ThreeEvent<MouseEvent>) => void;
+  overlayOpacity: number;
 }) {
   const items = useMemo(
     () =>
@@ -170,7 +287,7 @@ function FeatureOverlayMeshes({
           <meshBasicMaterial
             color={color}
             transparent
-            opacity={0.72}
+            opacity={overlayOpacity}
             depthTest={false}
             depthWrite={false}
             side={THREE.DoubleSide}
@@ -224,9 +341,21 @@ export function TerrainView({
   holeOverlaySelection,
   holeShot,
   holeShotCloud,
+  storedTeeShot,
   roundShots,
   cameraView,
+  orbitFrameSeq,
+  northResetSeq,
+  orbitHoleBounds,
+  orbitNudgeSeq,
+  orbitNudge,
+  roundStart,
+  roundAim,
+  roundDistanceM,
+  pin = null,
+  onHeadingChange,
   onSample,
+  overlayOpacity = 0.42,
 }: {
   manifest: Manifest;
   elevation: Float32Array;
@@ -238,20 +367,29 @@ export function TerrainView({
   holeOverlaySelection: HoleOverlaySelection;
   holeShot: HoleShotResult | null;
   holeShotCloud: HoleShotCloud | null;
+  storedTeeShot: StoredTeeShotRecord | null;
   roundShots: HoleShotResult[];
   cameraView: CameraView;
+  orbitFrameSeq: number;
+  northResetSeq: number;
+  orbitHoleBounds: LocalBoundsXZ | null;
+  orbitNudgeSeq: number;
+  orbitNudge: OrbitKeyboardCommand | null;
+  roundStart: Sample | null;
+  roundAim: Sample | null;
+  roundDistanceM: number | null;
+  pin?: Sample | null;
+  onHeadingChange: (headingDeg: number) => void;
   onSample: (sample: Sample, meshElevation: number, surface: SurfacePick | null) => void;
+  overlayOpacity?: number;
 }) {
   const geometry = useMemo(
     () => buildGeometry(manifest, elevation, mask),
     [manifest, elevation, mask],
   );
-  const center = useMemo<[number, number, number]>(() => {
-    geometry.computeBoundingBox();
-    const box = geometry.boundingBox;
-    if (!box) return [0, 0, 0];
-    return [(box.min.x + box.max.x) / 2, 0, (box.min.z + box.max.z) / 2];
-  }, [geometry]);
+  const initialFrame = useMemo(() => courseOrbitFrame(manifest, topDown), [manifest, topDown]);
+  const gridBounds = useMemo(() => analysisGridBoundsXZ(manifest), [manifest]);
+  const zoomLimits = useMemo(() => orbitZoomLimits(manifest, { fovDeg: 42 }), [manifest]);
   const featurePolygons = useMemo(
     () => (featuresGeoJson ? parseFeatureCollection(manifest, featuresGeoJson) : []),
     [manifest, featuresGeoJson],
@@ -272,12 +410,38 @@ export function TerrainView({
   }
 
   return (
-    <Canvas camera={{ fov: 42, near: 0.5, far: 30000, position: [center[0], 800, center[2] + 800] }}>
+    <Canvas
+      camera={{
+        fov: 42,
+        near: 0.5,
+        far: 30000,
+        position: [initialFrame.position.x, initialFrame.position.y, initialFrame.position.z],
+      }}
+    >
       <color attach="background" args={["#14181c"]} />
       <ambientLight intensity={0.65} />
       <directionalLight position={[-0.6, 1.1, -0.45]} intensity={1.25} />
-      <CameraRig topDown={topDown} center={center} cameraView={cameraView} />
-      <OrbitControls makeDefault enableDamping maxPolarAngle={Math.PI / 2 - 0.04} />
+      <CameraRig
+        topDown={topDown}
+        manifest={manifest}
+        cameraView={cameraView}
+        orbitFrameSeq={orbitFrameSeq}
+        northResetSeq={northResetSeq}
+        orbitHoleBounds={orbitHoleBounds}
+        gridBounds={gridBounds}
+        zoomLimits={zoomLimits}
+        orbitNudgeSeq={orbitNudgeSeq}
+        orbitNudge={orbitNudge}
+        onHeadingChange={onHeadingChange}
+      />
+      <OrbitControls
+        makeDefault
+        enableDamping
+        maxPolarAngle={topDown ? Math.PI / 2 : Math.PI / 2 - 0.04}
+        minPolarAngle={topDown ? Math.PI / 2 - 0.02 : 0}
+        minDistance={zoomLimits.minDistance}
+        maxDistance={zoomLimits.maxDistance}
+      />
       <group scale={[1, exaggeration, 1]}>
         <mesh geometry={geometry} onClick={reportClick}>
           <meshStandardMaterial map={texture} roughness={1} metalness={0} />
@@ -288,6 +452,7 @@ export function TerrainView({
           mask={mask}
           features={visibleFeaturePolygons}
           onFeatureClick={reportClick}
+          overlayOpacity={overlayOpacity}
         />
         {holeShot && (
           <ShotOverlay
@@ -298,12 +463,29 @@ export function TerrainView({
             cloud={holeShotCloud}
           />
         )}
+        {storedTeeShot && (
+          <StoredTeeShotMarkers
+            manifest={manifest}
+            elevation={elevation}
+            mask={mask}
+            record={storedTeeShot}
+          />
+        )}
         {!holeShot &&
           roundShots.map((shot, index) => (
             <RoundTrace key={`${shot.hole}-${index}`} manifest={manifest} elevation={elevation} mask={mask} shot={shot} />
           ))}
+        <RoundMapMarkers
+          manifest={manifest}
+          elevation={elevation}
+          mask={mask}
+          start={roundStart}
+          aim={roundAim}
+          distanceM={roundDistanceM}
+          pin={pin}
+        />
       </group>
-      <mesh position={[center[0], 40, -50]} rotation={[-Math.PI / 2, 0, 0]}>
+      <mesh position={[initialFrame.target.x, 40, -50]} rotation={[-Math.PI / 2, 0, 0]}>
         <coneGeometry args={[14, 48, 10]} />
         <meshBasicMaterial color="#f0d48a" />
       </mesh>

@@ -8,6 +8,8 @@ The Vite dev server proxies ``/api`` to port 8765.
 from __future__ import annotations
 
 import json
+import logging
+import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -31,10 +33,42 @@ from golfseek.round_shot import (
     next_tee_after_green,
     rank_aims,
 )
+from golfseek.shot_api import (
+    ballistic_cloud,
+    ballistic_shot,
+    confirm_response,
+    find_response,
+    scorecard_document,
+    strategy_response,
+    yardage_document,
+)
 from golfseek.surface_lookup import SurfacePolygonLookup
 
 HOST = "127.0.0.1"
 PORT = 8765
+LOG = logging.getLogger("golfseek.play")
+MODEL_VACUUM = "vacuum"
+MODEL_BALLISTIC = "ballistic"
+
+
+def error_payload(code: str, message: str) -> dict[str, Any]:
+    """JSON error body. ``error`` stays for older clients; ``code`` and ``message`` are the contract."""
+    return {"error": message, "code": code, "message": message}
+
+
+def health_payload(runtime: CourseRuntime) -> dict[str, Any]:
+    return {
+        "ok": True,
+        "course_id": runtime.course_id,
+        "grid": {
+            "width": int(runtime.grid.width),
+            "height": int(runtime.grid.height),
+            "spacing_m": float(runtime.grid.spacing_x),
+        },
+        "model": MODEL_BALLISTIC,
+        "models": [MODEL_BALLISTIC, MODEL_VACUUM],
+        "verified": False,
+    }
 
 
 class CourseRuntime:
@@ -59,43 +93,40 @@ class CourseRuntime:
         return self.lookup.surface_class_at(easting, northing)
 
     def tee_points(self) -> dict[int, dict[str, float]]:
-        from shapely.geometry import shape
-        from shapely.ops import unary_union
+        from golfseek.features_holes import tee_first_shot_start
 
-        from golfseek.crsutil import transform_xy
-
-        grouped: dict[int, list] = {}
         crs = self.config.get("horizontal_crs") or "EPSG:26917"
-        for feature in self.features.get("features") or []:
-            props = feature.get("properties") or {}
-            if props.get("class") != "tee" or props.get("hole") is None:
-                continue
-            geom = shape(feature["geometry"])
-
-            def _project(x, y, z=None):
-                return transform_xy("EPSG:4326", crs, float(x), float(y))
-
-            from shapely.ops import transform as shp_transform
-
-            projected = shp_transform(_project, geom)
-            grouped.setdefault(int(props["hole"]), []).append(projected)
-        points = {}
-        for hole, geoms in grouped.items():
-            centroid = unary_union(geoms).centroid
-            points[hole] = {"easting": float(centroid.x), "northing": float(centroid.y)}
+        points: dict[int, dict[str, float]] = {}
+        for hole in range(1, 19):
+            start = tee_first_shot_start(
+                self.features,
+                hole,
+                horizontal_crs=crs,
+                geometry_crs="EPSG:4326",
+            )
+            if start is not None:
+                easting, northing = start
+                points[hole] = {"easting": float(easting), "northing": float(northing)}
         return points
 
 
 def make_handler(runtime: CourseRuntime):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args: Any) -> None:
-            return
+            LOG.info("%s - %s", self.address_string(), fmt % args)
 
         def _read(self) -> dict[str, Any]:
             length = int(self.headers.get("Content-Length") or 0)
             if length <= 0:
                 return {}
-            return json.loads(self.rfile.read(length))
+            raw = self.rfile.read(length)
+            try:
+                payload = json.loads(raw)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"invalid_json:{exc.msg}") from exc
+            if not isinstance(payload, dict):
+                raise ValueError("invalid_json:body must be a JSON object")
+            return payload
 
         def _send(self, code: int, payload: dict[str, Any]) -> None:
             body = json.dumps(payload).encode()
@@ -114,6 +145,10 @@ def make_handler(runtime: CourseRuntime):
             self.end_headers()
 
         def do_GET(self) -> None:  # noqa: N802
+            path = self.path.split("?", 1)[0]
+            if path == "/api/health":
+                self._send(200, health_payload(runtime))
+                return
             if self.path.startswith("/api/round"):
                 self._send(200, load_round(runtime.root, runtime.course_id))
                 return
@@ -134,23 +169,91 @@ def make_handler(runtime: CourseRuntime):
             if self.path.startswith("/api/bag"):
                 self._send(200, runtime.bag or {"clubs": [], "assumptions": True, "verified": False, "note": "No bag file. Using the shared assumed launch."})
                 return
-            self._send(404, {"error": "not found"})
+            if path == "/api/player":
+                from golfseek.player import load_player
+
+                self._send(200, load_player(runtime.root / "players" / "default.json"))
+                return
+            if path == "/api/pins":
+                from golfseek.pins import pins_document
+
+                crs = runtime.config.get("horizontal_crs") or "EPSG:26917"
+                self._send(200, pins_document(runtime.features, root=runtime.root, horizontal_crs=crs))
+                return
+            if path == "/api/scorecard":
+                self._send(200, scorecard_document(runtime))
+                return
+            if path == "/api/yardage-report":
+                tee_id = "double_diamond"
+                if "?" in self.path:
+                    query = self.path.split("?", 1)[1]
+                    for part in query.split("&"):
+                        if part.startswith("tee="):
+                            tee_id = part.split("=", 1)[1]
+                self._send(200, yardage_document(runtime, tee_id))
+                return
+            self._send(404, error_payload("not_found", "not found"))
 
         def do_POST(self) -> None:  # noqa: N802
             try:
                 body = self._read()
+                if self.path == "/api/pins":
+                    from golfseek.pins import reset_pin, save_pin
+
+                    crs = runtime.config.get("horizontal_crs") or "EPSG:26917"
+                    hole = int(body["hole"])
+                    if body.get("reset"):
+                        self._send(200, reset_pin(runtime.features, root=runtime.root, horizontal_crs=crs, hole=hole))
+                    else:
+                        self._send(
+                            200,
+                            save_pin(
+                                runtime.features,
+                                root=runtime.root,
+                                horizontal_crs=crs,
+                                hole=hole,
+                                easting=float(body["easting"]),
+                                northing=float(body["northing"]),
+                            ),
+                        )
+                    return
+                if self.path == "/api/player":
+                    from golfseek.shot_api import save_player_ranges
+
+                    self._send(200, save_player_ranges(runtime, body))
+                    return
                 if self.path == "/api/lie":
                     self._send(200, _lie(runtime, body))
                 elif self.path == "/api/drop":
                     self._send(200, _drop(runtime, body))
                 elif self.path == "/api/shot":
-                    shot = _shot(runtime, body)
+                    _require_fields(body, "easting", "northing", "aim_azimuth_deg")
+                    if body.get("model") == "ballistic":
+                        shot = ballistic_shot(runtime, body)
+                    else:
+                        shot = _shot(runtime, body)
                     if body.get("record"):
                         shot["origin"] = body.get("origin") or "aimed"
                         append_round_shot(runtime.root, runtime.course_id, shot)
                     self._send(200, shot)
                 elif self.path == "/api/cloud":
-                    self._send(200, _cloud(runtime, body))
+                    _require_fields(body, "easting", "northing", "aim_azimuth_deg")
+                    if body.get("model") == "ballistic":
+                        payload = ballistic_cloud(runtime, body)
+                        payload.pop("rows", None)
+                        self._send(200, payload)
+                    else:
+                        self._send(200, _cloud(runtime, body))
+                elif self.path == "/api/strategy":
+                    _require_fields(body, "easting", "northing")
+                    self._send(200, strategy_response(runtime, body))
+                elif self.path == "/api/find":
+                    _require_fields(body, "easting", "northing", "aim_azimuth_deg")
+                    payload = find_response(runtime, body)
+                    payload.pop("rows", None)
+                    self._send(200, payload)
+                elif self.path == "/api/find/confirm":
+                    self._send(200, confirm_response(runtime, body))
                 elif self.path == "/api/guide":
                     self._send(200, _guide(runtime, body))
                 elif self.path == "/api/green-read":
@@ -160,11 +263,31 @@ def make_handler(runtime: CourseRuntime):
                 elif self.path == "/api/aim":
                     self._send(200, _aim(body))
                 else:
-                    self._send(404, {"error": "not found"})
-            except Exception as exc:  # noqa: BLE001 — surface the message to the local panel
-                self._send(400, {"error": str(exc)})
+                    self._send(404, error_payload("not_found", "not found"))
+            except (ValueError, KeyError, TypeError) as exc:
+                text = str(exc)
+                if text.startswith("invalid_json"):
+                    message = "The request was not valid JSON."
+                    code = "invalid_json"
+                elif isinstance(exc, KeyError):
+                    message = f"Missing {text}."
+                    code = "invalid_input"
+                else:
+                    message = text or "The shot request is missing a required value."
+                    code = "invalid_input"
+                LOG.info("rejected %s %s", self.path, message)
+                self._send(400, error_payload(code, message))
+            except Exception as exc:  # noqa: BLE001 — local server; return a message and keep the traceback in the log
+                LOG.error("shot request failed on %s\n%s", self.path, traceback.format_exc())
+                self._send(400, error_payload("shot_failed", str(exc) or "The shot could not be simulated."))
 
     return Handler
+
+
+def _require_fields(body: dict[str, Any], *keys: str) -> None:
+    missing = [key for key in keys if key not in body]
+    if missing:
+        raise ValueError("missing " + ", ".join(missing))
 
 
 def _aim(body: dict[str, Any]) -> dict[str, Any]:
@@ -377,6 +500,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--course", default="sand-ridge")
     parser.add_argument("--port", type=int, default=PORT)
     args = parser.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     root = find_root()
     runtime = CourseRuntime(root, args.course)
     server = ThreadingHTTPServer((HOST, args.port), make_handler(runtime))

@@ -48,7 +48,13 @@ cd viewer && npm run test:parity
 cd viewer && npm run dev
 ```
 
-Open http://localhost:5173 . Another course is `http://localhost:5173/?course=mayfield` once that course has been prepared. Until then the page says the terrain is missing.
+Or start both from the repo root:
+
+```bash
+python -m golfseek.dev --course sand-ridge
+```
+
+That runs the shot server on port 8765 and `npm run dev` in `viewer/`. Open http://localhost:5173 . Another course is `http://localhost:5173/?course=mayfield` once that course has been prepared. Until then the page says the terrain is missing.
 
 `discover` only prints what the National Map API returns and what is already on disk. The products query that returns 3DEP tiles is the dataset name `Digital Elevation Model (DEM) 1 meter`. The title list calls the same collection `1-meter DEM` and that shorter name currently returns nothing; discover tries the longer name first and records the response instead of inventing tiles.
 

@@ -69,7 +69,11 @@ def test_sand_ridge_hole_index_when_fairways_present():
     index = _load(SAND_RIDGE_HOLES)
     assert len(index["holes"]) == 18
     assert index.get("course_id") == "sand-ridge"
-    assert index.get("features_path", "").endswith("trace-model-draft.geojson")
+    assert index.get("features_path", "").endswith("features-manual.geojson")
+    for hole_num in range(1, 19):
+        record = index["holes"][hole_num - 1]
+        assert record["hole"] == hole_num
+        assert record["fairway_polygon_count"] >= 1
     for record in index["holes"]:
         if record["fairway_polygon_count"] < 1:
             assert record["centroid_projected"] is None

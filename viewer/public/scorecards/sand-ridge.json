@@ -1,0 +1,355 @@
+{
+  "course_id": "sand-ridge",
+  "name": "Sand Ridge Golf Club",
+  "verified": false,
+  "source": {
+    "url": "https://www.mayfieldsandridge.com/Sand_Ridge_Golf_Club/The_Course",
+    "retrieved": "2026-12-07",
+    "note": "Yardages, par, handicaps, men's slope, and men's rating were transcribed from the club scorecard HTML. Women's slope and rating elements were present and empty. Hole essays and imagery were not copied. multiple_greens and split_fairway record facts stated on that page, not traced geometry."
+  },
+  "tee_sets": [
+    {
+      "id": "double_diamond",
+      "name": "Double Diamond",
+      "total_yards": 7275,
+      "mens_slope": 141,
+      "mens_rating": 75.8,
+      "womens_slope": null,
+      "womens_rating": null
+    },
+    {
+      "id": "diamond",
+      "name": "Diamond",
+      "total_yards": 6698,
+      "mens_slope": 137,
+      "mens_rating": 73.1,
+      "womens_slope": null,
+      "womens_rating": null
+    },
+    {
+      "id": "fazio",
+      "name": "Fazio",
+      "total_yards": 6330,
+      "mens_slope": 133,
+      "mens_rating": 70.5,
+      "womens_slope": null,
+      "womens_rating": null
+    },
+    {
+      "id": "square",
+      "name": "Square",
+      "total_yards": 5890,
+      "mens_slope": 126,
+      "mens_rating": 69.0,
+      "womens_slope": null,
+      "womens_rating": null
+    },
+    {
+      "id": "circle",
+      "name": "Circle - Ladies",
+      "total_yards": 5100,
+      "mens_slope": 117,
+      "mens_rating": 69.2,
+      "womens_slope": null,
+      "womens_rating": null
+    }
+  ],
+  "holes": [
+    {
+      "hole": 1,
+      "name": "Overture",
+      "par": 4,
+      "mens_handicap": 15,
+      "womens_handicap": 15,
+      "yards": {
+        "double_diamond": 401,
+        "diamond": 363,
+        "fazio": 338,
+        "square": 290,
+        "circle": 252
+      },
+      "multiple_greens": false,
+      "split_fairway": false
+    },
+    {
+      "hole": 2,
+      "name": "Plateau",
+      "par": 4,
+      "mens_handicap": 7,
+      "womens_handicap": 7,
+      "yards": {
+        "double_diamond": 421,
+        "diamond": 383,
+        "fazio": 358,
+        "square": 351,
+        "circle": 310
+      },
+      "multiple_greens": false,
+      "split_fairway": false
+    },
+    {
+      "hole": 3,
+      "name": "Craters",
+      "par": 5,
+      "mens_handicap": 1,
+      "womens_handicap": 1,
+      "yards": {
+        "double_diamond": 575,
+        "diamond": 545,
+        "fazio": 516,
+        "square": 450,
+        "circle": 402
+      },
+      "multiple_greens": false,
+      "split_fairway": false
+    },
+    {
+      "hole": 4,
+      "name": "Vista",
+      "par": 3,
+      "mens_handicap": 13,
+      "womens_handicap": 17,
+      "yards": {
+        "double_diamond": 223,
+        "diamond": 186,
+        "fazio": 163,
+        "square": 157,
+        "circle": 121
+      },
+      "multiple_greens": false,
+      "split_fairway": false
+    },
+    {
+      "hole": 5,
+      "name": "Twin",
+      "par": 4,
+      "mens_handicap": 3,
+      "womens_handicap": 3,
+      "yards": {
+        "double_diamond": 438,
+        "diamond": 407,
+        "fazio": 380,
+        "square": 376,
+        "circle": 333
+      },
+      "multiple_greens": true,
+      "split_fairway": false
+    },
+    {
+      "hole": 6,
+      "name": "Ledge",
+      "par": 5,
+      "mens_handicap": 11,
+      "womens_handicap": 9,
+      "yards": {
+        "double_diamond": 527,
+        "diamond": 485,
+        "fazio": 480,
+        "square": 450,
+        "circle": 401
+      },
+      "multiple_greens": false,
+      "split_fairway": false
+    },
+    {
+      "hole": 7,
+      "name": "Draw",
+      "par": 4,
+      "mens_handicap": 5,
+      "womens_handicap": 5,
+      "yards": {
+        "double_diamond": 474,
+        "diamond": 441,
+        "fazio": 419,
+        "square": 393,
+        "circle": 339
+      },
+      "multiple_greens": false,
+      "split_fairway": false
+    },
+    {
+      "hole": 8,
+      "name": "Orphan",
+      "par": 3,
+      "mens_handicap": 17,
+      "womens_handicap": 13,
+      "yards": {
+        "double_diamond": 168,
+        "diamond": 142,
+        "fazio": 136,
+        "square": 122,
+        "circle": 103
+      },
+      "multiple_greens": false,
+      "split_fairway": false
+    },
+    {
+      "hole": 9,
+      "name": "Snake",
+      "par": 4,
+      "mens_handicap": 9,
+      "womens_handicap": 11,
+      "yards": {
+        "double_diamond": 406,
+        "diamond": 374,
+        "fazio": 369,
+        "square": 343,
+        "circle": 300
+      },
+      "multiple_greens": false,
+      "split_fairway": false
+    },
+    {
+      "hole": 10,
+      "name": "Pulpit",
+      "par": 4,
+      "mens_handicap": 10,
+      "womens_handicap": 4,
+      "yards": {
+        "double_diamond": 401,
+        "diamond": 370,
+        "fazio": 346,
+        "square": 340,
+        "circle": 294
+      },
+      "multiple_greens": false,
+      "split_fairway": false
+    },
+    {
+      "hole": 11,
+      "name": "Long",
+      "par": 4,
+      "mens_handicap": 4,
+      "womens_handicap": 12,
+      "yards": {
+        "double_diamond": 483,
+        "diamond": 441,
+        "fazio": 407,
+        "square": 376,
+        "circle": 301
+      },
+      "multiple_greens": false,
+      "split_fairway": false
+    },
+    {
+      "hole": 12,
+      "name": "Rockside",
+      "par": 3,
+      "mens_handicap": 18,
+      "womens_handicap": 16,
+      "yards": {
+        "double_diamond": 177,
+        "diamond": 150,
+        "fazio": 145,
+        "square": 121,
+        "circle": 110
+      },
+      "multiple_greens": false,
+      "split_fairway": false
+    },
+    {
+      "hole": 13,
+      "name": "Falls",
+      "par": 4,
+      "mens_handicap": 2,
+      "womens_handicap": 10,
+      "yards": {
+        "double_diamond": 466,
+        "diamond": 444,
+        "fazio": 424,
+        "square": 360,
+        "circle": 325
+      },
+      "multiple_greens": false,
+      "split_fairway": false
+    },
+    {
+      "hole": 14,
+      "name": "Dilemma",
+      "par": 5,
+      "mens_handicap": 8,
+      "womens_handicap": 2,
+      "yards": {
+        "double_diamond": 570,
+        "diamond": 540,
+        "fazio": 511,
+        "square": 480,
+        "circle": 441
+      },
+      "multiple_greens": false,
+      "split_fairway": false
+    },
+    {
+      "hole": 15,
+      "name": "Quarry",
+      "par": 4,
+      "mens_handicap": 16,
+      "womens_handicap": 14,
+      "yards": {
+        "double_diamond": 341,
+        "diamond": 311,
+        "fazio": 306,
+        "square": 291,
+        "circle": 257
+      },
+      "multiple_greens": false,
+      "split_fairway": false
+    },
+    {
+      "hole": 16,
+      "name": "Cape",
+      "par": 4,
+      "mens_handicap": 6,
+      "womens_handicap": 8,
+      "yards": {
+        "double_diamond": 404,
+        "diamond": 385,
+        "fazio": 350,
+        "square": 343,
+        "circle": 286
+      },
+      "multiple_greens": false,
+      "split_fairway": false
+    },
+    {
+      "hole": 17,
+      "name": "Headwaters",
+      "par": 3,
+      "mens_handicap": 14,
+      "womens_handicap": 18,
+      "yards": {
+        "double_diamond": 230,
+        "diamond": 200,
+        "fazio": 186,
+        "square": 180,
+        "circle": 80
+      },
+      "multiple_greens": false,
+      "split_fairway": false
+    },
+    {
+      "hole": 18,
+      "name": "Split",
+      "par": 5,
+      "mens_handicap": 12,
+      "womens_handicap": 6,
+      "yards": {
+        "double_diamond": 570,
+        "diamond": 531,
+        "fazio": 496,
+        "square": 465,
+        "circle": 445
+      },
+      "multiple_greens": false,
+      "split_fairway": true
+    }
+  ],
+  "source_discrepancies": [
+    {
+      "tee_id": "square",
+      "hole_cell_sum_yards": 5888,
+      "published_total_yards": 5890,
+      "note": "Back-nine Square hole cells sum to 2956. The page prints IN 2958 and a course total of 5890. No hole yardage was edited to close the 2-yard gap."
+    }
+  ]
+}

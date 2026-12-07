@@ -22,6 +22,7 @@ from golfseek.features_holes import (
     all_numbered_fairways_present,
     centroid_to_far_fairway_aim_azimuth_rad,
     fairway_farthest_boundary_point_from_centroid,
+    holes_with_tee_fairway_and_green,
     interior_point_in_numbered_fairway,
     numbered_fairway_union,
 )
@@ -43,6 +44,22 @@ START_NOTE = "Inside the numbered fairway polygon; not a tee location."
 AIM_NOTE = (
     "Aim azimuth from the fairway centroid toward the boundary point farthest from "
     "that centroid. This is a stand-in because tee and green ends are not verified."
+)
+
+PLAYING_SHOT_NOTE = (
+    "Launch speed along the green aim is a terrain physics assumption. "
+    "The start lies on the traced tee polygon and aim is toward the green centroid. "
+    "This is not a measured ball flight, launch-monitor result, or search pattern."
+)
+PLAYING_START_NOTE = "On the numbered tee polygon from the playing map; not a measured lie."
+PLAYING_AIM_NOTE = (
+    "Aim from the tee toward the green centroid (0° east, positive toward south). "
+    "Launch speed is chosen along that line to prefer a fairway or green rest near the green."
+)
+PLAYING_SHOTS_FILE_NOTE = (
+    "Shots start on the tee polygon, aim at the green centroid, and use the "
+    "fairway-constrained carry search from golfseek.tee_shot_carry. "
+    "This is not a measured ball flight or a search result."
 )
 
 # Shared assumed driver-like launch; not fitted to Sand Ridge or any ball.
@@ -185,6 +202,47 @@ def run_assumed_shot_on_prepared(
         max_roll_distance_m=MAX_ROLL_M,
     )
 
+    return _assumed_shot_result_dict(
+        hole=hole,
+        horizontal_crs=horizontal_crs,
+        start_e=start_e,
+        start_n=start_n,
+        launch_x=launch_x,
+        launch_z=launch_z,
+        start_class=start_class,
+        aim_azimuth_rad=aim_azimuth_rad,
+        speed_m_s=speed_m_s,
+        launch_angle_rad=launch_angle_rad,
+        rest=rest,
+        lookup=lookup,
+        grid=grid,
+        note=SHOT_NOTE,
+        start_note=START_NOTE,
+        aim_note=AIM_NOTE,
+    )
+
+
+def _assumed_shot_result_dict(
+    *,
+    hole: int,
+    horizontal_crs: str,
+    start_e: float,
+    start_n: float,
+    launch_x: float,
+    launch_z: float,
+    start_class: str,
+    aim_azimuth_rad: float,
+    speed_m_s: float,
+    launch_angle_rad: float,
+    rest: Any,
+    lookup: SurfacePolygonLookup,
+    grid: GridSpec,
+    note: str,
+    start_note: str,
+    aim_note: str,
+    extra_launch_fields: dict[str, Any] | None = None,
+    carry_m: float | None = None,
+) -> dict[str, Any]:
     land_x = float(rest.flight.position_m[0])
     land_z = float(rest.flight.position_m[2])
     rest_x = float(rest.position_m[0])
@@ -196,20 +254,25 @@ def run_assumed_shot_on_prepared(
     rest_class = lookup.surface_class_at(rest_e, rest_n)
     lon_s, lat_s = transform_xy(horizontal_crs, "EPSG:4326", start_e, start_n)
     lon_r, lat_r = transform_xy(horizontal_crs, "EPSG:4326", rest_e, rest_n)
+    launch_assumptions: dict[str, Any] = {
+        "speed_m_s": speed_m_s,
+        "launch_angle_deg": round(math.degrees(launch_angle_rad), 3),
+        "aim_azimuth_deg_from_east": round(math.degrees(aim_azimuth_rad), 3),
+        "aim_note": aim_note,
+        "coefficients_note": "Bounce and roll use ASSUMED_SURFACE_COEFFS in golfseek.projectile.",
+    }
+    if extra_launch_fields:
+        launch_assumptions.update(extra_launch_fields)
+    if carry_m is None:
+        carry_m = float(rest.flight.range_m)
 
     return {
-        "note": SHOT_NOTE,
+        "note": note,
         "hole": hole,
         "horizontal_crs": horizontal_crs,
-        "launch_assumptions": {
-            "speed_m_s": speed_m_s,
-            "launch_angle_deg": round(math.degrees(launch_angle_rad), 3),
-            "aim_azimuth_deg_from_east": round(math.degrees(aim_azimuth_rad), 3),
-            "aim_note": AIM_NOTE,
-            "coefficients_note": "Bounce and roll use ASSUMED_SURFACE_COEFFS in golfseek.projectile.",
-        },
+        "launch_assumptions": launch_assumptions,
         "start": {
-            "note": START_NOTE,
+            "note": start_note,
             "easting": round(start_e, 3),
             "northing": round(start_n, 3),
             "local_x_m": round(launch_x, 3),
@@ -218,7 +281,7 @@ def run_assumed_shot_on_prepared(
             "latitude": round(lat_s, 9),
             "surface_class": start_class,
         },
-        "carry_m": round(float(rest.flight.range_m), 3),
+        "carry_m": round(carry_m, 3),
         "first_contact": {
             "local_x_m": round(land_x, 3),
             "local_z_m": round(land_z, 3),
@@ -238,6 +301,94 @@ def run_assumed_shot_on_prepared(
             "roll_time_s": round(float(rest.roll_time_s), 4),
         },
     }
+
+
+def run_tee_assumed_shot_on_prepared(
+    *,
+    grid: GridSpec,
+    elevation: np.ndarray,
+    valid: np.ndarray,
+    base_elevation_m: float,
+    features_doc: dict[str, Any],
+    hole: int,
+    horizontal_crs: str = "EPSG:26917",
+    geometry_crs: str = "EPSG:4326",
+    launch_angle_rad: float | None = None,
+    flight_dt_s: float = 0.02,
+) -> dict[str, Any] | None:
+    """Tee start, green aim, and fairway-constrained carry; None when tee or green is missing."""
+    from golfseek.round_shot import horizontal_distance_m
+    from golfseek.tee_shot_carry import choose_tee_shot_rest_along_green_aim
+
+    if launch_angle_rad is None:
+        launch_angle_rad = math.radians(ASSUMED_LAUNCH_ANGLE_DEG)
+
+    choice = choose_tee_shot_rest_along_green_aim(
+        features_doc=features_doc,
+        hole=hole,
+        grid=grid,
+        elevation=elevation,
+        valid=valid,
+        base_elevation_m=base_elevation_m,
+        horizontal_crs=horizontal_crs,
+        geometry_crs=geometry_crs,
+        launch_angle_rad=launch_angle_rad,
+        flight_dt_s=flight_dt_s,
+    )
+    if choice is None:
+        return None
+
+    start_e = float(choice["start"]["easting"])
+    start_n = float(choice["start"]["northing"])
+    launch_x, launch_z = grid.local_xz(start_e, start_n)
+    aim_rad = math.radians(choice["launch_assumptions"]["aim_azimuth_deg_from_east"])
+    speed_m_s = float(choice["launch_assumptions"]["speed_m_s"])
+    lookup = SurfacePolygonLookup.from_features_doc(
+        features_doc,
+        horizontal_crs=horizontal_crs,
+        geometry_crs=geometry_crs,
+    )
+    resolver = _resolver_from_lookup(lookup, grid)
+    start_class = lookup.surface_class_at(start_e, start_n)
+
+    rest = simulate_shot_to_rest(
+        speed_m_s,
+        launch_angle_rad,
+        elevation,
+        valid,
+        grid,
+        base_elevation_m,
+        launch_x_m=launch_x,
+        launch_z_m=launch_z,
+        aim_azimuth_rad=aim_rad,
+        surface_class_resolver=resolver,
+        default_surface_without_grid="unknown",
+        flight_dt_s=flight_dt_s,
+        max_roll_distance_m=MAX_ROLL_M,
+    )
+    land_e = grid.origin_center_x + float(rest.flight.position_m[0])
+    land_n = grid.origin_center_y - float(rest.flight.position_m[2])
+    carry_m = horizontal_distance_m(start_e, start_n, land_e, land_n)
+
+    return _assumed_shot_result_dict(
+        hole=hole,
+        horizontal_crs=horizontal_crs,
+        start_e=start_e,
+        start_n=start_n,
+        launch_x=launch_x,
+        launch_z=launch_z,
+        start_class=start_class,
+        aim_azimuth_rad=aim_rad,
+        speed_m_s=speed_m_s,
+        launch_angle_rad=launch_angle_rad,
+        rest=rest,
+        lookup=lookup,
+        grid=grid,
+        note=PLAYING_SHOT_NOTE,
+        start_note=PLAYING_START_NOTE,
+        aim_note=PLAYING_AIM_NOTE,
+        carry_m=carry_m,
+    )
 
 
 def write_hole_shot_result(
@@ -389,41 +540,77 @@ def write_course_shots_json(
 
     missing: list[int] = []
     shots: list[dict[str, Any]] = []
-    for hole in range(first_hole, last_hole + 1):
-        merged = numbered_fairway_union(
-            features_doc,
-            hole,
-            horizontal_crs=horizontal_crs,
-            geometry_crs="EPSG:4326",
-        )
-        if merged is None or merged.is_empty:
-            missing.append(hole)
-            continue
-        result = run_assumed_shot_on_prepared(
-            grid=grid,
-            elevation=elevation,
-            valid=valid,
-            base_elevation_m=base,
-            features_doc=features_doc,
-            hole=hole,
-            horizontal_crs=horizontal_crs,
-            geometry_crs="EPSG:4326",
-            speed_m_s=speed_m_s,
-            launch_angle_rad=launch_angle_rad,
-        )
-        shots.append(result)
+    use_playing_tee_pipeline = bool(config.get("playing_features"))
 
-    payload: dict[str, Any] = {
-        "note": SHOT_NOTE,
-        "course_id": course_id,
-        "horizontal_crs": horizontal_crs,
-        "features_path": str(features_path.relative_to(root)),
-        "launch_assumptions": {
+    if use_playing_tee_pipeline:
+        playable = set(holes_with_tee_fairway_and_green(features_doc))
+        file_note = PLAYING_SHOTS_FILE_NOTE
+        shared_launch: dict[str, Any] = {
+            "launch_angle_deg": ASSUMED_LAUNCH_ANGLE_DEG,
+            "aim_note": PLAYING_AIM_NOTE,
+            "coefficients_note": "Bounce and roll use ASSUMED_SURFACE_COEFFS in golfseek.projectile.",
+            "carry_search_note": (
+                "Per-hole launch speed is chosen along the green aim to prefer a fairway or green rest "
+                "near the green (golfseek.tee_shot_carry)."
+            ),
+        }
+        for hole in range(first_hole, last_hole + 1):
+            if hole not in playable:
+                missing.append(hole)
+                continue
+            result = run_tee_assumed_shot_on_prepared(
+                grid=grid,
+                elevation=elevation,
+                valid=valid,
+                base_elevation_m=base,
+                features_doc=features_doc,
+                hole=hole,
+                horizontal_crs=horizontal_crs,
+                geometry_crs="EPSG:4326",
+                launch_angle_rad=launch_angle_rad,
+            )
+            if result is None:
+                missing.append(hole)
+                continue
+            shots.append(result)
+    else:
+        file_note = SHOT_NOTE
+        shared_launch = {
             "speed_m_s": speed_m_s,
             "launch_angle_deg": ASSUMED_LAUNCH_ANGLE_DEG,
             "aim_note": AIM_NOTE,
             "coefficients_note": "Bounce and roll use ASSUMED_SURFACE_COEFFS in golfseek.projectile.",
-        },
+        }
+        for hole in range(first_hole, last_hole + 1):
+            merged = numbered_fairway_union(
+                features_doc,
+                hole,
+                horizontal_crs=horizontal_crs,
+                geometry_crs="EPSG:4326",
+            )
+            if merged is None or merged.is_empty:
+                missing.append(hole)
+                continue
+            result = run_assumed_shot_on_prepared(
+                grid=grid,
+                elevation=elevation,
+                valid=valid,
+                base_elevation_m=base,
+                features_doc=features_doc,
+                hole=hole,
+                horizontal_crs=horizontal_crs,
+                geometry_crs="EPSG:4326",
+                speed_m_s=speed_m_s,
+                launch_angle_rad=launch_angle_rad,
+            )
+            shots.append(result)
+
+    payload: dict[str, Any] = {
+        "note": file_note,
+        "course_id": course_id,
+        "horizontal_crs": horizontal_crs,
+        "features_path": str(features_path.relative_to(root)),
+        "launch_assumptions": shared_launch,
         "missing_holes": missing,
         "shots": shots,
     }

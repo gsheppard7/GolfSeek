@@ -9,6 +9,13 @@ export interface ShotPointLocal {
   local_z_m: number;
 }
 
+export interface ShotTrajectoryPoint {
+  t?: number;
+  x: number;
+  y: number;
+  z: number;
+}
+
 export interface HoleShotResult {
   note: string;
   hole: number;
@@ -22,6 +29,17 @@ export interface HoleShotResult {
   first_contact: ShotPointLocal;
   rest: ShotPointLocal & { easting: number; northing: number; surface_class: string };
   carry_m: number;
+  total_m?: number;
+  apex_m?: number;
+  flight_time_s?: number;
+  landing_angle_deg?: number;
+  distance_remaining_m?: number | null;
+  trajectory?: ShotTrajectoryPoint[];
+  warnings?: string[];
+  limit_exceeded?: boolean;
+  model?: string;
+  model_id?: string;
+  mode?: string;
 }
 
 export interface ShotCloudMode {
@@ -32,13 +50,33 @@ export interface ShotCloudMode {
   disk_containing_90: { center_local_x_m: number; center_local_z_m: number; radius_m: number };
 }
 
+export interface ShotRegion {
+  fraction: number;
+  group?: number;
+  kind?: string;
+  points: { x: number; z: number }[];
+}
+
 export interface HoleShotCloud {
   note: string;
   hole: number;
   resting_local_x_m: number[];
   resting_local_z_m: number[];
+  landing_local_x_m?: number[];
+  landing_local_z_m?: number[];
   modes: ShotCloudMode[];
   trajectory_count_completed: number;
+  regions?: { rest?: ShotRegion[]; landing?: ShotRegion[] };
+  sample_trajectories?: ShotTrajectoryPoint[][];
+  highlight?: HoleShotResult;
+  seed?: number;
+  carry_m?: { p10: number; p50: number; p90: number };
+  total_m?: { p10: number; p50: number; p90: number };
+  surface_mix?: { counts: Record<string, number> };
+  uncertainty?: string;
+  most_likely_surface?: string | null;
+  distance_to_search_m?: number;
+  model?: string;
 }
 
 export function localGroundYOffset(
@@ -108,6 +146,9 @@ function densifySegment(
 }
 
 export function buildShotPathPoints(shot: HoleShotResult, spacingM = 6): THREE.Vector3[] {
+  if (shot.trajectory && shot.trajectory.length > 1) {
+    return shot.trajectory.map((point) => new THREE.Vector3(point.x, point.y, point.z));
+  }
   const segments = [
     densifyCarry(
       shot.start.local_x_m,

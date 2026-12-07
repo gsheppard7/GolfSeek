@@ -12,6 +12,7 @@ import math
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 
@@ -321,6 +322,281 @@ def simulate_monte_carlo_resting_cloud(
         noise=noise,
         elapsed_s=elapsed,
     )
+
+
+def _orthonormal_aim(aim_azimuth_deg: float) -> tuple[np.ndarray, np.ndarray]:
+    aim = math.radians(aim_azimuth_deg)
+    along = np.array([math.cos(aim), math.sin(aim)], dtype=np.float64)
+    across = np.array([-math.sin(aim), math.cos(aim)], dtype=np.float64)
+    return along, across
+
+
+def _project_xz(xs: np.ndarray, zs: np.ndarray, aim_azimuth_deg: float) -> tuple[np.ndarray, np.ndarray]:
+    along_hat, across_hat = _orthonormal_aim(aim_azimuth_deg)
+    points = np.column_stack([xs, zs])
+    return points @ along_hat, points @ across_hat
+
+
+def _box_from_quantiles(
+    along: np.ndarray,
+    across: np.ndarray,
+    aim_azimuth_deg: float,
+    fraction: float,
+) -> dict[str, Any]:
+    tail = (1.0 - fraction) / 2.0
+    a0, a1 = np.quantile(along, [tail, 1.0 - tail])
+    c0, c1 = np.quantile(across, [tail, 1.0 - tail])
+    along_hat, across_hat = _orthonormal_aim(aim_azimuth_deg)
+    corners = ((a0, c0), (a1, c0), (a1, c1), (a0, c1))
+    points = []
+    for a_value, c_value in corners:
+        xz = a_value * along_hat + c_value * across_hat
+        points.append({"x": round(float(xz[0]), 3), "z": round(float(xz[1]), 3)})
+    return {"fraction": fraction, "points": points, "kind": "percentile_box"}
+
+
+def percentile_regions(
+    xs: np.ndarray,
+    zs: np.ndarray,
+    aim_azimuth_deg: float,
+    *,
+    fractions: tuple[float, ...] = (0.5, 0.8, 0.95),
+    gap_m: float = 18.0,
+) -> list[dict[str, Any]]:
+    """Oriented percentile boxes. A large gap along the aim splits the cloud into two regions."""
+    x = np.asarray(xs, dtype=np.float64)
+    z = np.asarray(zs, dtype=np.float64)
+    if x.size == 0:
+        return []
+    along, across = _project_xz(x, z, aim_azimuth_deg)
+    order = np.argsort(along)
+    along_sorted = along[order]
+    groups = [np.arange(x.size)]
+    if x.size >= 20:
+        gaps = np.diff(along_sorted)
+        middle = gaps[int(0.1 * len(gaps)) : int(0.9 * len(gaps))]
+        if middle.size:
+            local = int(np.argmax(middle)) + int(0.1 * len(gaps))
+            if float(gaps[local]) >= gap_m:
+                left = order[: local + 1]
+                right = order[local + 1 :]
+                if left.size >= 0.12 * x.size and right.size >= 0.12 * x.size:
+                    groups = [left, right]
+    regions: list[dict[str, Any]] = []
+    for group_index, indexes in enumerate(groups):
+        for fraction in fractions:
+            region = _box_from_quantiles(along[indexes], across[indexes], aim_azimuth_deg, fraction)
+            region["group"] = group_index
+            regions.append(region)
+    return regions
+
+
+def sample_dispersion(
+    *,
+    player_club: dict[str, Any],
+    speeds: dict[str, Any],
+    aim_azimuth_deg: float,
+    elevation: np.ndarray,
+    valid: np.ndarray,
+    grid: GridSpec,
+    base_elevation_m: float,
+    launch_x_m: float,
+    launch_z_m: float,
+    count: int,
+    seed: int,
+    surface_class_resolver: Callable[[float, float], str] | None = None,
+    wind_speed_m_s: float = 0.0,
+    wind_from_deg: float = 0.0,
+    temperature_c: float = 20.0,
+    pressure_pa: float = 101325.0,
+    dt_s: float = 0.01,
+    spin_axis_tilt_deg: float = 0.0,
+) -> dict[str, Any]:
+    """Draw correlated strike, speed, spin, and aim error. Landing and rest are stored separately."""
+    from golfseek.ballistics import simulate_ballistic_shot
+
+    if count <= 0:
+        raise ValueError("count must be positive")
+    rng = np.random.default_rng(seed)
+    typical = float(speeds["typical_ball_speed_m_s"])
+    maximum = float(speeds["max_ball_speed_m_s"])
+    floor = typical * 0.62
+    mishit_p = float(player_club.get("mishit_probability") or 0.08)
+    launch_angle = float(player_club["launch_angle_deg"])
+    spin_rpm = float(player_club["spin_rpm"])
+    carry_m = float(player_club["typical_carry_yd"]) * 0.9144
+    lateral_m = float(player_club.get("lateral_std_yd") or 8) * 0.9144
+    sigma_deg = math.degrees(math.atan(lateral_m / max(carry_m, 1.0)))
+    along_hat, across_hat = _orthonormal_aim(aim_azimuth_deg)
+    rows: list[dict[str, Any]] = []
+    t0 = time.perf_counter()
+    for _ in range(count):
+        mishit = bool(rng.random() < mishit_p)
+        if mishit:
+            quality = float(rng.uniform(0.35, 0.7))
+            speed = floor + (typical - floor) * quality * 0.85
+            angle = launch_angle + float(rng.normal(1.2, 2.2))
+            spin = spin_rpm * float(rng.uniform(0.7, 1.4))
+            aim_scale = 1.8
+        else:
+            center = 0.45
+            quality = float(np.clip(rng.normal(center, 0.12), 0.05, 1.0))
+            speed = typical + (maximum - typical) * ((quality - center) / max(1.0 - center, 1e-6))
+            speed = float(np.clip(speed, floor, maximum))
+            angle = launch_angle + float(rng.normal(0.0, 0.7 + (1.0 - quality) * 0.8))
+            spin = spin_rpm * float(np.clip(rng.normal(1.0, 0.04 + (1.0 - quality) * 0.05), 0.8, 1.2))
+            aim_scale = 1.0 + (1.0 - quality) * 0.4
+        aim_error = float(rng.normal(0.0, sigma_deg * aim_scale))
+        angle = max(4.0, min(42.0, angle))
+        try:
+            shot = simulate_ballistic_shot(
+                ball_speed_m_s=speed,
+                launch_angle_deg=angle,
+                aim_azimuth_deg=aim_azimuth_deg + aim_error,
+                spin_rpm=max(200.0, spin),
+                spin_axis_tilt_deg=spin_axis_tilt_deg + aim_error * 0.15,
+                elevation=elevation,
+                valid=valid,
+                grid=grid,
+                base_elevation_m=base_elevation_m,
+                launch_x_m=launch_x_m,
+                launch_z_m=launch_z_m,
+                wind_speed_m_s=wind_speed_m_s,
+                wind_from_deg=wind_from_deg,
+                temperature_c=temperature_c,
+                pressure_pa=pressure_pa,
+                surface_class_resolver=surface_class_resolver,
+                dt_s=dt_s,
+                max_time_s=12.0,
+            )
+        except (ValueError, RuntimeError):
+            continue
+        land = shot["first_contact"]
+        rest = shot["rest"]
+        rel_land = np.array([land["x"] - launch_x_m, land["z"] - launch_z_m])
+        rel_rest = np.array([rest["x"] - launch_x_m, rest["z"] - launch_z_m])
+        early = rel_land * 0.35
+        early_lateral = float(early @ across_hat)
+        rest_lateral = float(rel_rest @ across_hat)
+        rows.append(
+            {
+                "landing_x": land["x"],
+                "landing_z": land["z"],
+                "rest_x": rest["x"],
+                "rest_z": rest["z"],
+                "carry_m": shot["carry_m"],
+                "total_m": shot["total_m"],
+                "surface": rest["surface"],
+                "landing_surface": land["surface"],
+                "lateral_m": rest_lateral,
+                "early_lateral_m": early_lateral,
+                "curve_m": rest_lateral - early_lateral,
+                "along_m": float(rel_rest @ along_hat),
+                "mishit": mishit,
+                "trajectory": shot["trajectory"] if len(rows) < 24 else None,
+                "launch": {
+                    "ball_speed_m_s": speed,
+                    "launch_angle_deg": angle,
+                    "aim_azimuth_deg": aim_azimuth_deg + aim_error,
+                    "spin_rpm": max(200.0, spin),
+                    "spin_axis_tilt_deg": spin_axis_tilt_deg + aim_error * 0.15,
+                },
+            }
+        )
+    highlight_raw = None
+    if rows:
+        median = float(np.median([row["carry_m"] for row in rows]))
+        chosen = min(rows, key=lambda row: abs(float(row["carry_m"]) - median))
+        launch = chosen["launch"]
+        try:
+            highlight_raw = simulate_ballistic_shot(
+                ball_speed_m_s=float(launch["ball_speed_m_s"]),
+                launch_angle_deg=float(launch["launch_angle_deg"]),
+                aim_azimuth_deg=float(launch["aim_azimuth_deg"]),
+                spin_rpm=float(launch["spin_rpm"]),
+                spin_axis_tilt_deg=float(launch["spin_axis_tilt_deg"]),
+                elevation=elevation,
+                valid=valid,
+                grid=grid,
+                base_elevation_m=base_elevation_m,
+                launch_x_m=launch_x_m,
+                launch_z_m=launch_z_m,
+                wind_speed_m_s=wind_speed_m_s,
+                wind_from_deg=wind_from_deg,
+                temperature_c=temperature_c,
+                pressure_pa=pressure_pa,
+                surface_class_resolver=surface_class_resolver,
+                dt_s=dt_s,
+                max_time_s=12.0,
+            )
+            chosen["trajectory"] = highlight_raw["trajectory"]
+        except (ValueError, RuntimeError):
+            highlight_raw = None
+    elapsed = time.perf_counter() - t0
+    return {
+        "rows": rows,
+        "seed": seed,
+        "trajectory_count_requested": count,
+        "trajectory_count_completed": len(rows),
+        "elapsed_s": elapsed,
+        "dt_s": dt_s,
+        "highlight_raw": highlight_raw,
+        "note": (
+            "Sample region from the ballistic model. It is not a calibrated coverage guarantee. "
+            "A larger sample stabilizes the estimate; it does not fix a wrong model."
+        ),
+    }
+
+
+def dispersion_payload(cloud: dict[str, Any], aim_azimuth_deg: float) -> dict[str, Any]:
+    rows = cloud["rows"]
+    landing_x = [row["landing_x"] for row in rows]
+    landing_z = [row["landing_z"] for row in rows]
+    rest_x = [row["rest_x"] for row in rows]
+    rest_z = [row["rest_z"] for row in rows]
+    carries = np.array([row["carry_m"] for row in rows], dtype=np.float64)
+    totals = np.array([row["total_m"] for row in rows], dtype=np.float64)
+
+    def _percentiles(values: np.ndarray) -> dict[str, float]:
+        if values.size == 0:
+            return {"p10": 0.0, "p50": 0.0, "p90": 0.0}
+        p10, p50, p90 = np.quantile(values, [0.1, 0.5, 0.9])
+        return {"p10": round(float(p10), 2), "p50": round(float(p50), 2), "p90": round(float(p90), 2)}
+
+    def _mix(key: str) -> dict[str, Any]:
+        counts: dict[str, int] = {}
+        for row in rows:
+            name = str(row[key])
+            counts[name] = counts.get(name, 0) + 1
+        return {"counts": counts, "completed": len(rows)}
+
+    return {
+        "model": "ballistic-1",
+        "calibration": "literature_default",
+        "assumptions": True,
+        "verified": False,
+        "seed": cloud["seed"],
+        "trajectory_count_requested": cloud["trajectory_count_requested"],
+        "trajectory_count_completed": cloud["trajectory_count_completed"],
+        "elapsed_s": round(float(cloud["elapsed_s"]), 3),
+        "integration_dt_s": cloud["dt_s"],
+        "landing_local_x_m": [round(float(value), 3) for value in landing_x],
+        "landing_local_z_m": [round(float(value), 3) for value in landing_z],
+        "resting_local_x_m": [round(float(value), 3) for value in rest_x],
+        "resting_local_z_m": [round(float(value), 3) for value in rest_z],
+        "regions": {
+            "landing": percentile_regions(np.array(landing_x), np.array(landing_z), aim_azimuth_deg),
+            "rest": percentile_regions(np.array(rest_x), np.array(rest_z), aim_azimuth_deg),
+        },
+        "carry_m": _percentiles(carries),
+        "total_m": _percentiles(totals),
+        "surface_mix": _mix("surface"),
+        "landing_surface_mix": _mix("landing_surface"),
+        "sample_trajectories": [row["trajectory"] for row in rows if row.get("trajectory")],
+        "modes": [],
+        "note": cloud["note"],
+        "search_region": "percentile boxes along and across the aim; split when a gap is at least 18 m",
+    }
 
 
 def format_default_count_timing_note(elapsed_s: float, trajectory_count: int) -> str:

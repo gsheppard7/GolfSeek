@@ -3,7 +3,7 @@
   "name": "Sand Ridge Golf Club",
   "address": "12150 Mayfield Road, Chardon, Ohio",
   "verified": false,
-  "playing_features": "trace-model-draft.geojson",
+  "playing_features": "features-manual.geojson",
   "verification_note": "Working extent is a 180 m buffer around the traced surface polygons, clipped to the previous DEM window. It is not a surveyed 18-hole boundary. verified stays false until each hole is checked on imagery.",
   "discovery_aoi": {
     "crs": "EPSG:4326",

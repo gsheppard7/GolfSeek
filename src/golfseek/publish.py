@@ -27,7 +27,7 @@ REQUIRED_NAMES = (
     "qa.json",
     "discovery.json",
 )
-OPTIONAL_NAMES = ("features.geojson", "shots.json")
+OPTIONAL_NAMES = ("features.geojson", "shots.json", "tee-shots.json")
 SHOT_ARTIFACT_RE = re.compile(r"^shot-hole-\d{2}(-cloud)?\.json$")
 
 

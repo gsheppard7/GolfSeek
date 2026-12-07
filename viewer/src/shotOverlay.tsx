@@ -9,7 +9,30 @@ import {
   metersToYards,
   type HoleShotCloud,
   type HoleShotResult,
+  type ShotRegion,
 } from "./shot";
+
+function RegionRing({
+  region,
+  manifest,
+  elevation,
+  mask,
+  color,
+}: {
+  region: ShotRegion;
+  manifest: Manifest;
+  elevation: Float32Array;
+  mask: Uint8Array;
+  color: string;
+}) {
+  const points = region.points.map((point) => {
+    const y = localGroundYOffset(manifest, elevation, mask, point.x, point.z) + 0.4;
+    return [point.x, y, point.z] as [number, number, number];
+  });
+  if (points.length < 3) return null;
+  points.push(points[0]);
+  return <Line points={points} color={color} lineWidth={2} transparent opacity={0.9} depthTest={false} />;
+}
 
 function ContainmentDisk({
   centerX,
@@ -55,6 +78,9 @@ export function ShotOverlay({
 }) {
   const linePoints = useMemo(() => {
     const pathPoints = buildShotPathPoints(shot);
+    if (shot.trajectory && shot.trajectory.length > 1) {
+      return pathPoints.map((point) => [point.x, point.y, point.z] as [number, number, number]);
+    }
     const heights = applyTerrainHeights(manifest, elevation, mask, pathPoints);
     return pathPoints.map((point, index) => [point.x, heights[index], point.z] as [number, number, number]);
   }, [manifest, elevation, mask, shot]);
@@ -82,7 +108,8 @@ export function ShotOverlay({
   const cloudMatrices = useMemo(() => {
     if (!cloud || !cloud.resting_local_x_m.length) return null;
     const matrices: THREE.Matrix4[] = [];
-    for (let index = 0; index < cloud.resting_local_x_m.length; index += 1) {
+    const step = Math.max(1, Math.ceil(cloud.resting_local_x_m.length / 350));
+    for (let index = 0; index < cloud.resting_local_x_m.length; index += step) {
       const x = cloud.resting_local_x_m[index];
       const z = cloud.resting_local_z_m[index];
       const y = localGroundYOffset(manifest, elevation, mask, x, z) + 0.2;
@@ -177,6 +204,37 @@ export function ShotOverlay({
             </Html>
           </group>
         ))}
+      {cloud?.regions?.rest?.filter((region) => region.fraction === 0.8).map((region) => (
+        <RegionRing
+          key={`rest-${region.group ?? 0}-${region.fraction}`}
+          region={region}
+          manifest={manifest}
+          elevation={elevation}
+          mask={mask}
+          color="#f0d48a"
+        />
+      ))}
+      {cloud?.regions?.landing?.filter((region) => region.fraction === 0.5).map((region) => (
+        <RegionRing
+          key={`land-${region.group ?? 0}-${region.fraction}`}
+          region={region}
+          manifest={manifest}
+          elevation={elevation}
+          mask={mask}
+          color="#9ad7ff"
+        />
+      ))}
+      {cloud?.sample_trajectories?.slice(0, 12).map((trajectory, index) => (
+        <Line
+          key={`sample-${index}`}
+          points={trajectory.map((point) => [point.x, point.y, point.z] as [number, number, number])}
+          color="#d7e4ff"
+          lineWidth={1}
+          transparent
+          opacity={0.35}
+          depthTest={false}
+        />
+      ))}
       {cloudGeometry && cloudMatrices && (
         <group>
           {cloudMatrices.map((matrix, index) => (

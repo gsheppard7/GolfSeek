@@ -6,7 +6,7 @@ import math
 from copy import deepcopy
 from typing import Any
 
-from shapely.geometry import shape
+from shapely.geometry import Point, shape
 from shapely.ops import transform as shapely_transform, unary_union
 
 from golfseek.crsutil import transform_xy
@@ -16,6 +16,7 @@ CORRIDOR_CLASSES = frozenset({"rough", "fairway"})
 ATTACHABLE_CLASSES = frozenset(
     {"rough", "deep_rough", "bunker", "water", "tree_canopy", "tee", "green"}
 )
+TEE_FAIRWAY_GREEN_CLASSES = frozenset({"tee", "fairway", "green"})
 HOLE_MIN = 1
 HOLE_MAX = 18
 NEAR_FAIRWAY_ATTACH_M = 40.0
@@ -52,6 +53,25 @@ def parse_hole_number(value: Any) -> int | None:
     if HOLE_MIN <= n <= HOLE_MAX:
         return n
     return None
+
+
+def holes_with_tee_fairway_and_green(doc: dict[str, Any]) -> list[int]:
+    """Sorted hole numbers with at least one tee, fairway, and green polygon each."""
+    classes_by_hole: dict[int, set[str]] = {}
+    for feature in doc.get("features") or []:
+        props = feature.get("properties") or {}
+        hole = parse_hole_number(props.get("hole"))
+        if hole is None:
+            continue
+        class_name = props.get("class")
+        if not class_name:
+            continue
+        classes_by_hole.setdefault(hole, set()).add(str(class_name))
+    return [
+        hole
+        for hole in sorted(classes_by_hole)
+        if TEE_FAIRWAY_GREEN_CLASSES <= classes_by_hole[hole]
+    ]
 
 
 def numbered_corridor_holes(doc: dict[str, Any]) -> set[int]:
@@ -112,16 +132,17 @@ def _geometry_in_crs(geometry: dict[str, Any], src_crs: str, dst_crs: str):
     return geom if src_crs == dst_crs else shapely_transform(_project, geom)
 
 
-def _numbered_fairway_geometries(
+def _numbered_class_geometries(
     doc: dict[str, Any],
+    class_name: str,
     *,
     horizontal_crs: str,
     geometry_crs: str,
 ) -> list[tuple[int, Any]]:
-    fairways: list[tuple[int, Any]] = []
+    out: list[tuple[int, Any]] = []
     for feature in doc.get("features") or []:
         props = feature.get("properties") or {}
-        if props.get("class") != "fairway":
+        if props.get("class") != class_name:
             continue
         hole = parse_hole_number(props.get("hole"))
         if hole is None:
@@ -129,8 +150,19 @@ def _numbered_fairway_geometries(
         geometry = feature.get("geometry")
         if not geometry:
             continue
-        fairways.append((hole, _geometry_in_crs(geometry, geometry_crs, horizontal_crs)))
-    return fairways
+        out.append((hole, _geometry_in_crs(geometry, geometry_crs, horizontal_crs)))
+    return out
+
+
+def _numbered_fairway_geometries(
+    doc: dict[str, Any],
+    *,
+    horizontal_crs: str,
+    geometry_crs: str,
+) -> list[tuple[int, Any]]:
+    return _numbered_class_geometries(
+        doc, "fairway", horizontal_crs=horizontal_crs, geometry_crs=geometry_crs
+    )
 
 
 def nearest_numbered_fairway_hole(
@@ -306,6 +338,26 @@ def all_numbered_fairways_present(doc: dict[str, Any]) -> bool:
     return numbered_fairway_hole_count(doc) == HOLE_MAX
 
 
+def _numbered_surface_union(
+    doc: dict[str, Any],
+    hole: int,
+    class_name: str,
+    *,
+    horizontal_crs: str = "EPSG:26917",
+    geometry_crs: str = "EPSG:4326",
+):
+    geoms = [
+        geom
+        for hole_n, geom in _numbered_class_geometries(
+            doc, class_name, horizontal_crs=horizontal_crs, geometry_crs=geometry_crs
+        )
+        if hole_n == hole
+    ]
+    if not geoms:
+        return None
+    return unary_union(geoms)
+
+
 def numbered_fairway_union(
     doc: dict[str, Any],
     hole: int,
@@ -314,16 +366,68 @@ def numbered_fairway_union(
     geometry_crs: str = "EPSG:4326",
 ):
     """Union of numbered fairway polygons for one hole, or None when absent."""
-    geoms = [
-        geom
-        for hole_n, geom in _numbered_fairway_geometries(
-            doc, horizontal_crs=horizontal_crs, geometry_crs=geometry_crs
-        )
-        if hole_n == hole
-    ]
-    if not geoms:
+    return _numbered_surface_union(
+        doc, hole, "fairway", horizontal_crs=horizontal_crs, geometry_crs=geometry_crs
+    )
+
+
+def numbered_tee_union(
+    doc: dict[str, Any],
+    hole: int,
+    *,
+    horizontal_crs: str = "EPSG:26917",
+    geometry_crs: str = "EPSG:4326",
+):
+    """Union of numbered tee polygons for one hole, or None when absent."""
+    return _numbered_surface_union(
+        doc, hole, "tee", horizontal_crs=horizontal_crs, geometry_crs=geometry_crs
+    )
+
+
+def numbered_green_union(
+    doc: dict[str, Any],
+    hole: int,
+    *,
+    horizontal_crs: str = "EPSG:26917",
+    geometry_crs: str = "EPSG:4326",
+):
+    """Union of numbered green polygons for one hole, or None when absent."""
+    return _numbered_surface_union(
+        doc, hole, "green", horizontal_crs=horizontal_crs, geometry_crs=geometry_crs
+    )
+
+
+def _interior_point_on_merged(merged) -> tuple[float, float] | None:
+    """Representative point inside a polygon; centroid fallback when centroid lies outside."""
+    if merged is None or merged.is_empty:
         return None
-    return unary_union(geoms)
+    pt = merged.representative_point()
+    if not merged.covers(pt):
+        pt = merged.centroid
+    if not merged.covers(pt):
+        return None
+    return float(pt.x), float(pt.y)
+
+
+def _grid_point_with_surface_class(
+    merged,
+    surface_class_at,
+    *,
+    want_class: str,
+) -> tuple[float, float] | None:
+    """Scan the tee bounds for a covered point whose playing-map class matches."""
+    minx, miny, maxx, maxy = merged.bounds
+    span = max(maxx - minx, maxy - miny, 1.0)
+    step = span / 20.0
+    y = miny
+    while y <= maxy:
+        x = minx
+        while x <= maxx:
+            if merged.covers(Point(x, y)) and surface_class_at(x, y) == want_class:
+                return x, y
+            x += step
+        y += step
+    return None
 
 
 def interior_point_in_numbered_fairway(
@@ -339,12 +443,69 @@ def interior_point_in_numbered_fairway(
     )
     if merged is None or merged.is_empty:
         raise ValueError(f"hole {hole} has no numbered fairway polygon")
-    pt = merged.representative_point()
-    if not merged.covers(pt):
-        pt = merged.centroid
-    if not merged.covers(pt):
+    point = _interior_point_on_merged(merged)
+    if point is None:
         raise ValueError(f"could not locate an interior point on hole {hole} fairway")
-    return float(pt.x), float(pt.y)
+    return point
+
+
+def tee_first_shot_start(
+    doc: dict[str, Any],
+    hole: int,
+    *,
+    horizontal_crs: str = "EPSG:26917",
+    geometry_crs: str = "EPSG:4326",
+) -> tuple[float, float] | None:
+    """First-shot start in the course CRS on the tee polygon; None when the hole has no tee."""
+    merged = numbered_tee_union(
+        doc, hole, horizontal_crs=horizontal_crs, geometry_crs=geometry_crs
+    )
+    if merged is None or merged.is_empty:
+        return None
+    # Late import: surface_lookup already imports this module at load time.
+    from golfseek.surface_lookup import SurfacePolygonLookup
+
+    lookup = SurfacePolygonLookup.from_features_doc(
+        doc, horizontal_crs=horizontal_crs, geometry_crs=geometry_crs
+    )
+
+    def surface_at(easting: float, northing: float) -> str:
+        return lookup.surface_class_at(easting, northing)
+
+    point = _interior_point_on_merged(merged)
+    if point is not None and surface_at(*point) == "tee":
+        return point
+
+    fallback = _grid_point_with_surface_class(
+        merged, surface_at, want_class="tee"
+    )
+    return fallback
+
+
+def tee_first_shot_aim_azimuth_rad(
+    doc: dict[str, Any],
+    hole: int,
+    *,
+    horizontal_crs: str = "EPSG:26917",
+    geometry_crs: str = "EPSG:4326",
+) -> float | None:
+    """Aim from the tee first-shot start toward the green centroid; None when tee or green is missing."""
+    start = tee_first_shot_start(
+        doc,
+        hole,
+        horizontal_crs=horizontal_crs,
+        geometry_crs=geometry_crs,
+    )
+    if start is None:
+        return None
+    green = numbered_green_union(
+        doc, hole, horizontal_crs=horizontal_crs, geometry_crs=geometry_crs
+    )
+    if green is None or green.is_empty:
+        return None
+    gx, gy = float(green.centroid.x), float(green.centroid.y)
+    sx, sy = start
+    return aim_azimuth_rad_from_projected_delta(gx - sx, gy - sy)
 
 
 def fairway_farthest_boundary_point_from_centroid(merged) -> tuple[float, float]:

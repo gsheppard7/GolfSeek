@@ -8,6 +8,7 @@ import type { HoleShotResult } from "./shot";
 
 const viewerSrc = join(dirname(fileURLToPath(import.meta.url)));
 const appSource = readFileSync(join(viewerSrc, "App.tsx"), "utf-8");
+const roundPanelSource = readFileSync(join(viewerSrc, "RoundPanel.tsx"), "utf-8");
 const terrainSource = readFileSync(join(viewerSrc, "Terrain.tsx"), "utf-8");
 
 describe("assumed shot viewer copy", () => {
@@ -19,7 +20,10 @@ describe("assumed shot viewer copy", () => {
   it("includes a hole number control for all-hole shots", () => {
     expect(appSource).toContain('id="hole-shot-select"');
     expect(appSource).toContain("loadCourseShots");
+    expect(appSource).toContain("loadTeeShots");
     expect(appSource).toContain("shotForHole");
+    expect(roundPanelSource).toContain("use-tee-shot");
+    expect(appSource).toContain("loadStoredTeeShotAttempt");
   });
 
   it("filters the surface overlay by hole or shows all holes (T31)", () => {

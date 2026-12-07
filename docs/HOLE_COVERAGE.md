@@ -2,7 +2,7 @@
 
 Authoritative geometry for this note comes from `courses/sand-ridge/holes.json` (numbered fairway corridors and attached polygon counts) and `data/processed/sand-ridge/shots.json` (assumed-shot results). Regenerate those files before updating this document if features or shots change.
 
-**Tee and green ends were not identified.** Fairway centroids and shot start points are inside numbered corridor polygons only; they are not tee boxes or greens. **`courses/sand-ridge/config.json` keeps `verified: false`.** No agent or automated step should set it to true until a person confirms all eighteen holes on imagery (task T14).
+Holes **1–18** use hand-traced polygons on `features-manual.geojson` (the configured playing map), exported from `features-manual.gpkg`. That export is the playing surface. It was not copied from `trace-model-draft.geojson` or the computer map. **`courses/sand-ridge/config.json` keeps `verified: false`.** No agent or automated step should set it to true until a person confirms all eighteen holes on imagery (task T14).
 
 ## What assumed shots do not claim
 
@@ -20,7 +20,13 @@ Bounce and roll use the analysis-grid elevation and polygon **surface-class** lo
 
 ## Playing map
 
-`courses/sand-ridge/config.json` sets `playing_features` to `trace-model-draft.geojson`. Hole indexes and assumed shots follow that file. The computer map `features.geojson` stays on disk. These shots are still **not** tees, **not** a measured ball flight, and **not** search results. A hand export can replace the config path later. `verified` stays false.
+`courses/sand-ridge/config.json` sets `playing_features` to `features-manual.geojson`. **Holes 1–18** of that file are the **playing surface** for the hole index, published viewer overlay, `shots.json`, and `tee-shots.json`. The back nine came from the hand GeoPackage export, not from `trace-model-draft.geojson` or `features.geojson`.
+
+`trace-model-draft.geojson` and the computer map `courses/sand-ridge/features.geojson` **stay on disk** unchanged. They are reference maps, not the configured playing path. `verified` stays false.
+
+## Front nine first tee shot (assumed)
+
+For holes 1–18, the first assumed shot **starts on the traced tee polygon**, **aims at that hole's green centroid**, and the carry search **prefers a fairway or green rest close to the green** (`data/processed/sand-ridge/tee-shots.json`, `python -m golfseek.tee_shot_carry --course sand-ridge`). When the first rest is not on the green, one planned second shot uses the same preferences. These paths are **not a measured ball flight** and **not a search result** (not launch-monitor data, phone capture, or field search output).
 
 ## Callouts
 

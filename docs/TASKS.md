@@ -582,7 +582,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T65 — Use the hand map for the front nine
 
-- status: todo
+- status: done
 - priority: 590
 - depends_on: T60
 - milestone: C
@@ -591,7 +591,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T66 — List holes that have a tee, a fairway, and a green
 
-- status: todo
+- status: done
 - priority: 600
 - depends_on: T65
 - milestone: C
@@ -600,7 +600,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T67 — Start the first shot inside the tee
 
-- status: todo
+- status: done
 - priority: 610
 - depends_on: T66
 - milestone: E
@@ -609,7 +609,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T68 — Aim the tee shot at that hole's green
 
-- status: todo
+- status: done
 - priority: 620
 - depends_on: T67
 - milestone: E
@@ -618,7 +618,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T69 — Prefer a rest in the fairway, close to the green
 
-- status: todo
+- status: done
 - priority: 630
 - depends_on: T68
 - milestone: E
@@ -627,7 +627,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T70 — Write the nine tee shots
 
-- status: todo
+- status: done
 - priority: 640
 - depends_on: T69
 - milestone: E
@@ -636,7 +636,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T71 — Course shots use the tee start and the green aim
 
-- status: todo
+- status: done
 - priority: 650
 - depends_on: T70
 - milestone: E
@@ -645,7 +645,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T72 — Rebuild the hole index from the hand map
 
-- status: todo
+- status: done
 - priority: 660
 - depends_on: T71
 - milestone: C
@@ -654,7 +654,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T73 — Publish the hand map without touching the computer map
 
-- status: todo
+- status: done
 - priority: 670
 - depends_on: T72
 - milestone: C
@@ -663,7 +663,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T74 — Say which holes are not on the hand map
 
-- status: todo
+- status: done
 - priority: 680
 - depends_on: T73
 - milestone: C
@@ -672,7 +672,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T75 — Do not invent a tenth tee
 
-- status: todo
+- status: done
 - priority: 690
 - depends_on: T74
 - milestone: E
@@ -681,7 +681,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T76 — Water and bunker are not a good tee shot
 
-- status: todo
+- status: done
 - priority: 700
 - depends_on: T75
 - milestone: E
@@ -690,7 +690,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T77 — Try a few aim offsets before leaving the fairway
 
-- status: todo
+- status: done
 - priority: 710
 - depends_on: T76
 - milestone: E
@@ -699,7 +699,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T78 — Pick a bag club near that carry
 
-- status: todo
+- status: done
 - priority: 720
 - depends_on: T77
 - milestone: E
@@ -708,7 +708,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T79 — Plan the second shot from the rest
 
-- status: todo
+- status: done
 - priority: 730
 - depends_on: T78
 - milestone: E
@@ -717,7 +717,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T80 — Store second shots for holes 1–9
 
-- status: todo
+- status: done
 - priority: 740
 - depends_on: T79
 - milestone: E
@@ -726,7 +726,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T81 — Measure the rest's distance to the green
 
-- status: todo
+- status: done
 - priority: 750
 - depends_on: T80
 - milestone: E
@@ -735,7 +735,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T82 — Share one tee-aim fixture
 
-- status: todo
+- status: done
 - priority: 760
 - depends_on: T81
 - milestone: E
@@ -744,7 +744,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T83 — Record the slope under the tee
 
-- status: todo
+- status: done
 - priority: 770
 - depends_on: T82
 - milestone: B
@@ -753,7 +753,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T84 — Summarize where the nine tee shots stopped
 
-- status: todo
+- status: done
 - priority: 780
 - depends_on: T83
 - milestone: E
@@ -762,7 +762,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T85 — Document the front nine as the playing map
 
-- status: todo
+- status: done
 - priority: 790
 - depends_on: T84
 - milestone: C
@@ -771,7 +771,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T86 — Draw the stored tee shot for the selected hole
 
-- status: todo
+- status: done
 - priority: 800
 - depends_on: T85
 - milestone: E
@@ -780,7 +780,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T87 — Load a hole's tee shot into the round
 
-- status: todo
+- status: done
 - priority: 810
 - depends_on: T86
 - milestone: E
@@ -789,7 +789,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T88 — Keep the computer map beside the hand map
 
-- status: todo
+- status: done
 - priority: 820
 - depends_on: T87
 - milestone: C
@@ -798,7 +798,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T89 — Show why a round button does nothing
 
-- status: todo
+- status: done
 - priority: 545
 - depends_on: T60
 - milestone: C
@@ -807,7 +807,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T90 — Say when the shot server is down
 
-- status: todo
+- status: done
 - priority: 546
 - depends_on: T89
 - milestone: C
@@ -816,7 +816,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T91 — First click starts, second click aims
 
-- status: todo
+- status: done
 - priority: 547
 - depends_on: T90
 - milestone: C
@@ -825,7 +825,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T92 — Fire shot shows the result or the error
 
-- status: todo
+- status: done
 - priority: 548
 - depends_on: T91
 - milestone: C
@@ -834,7 +834,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T93 — Play from here and Drop do what they say
 
-- status: todo
+- status: done
 - priority: 549
 - depends_on: T92
 - milestone: C
@@ -843,7 +843,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T94 — Dispersion cloud and Compare aims return a result
 
-- status: todo
+- status: done
 - priority: 550
 - depends_on: T93
 - milestone: C
@@ -852,7 +852,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T95 — Green read and Hole book answer or explain
 
-- status: todo
+- status: done
 - priority: 551
 - depends_on: T94
 - milestone: C
@@ -861,7 +861,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T96 — Orbit, eye height, and replay move the camera
 
-- status: todo
+- status: done
 - priority: 552
 - depends_on: T95
 - milestone: C
@@ -870,7 +870,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T97 — Keep the canvas off the buttons
 
-- status: todo
+- status: done
 - priority: 553
 - depends_on: T96
 - milestone: C
@@ -879,7 +879,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T98 — Give the map the main area
 
-- status: todo
+- status: done
 - priority: 554
 - depends_on: T97
 - milestone: C
@@ -888,7 +888,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T99 — Reset the camera to the whole course
 
-- status: todo
+- status: done
 - priority: 555
 - depends_on: T98
 - milestone: C
@@ -897,7 +897,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T100 — Frame the selected hole
 
-- status: todo
+- status: done
 - priority: 556
 - depends_on: T99
 - milestone: C
@@ -906,7 +906,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T101 — Keep zoom and pan on the course
 
-- status: todo
+- status: done
 - priority: 557
 - depends_on: T100
 - milestone: C
@@ -915,7 +915,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T102 — North-up and a top-down view that fits
 
-- status: todo
+- status: done
 - priority: 558
 - depends_on: T101
 - milestone: C
@@ -924,7 +924,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T103 — Pan and zoom from the keyboard
 
-- status: todo
+- status: done
 - priority: 559
 - depends_on: T102
 - milestone: C
@@ -933,7 +933,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T104 — Show start and aim on the map
 
-- status: todo
+- status: done
 - priority: 560
 - depends_on: T103
 - milestone: C
@@ -942,7 +942,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T105 — Put the hole switcher where it can be reached
 
-- status: todo
+- status: done
 - priority: 561
 - depends_on: T104
 - milestone: C
@@ -951,7 +951,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T106 — Keep the last action on screen
 
-- status: todo
+- status: done
 - priority: 562
 - depends_on: T105
 - milestone: C
@@ -960,7 +960,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T107 — On a narrow window, put the map first
 
-- status: todo
+- status: done
 - priority: 563
 - depends_on: T106
 - milestone: C
@@ -969,7 +969,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T108 — Stop the orbit camera from snapping back
 
-- status: todo
+- status: done
 - priority: 564
 - depends_on: T107
 - milestone: C
