@@ -16,6 +16,10 @@ Hole numbers and bunker outlines need a scorecard check or tracing the agent is 
 
 There are no consented videos, launch-monitor shots, or drone approvals in the repo. Task `T20` stays blocked. Do not synthesize a phone pipeline to fill the gap.
 
+## B6 — No recording for video launch estimates
+
+Tasks T61–T64 stay blocked. There is no local swing recording in the repo. Do not estimate launch speed from video, and do not state a yardage error, until a person adds a recording and T20 is no longer blocked.
+
 ## B5 — Git history is not established
 
 `git status` shows no commits, and the upstream `origin/main` ref is gone. Agents must not create the initial commit, push, or rewrite remotes. A person should decide what belongs in the first commit after the generated terrain files are ignored.

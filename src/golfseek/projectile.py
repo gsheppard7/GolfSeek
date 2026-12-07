@@ -10,6 +10,7 @@ golf-ball physics.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
@@ -43,14 +44,21 @@ def _validate_launch(speed_m_s: float, launch_angle_rad: float) -> None:
         )
 
 
-def launch_velocity_east_up(speed_m_s: float, launch_angle_rad: float) -> np.ndarray:
-    """Initial velocity with the launch plane in east (X) and up (Y); Z stays zero."""
+def launch_velocity_east_up(
+    speed_m_s: float,
+    launch_angle_rad: float,
+    *,
+    aim_azimuth_rad: float = 0.0,
+) -> np.ndarray:
+    """Initial velocity: horizontal aim in the local XZ plane (0 rad = east, +Z = south)."""
     _validate_launch(speed_m_s, launch_angle_rad)
+    v_horiz = speed_m_s * math.cos(launch_angle_rad)
+    v_up = speed_m_s * math.sin(launch_angle_rad)
     return np.array(
         [
-            speed_m_s * math.cos(launch_angle_rad),
-            speed_m_s * math.sin(launch_angle_rad),
-            0.0,
+            v_horiz * math.cos(aim_azimuth_rad),
+            v_up,
+            v_horiz * math.sin(aim_azimuth_rad),
         ],
         dtype=np.float64,
     )
@@ -238,6 +246,7 @@ def simulate_terrain_projectile(
     launch_x_m: float = 0.0,
     launch_z_m: float = 0.0,
     launch_height_local_m: float | None = None,
+    aim_azimuth_rad: float = 0.0,
     gravity_m_s2: float = GRAVITY_M_S2,
     dt_s: float = 0.002,
     max_time_s: float = 600.0,
@@ -252,7 +261,9 @@ def simulate_terrain_projectile(
             raise ValueError("launch point has no valid terrain sample")
         launch_height_local_m = ground_at_launch
 
-    v = launch_velocity_east_up(speed_m_s, launch_angle_rad)
+    v = launch_velocity_east_up(
+        speed_m_s, launch_angle_rad, aim_azimuth_rad=aim_azimuth_rad
+    )
     p = np.array([launch_x_m, launch_height_local_m, launch_z_m], dtype=np.float64)
     t = 0.0
     while t < max_time_s:
@@ -303,6 +314,7 @@ CANONICAL_SURFACE_CLASSES = (
     "green",
     "fairway",
     "rough",
+    "deep_rough",
     "bunker",
     "water",
     "tree_canopy",
@@ -331,6 +343,7 @@ ASSUMED_SURFACE_COEFFS: dict[str, SurfaceContactCoeffs] = {
     "tee": SurfaceContactCoeffs(restitution=0.38, impact_friction=0.22, rolling_friction=0.11),
     "green": SurfaceContactCoeffs(restitution=0.40, impact_friction=0.20, rolling_friction=0.10),
     "rough": SurfaceContactCoeffs(restitution=0.28, impact_friction=0.32, rolling_friction=0.16),
+    "deep_rough": SurfaceContactCoeffs(restitution=0.22, impact_friction=0.38, rolling_friction=0.22),
     "bunker": SurfaceContactCoeffs(restitution=0.15, impact_friction=0.45, rolling_friction=0.28),
     "water": SurfaceContactCoeffs(restitution=0.05, impact_friction=0.50, rolling_friction=0.35),
     "tree_canopy": SurfaceContactCoeffs(restitution=0.20, impact_friction=0.40, rolling_friction=0.20),
@@ -348,11 +361,39 @@ def normalize_surface_class(label: str | None) -> str:
     aliases = {
         "treecanopy": "tree_canopy",
         "cartpath": "cart_path",
+        "deeprough": "deep_rough",
     }
     key = aliases.get(key, key)
     if key in ASSUMED_SURFACE_COEFFS:
         return key
     return "unknown"
+
+
+def surface_class_at_horizontal(
+    x_east: float,
+    z_south: float,
+    *,
+    surface_class_grid: np.ndarray | None = None,
+    grid: GridSpec | None = None,
+    surface_class_resolver: Callable[[float, float], str] | None = None,
+    default_without_grid: str = "fairway",
+) -> str:
+    """Resolve a canonical surface class at a course-local horizontal point."""
+    if surface_class_grid is not None:
+        if grid is None:
+            raise ValueError("grid is required when surface_class_grid is set")
+        if surface_class_grid.shape != (grid.height, grid.width):
+            raise ValueError("surface_class_grid must match the analysis grid shape")
+        easting, northing = _local_to_ground_easting_northing(grid, x_east, z_south)
+        col, row = grid.column_row(easting, northing)
+        ci = int(round(col))
+        ri = int(round(row))
+        if not (0 <= ci < grid.width and 0 <= ri < grid.height):
+            return "unknown"
+        return normalize_surface_class(str(surface_class_grid[ri, ci]))
+    if surface_class_resolver is not None:
+        return normalize_surface_class(surface_class_resolver(x_east, z_south))
+    return normalize_surface_class(default_without_grid)
 
 
 def surface_coeffs_at(
@@ -361,23 +402,19 @@ def surface_coeffs_at(
     *,
     surface_class_grid: np.ndarray | None = None,
     grid: GridSpec | None = None,
+    surface_class_resolver: Callable[[float, float], str] | None = None,
     default_without_grid: str = "fairway",
 ) -> SurfaceContactCoeffs:
-    """Contact coefficients at a horizontal location; fairway when no class grid exists."""
-    if surface_class_grid is None:
-        return ASSUMED_SURFACE_COEFFS[normalize_surface_class(default_without_grid)]
-    if grid is None:
-        raise ValueError("grid is required when surface_class_grid is set")
-    if surface_class_grid.shape != (grid.height, grid.width):
-        raise ValueError("surface_class_grid must match the analysis grid shape")
-    easting, northing = _local_to_ground_easting_northing(grid, x_east, z_south)
-    col, row = grid.column_row(easting, northing)
-    ci = int(round(col))
-    ri = int(round(row))
-    if not (0 <= ci < grid.width and 0 <= ri < grid.height):
-        return ASSUMED_SURFACE_COEFFS["unknown"]
-    label = str(surface_class_grid[ri, ci])
-    return ASSUMED_SURFACE_COEFFS[normalize_surface_class(label)]
+    """Contact coefficients at a horizontal location; fairway when no class source exists."""
+    label = surface_class_at_horizontal(
+        x_east,
+        z_south,
+        surface_class_grid=surface_class_grid,
+        grid=grid,
+        surface_class_resolver=surface_class_resolver,
+        default_without_grid=default_without_grid,
+    )
+    return ASSUMED_SURFACE_COEFFS[label]
 
 
 def terrain_normal_local(
@@ -478,9 +515,15 @@ def simulate_roll_to_stop(
     dt_s: float = 0.01,
     max_time_s: float = 600.0,
     stop_speed_m_s: float = 0.08,
+    max_distance_m: float | None = None,
 ) -> tuple[np.ndarray, np.ndarray, float]:
-    """Roll on sampled terrain until tangential speed falls below ``stop_speed_m_s``."""
+    """Roll on sampled terrain until tangential speed falls below ``stop_speed_m_s``.
+
+    ``max_distance_m`` stops the roll after that horizontal distance from the start.
+    A downhill slope can otherwise run for hundreds of meters.
+    """
     p = _snap_to_terrain(position_m, elevation, valid, grid, base_elevation_m)
+    origin_x, origin_z = float(p[0]), float(p[2])
     v = np.asarray(velocity_m_s, dtype=np.float64).copy()
     t = 0.0
     g_vec = np.array([0.0, -gravity_m_s2, 0.0], dtype=np.float64)
@@ -497,6 +540,10 @@ def simulate_roll_to_stop(
         speed = float(np.linalg.norm(v))
         if speed < stop_speed_m_s:
             break
+        if max_distance_m is not None:
+            traveled = float(np.hypot(float(p[0]) - origin_x, float(p[2]) - origin_z))
+            if traveled >= max_distance_m:
+                break
         g_n = abs(float(np.dot(g_vec, n)))
         a = g_vec - np.dot(g_vec, n) * n
         if speed > 1e-12:
@@ -549,12 +596,15 @@ def simulate_shot_to_rest(
     launch_x_m: float = 0.0,
     launch_z_m: float = 0.0,
     launch_height_local_m: float | None = None,
+    aim_azimuth_rad: float = 0.0,
     surface_class_grid: np.ndarray | None = None,
+    surface_class_resolver: Callable[[float, float], str] | None = None,
     default_surface_without_grid: str = "fairway",
     gravity_m_s2: float = GRAVITY_M_S2,
     flight_dt_s: float = 0.002,
     roll_dt_s: float = 0.01,
     max_time_s: float = 600.0,
+    max_roll_distance_m: float | None = None,
 ) -> ShotRestState:
     """Vacuum flight to first contact, one bounce, then roll until stop."""
     flight = simulate_terrain_projectile(
@@ -567,25 +617,28 @@ def simulate_shot_to_rest(
         launch_x_m=launch_x_m,
         launch_z_m=launch_z_m,
         launch_height_local_m=launch_height_local_m,
+        aim_azimuth_rad=aim_azimuth_rad,
         gravity_m_s2=gravity_m_s2,
         dt_s=flight_dt_s,
         max_time_s=max_time_s,
     )
     x_land, z_land = float(flight.position_m[0]), float(flight.position_m[2])
+    cls_label = surface_class_at_horizontal(
+        x_land,
+        z_land,
+        surface_class_grid=surface_class_grid,
+        grid=grid,
+        surface_class_resolver=surface_class_resolver,
+        default_without_grid=default_surface_without_grid,
+    )
     coeffs = surface_coeffs_at(
         x_land,
         z_land,
         surface_class_grid=surface_class_grid,
         grid=grid,
+        surface_class_resolver=surface_class_resolver,
         default_without_grid=default_surface_without_grid,
     )
-    cls_label = default_surface_without_grid
-    if surface_class_grid is not None:
-        easting, northing = _local_to_ground_easting_northing(grid, x_land, z_land)
-        col, row = grid.column_row(easting, northing)
-        ci, ri = int(round(col)), int(round(row))
-        if 0 <= ci < grid.width and 0 <= ri < grid.height:
-            cls_label = normalize_surface_class(str(surface_class_grid[ri, ci]))
     normal = terrain_normal_local(elevation, valid, grid, base_elevation_m, x_land, z_land)
     v_bounce = apply_impact_bounce(flight.velocity_m_s, normal, coeffs)
     p_rest, v_rest, roll_t = simulate_roll_to_stop(
@@ -599,6 +652,7 @@ def simulate_shot_to_rest(
         gravity_m_s2=gravity_m_s2,
         dt_s=roll_dt_s,
         max_time_s=max_time_s,
+        max_distance_m=max_roll_distance_m,
     )
     return ShotRestState(
         flight=flight,

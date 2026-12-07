@@ -1,48 +1,40 @@
 # Progress
 
-Updated 2026-12-06 after **T19** (Monte Carlo resting cloud on a synthetic hole).
+Updated 2026-12-07 after **T34–T60** (round play on the trace-model draft).
 
 ## Current milestone
 
-Gate B (terrain MVP) is running on Sand Ridge and Mayfield has a prepared analysis package. Gate C has the optional surface overlay and a single traced hole on Sand Ridge. Neither course extent is verified. Gate D is complete through bounce and roll on the analysis grid. Gate E adds a Monte Carlo resting cloud with per-mode 50% and 90% disks on a synthetic bimodal fixture; phone and field work remain blocked on `T20`.
+The Sand Ridge viewer plays on `trace-model-draft.geojson`. A click sets a start and an aim. One shot, a dispersion cloud, a round log, a club bag, and eye-height / replay cameras live in the existing viewer. `verified` stays false. T61–T64 stay blocked until a recording exists.
 
-## Verified this session (T19)
+## Verified this session (T34–T60)
 
-- `golfseek.monte_carlo` adds `LaunchNoiseSpec`, `simulate_monte_carlo_resting_cloud`, `assign_resting_modes`, and per-mode `ContainmentDisk` regions at 50% and 90% point coverage. k=2 splitting keeps two modes when both clusters are large enough and separated; a single global disk is not used for multimodal output.
-- Synthetic test hole: flat fairway with a narrow bunker strip in the landing zone; declared speed and angle noise produces two resting modes. Same seed reproduces identical resting coordinates.
-- Timing note on this machine (synthetic bimodal fixture): ~24.5 s per 1000 trajectories; `DEFAULT_TRAJECTORY_COUNT=2000` would be ~49 s (benchmark before locking a production count in the 1_000–5_000 band).
-- Checks: `.venv/bin/pytest` (63 passed), including `tests/test_monte_carlo.py`.
+- `playing_features` is `trace-model-draft.geojson`. Publish copies it into the viewer and writes `features-source.json`. `courses/sand-ridge/features.geojson` and the processed copy stay the computer map.
+- Lie readout uses the analysis-grid Horn slope (`src/golfseek/lie.py`, `viewer/src/lie.ts`, `tests/fixtures/slope_parity.json`).
+- `holes.json` and `shots.json` were regenerated from the draft. Missing fairways: holes 4 and 8. Shots remain assumptions.
+- One aimed shot, the shared fixture `tests/fixtures/shot_parity.json`, round log, bag, clouds, aim ranking, batch summary, green fall line, and hole book are in `src/golfseek/round_shot.py`. The viewer talks to `python -m golfseek.play_server`.
+- `features-manual.geojson` and `features-diff.json` were written. `playing_features` was not switched.
+- T61–T64 stay blocked in `docs/BLOCKERS.md` (B6).
 
-## Prior session (T18)
+## Files
 
-- `golfseek.projectile` bounce and roll through `simulate_shot_to_rest` with `ASSUMED_SURFACE_COEFFS`.
-- Checks: `.venv/bin/pytest` (59 passed), including `tests/test_bounce_roll.py`.
+`src/golfseek/playing.py`, `lie.py`, `round_shot.py`, `play_server.py`, `publish.py`, `holes_index.py`, `assumed_shot.py`, `viewer/src/App.tsx`, `Terrain.tsx`, `RoundPanel.tsx`, `round.ts`, `lie.ts`, `courses/sand-ridge/bag.json`, `config.json`, `holes.json`, `docs/TASKS.md`, `docs/DECISIONS.md`, `docs/HOLE_COVERAGE.md`, `docs/BLOCKERS.md`.
 
-## Prior session (T17)
+## Checks
 
-- Terrain intersection via `sample_height` in `simulate_terrain_projectile`.
-- Checks: `.venv/bin/pytest` (55 passed), including `tests/test_terrain_projectile.py`.
+`.venv/bin/pytest`. `npm test` and `tsc --noEmit` in `viewer/`. `python -m golfseek.holes_index --course sand-ridge`. `python -m golfseek.assumed_shot --course sand-ridge --shots`. `python -m golfseek.publish --course sand-ridge`. `python -m golfseek.playing export-manual` and `diff`.
 
 ## What already works
 
-- Discover, OSIP export, prepare, and publish for a course id.
-- Sand Ridge and Mayfield analysis packages at 1 m; optional `features.geojson` on Sand Ridge.
-- Viewer: orbit/pan/zoom, inspect, profile, surface overlay when published.
-- Python and viewer height sampling stay aligned via the shared parity fixture.
-- Deterministic shot chain: vacuum flight, one assumed bounce, roll to stop, then Monte Carlo clouds on synthetic grids.
-
-## What is partial
-
-Extent not verified on either course; only hole 1 traced on Sand Ridge; Mayfield not published to the viewer; `verified` false on both courses.
+Discover, prepare, and publish for Sand Ridge and Mayfield. The playing overlay is the draft. Assumed shots skip holes 4 and 8. The round panel can fire one shot when the local play server is running.
 
 ## Not started
 
-Viewer integration for resting clouds, phone tracking, field validation, drone behavior (`T20` blocked).
+Phone, field, and video work stay blocked (T20, T61–T64). Extent confirmation stays blocked (T14).
 
 ## Next task
 
-`T21` checks that holes 1 through 18 are numbered on the playing corridors. Those corridors are currently `class` `rough` because the color draft mislabeled them. T21 retags only the numbered ones to `fairway`. If a number is missing, that task blocks itself and the overnight run stops. `T14` and `T20` stay blocked.
+**T89.** The round buttons currently do nothing until a start is set and the shot server is running, and the narrow layout lets the map sit on the controls. Fix the buttons and the camera first. **T65** (hand-map tee shots for holes 1–9) follows that. T61–T64, T14, and T20 stay blocked.
 
 ## Handoff
 
-Run `python overnight.py --dry-run` to confirm the orchestrator reports blocked. Create `STOP` in the repo root to halt overnight runs. Do not create the initial git commit from an agent session.
+Start the viewer with `python -m golfseek.play_server --course sand-ridge` and `npm run dev` in `viewer/`. Create `STOP` in the repo root to halt overnight runs. Do not create the initial git commit from an agent session.

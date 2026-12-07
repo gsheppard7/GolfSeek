@@ -186,7 +186,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T21 — Require 18 numbered playing corridors before guessing holes
 
-- status: todo
+- status: done
 - priority: 150
 - depends_on: T19
 - milestone: C
@@ -195,7 +195,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T22 — Attach nearby surfaces to the numbered fairway
 
-- status: todo
+- status: done
 - priority: 160
 - depends_on: T21
 - milestone: C
@@ -204,7 +204,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T23 — Write a hole index from the numbered fairways
 
-- status: todo
+- status: done
 - priority: 170
 - depends_on: T22
 - milestone: C
@@ -213,7 +213,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T24 — Look up a surface class on the real polygons
 
-- status: todo
+- status: done
 - priority: 180
 - depends_on: T23
 - milestone: D
@@ -222,7 +222,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T25 — One assumed shot on Sand Ridge hole 1
 
-- status: todo
+- status: done
 - priority: 190
 - depends_on: T24
 - milestone: D
@@ -231,7 +231,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T26 — Show that hole 1 shot in the viewer
 
-- status: todo
+- status: done
 - priority: 200
 - depends_on: T25
 - milestone: E
@@ -240,7 +240,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T27 — Run the same assumed shot on fairways 2 through 18
 
-- status: todo
+- status: done
 - priority: 210
 - depends_on: T26
 - milestone: E
@@ -249,7 +249,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T28 — Show all 18 assumed shots in the viewer
 
-- status: todo
+- status: done
 - priority: 220
 - depends_on: T27
 - milestone: E
@@ -258,7 +258,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T29 — Write a hole coverage note, without calling the course verified
 
-- status: todo
+- status: done
 - priority: 230
 - depends_on: T28
 - milestone: C
@@ -267,7 +267,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T30 — Click a surface polygon and read its hole number
 
-- status: todo
+- status: done
 - priority: 240
 - depends_on: T29
 - milestone: C
@@ -276,7 +276,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T31 — Show only one hole's polygons at a time
 
-- status: todo
+- status: done
 - priority: 250
 - depends_on: T30
 - milestone: C
@@ -285,7 +285,7 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T32 — Publish Mayfield terrain with no invented holes
 
-- status: todo
+- status: done
 - priority: 260
 - depends_on: T31
 - milestone: B
@@ -294,9 +294,684 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T33 — Record what the assumed shots cannot claim
 
-- status: todo
+- status: done
 - priority: 270
 - depends_on: T32
 - milestone: E
 - acceptance: Add a short section to `docs/HOLE_COVERAGE.md` stating that the shots start inside the fairway, use one shared assumed launch, and aim from the centroid toward the far side of the fairway. State that this is not a tee location, not a measured ball flight, and not a search-time result. Do not add phone, field, or drone tasks. Do not set `verified` to true.
 - test: The new section is present. `courses/sand-ridge/config.json` and `courses/mayfield/config.json` still have `"verified": false`. `pytest` passes.
+
+## T34 — Point the viewer at the trace-model draft
+
+- status: done
+- priority: 280
+- depends_on: T33
+- milestone: C
+- acceptance: `courses/sand-ridge/config.json` sets `playing_features` to `trace-model-draft.geojson`. Publish places that file in the viewer as `features.geojson` and writes `features-source.json` naming the source. `courses/sand-ridge/features.geojson` is not overwritten. `verified` stays false. The panel names the source file.
+- test: A unit test publishes a fixture course whose `playing_features` replaces the viewer features file. Sand Ridge `verified` stays false.
+
+## T35 — Lie readout at a click
+
+- status: done
+- priority: 290
+- depends_on: T34
+- milestone: B
+- acceptance: A click shows slope (degrees and percent), downhill azimuth clockwise from north, and the manifest vertical datum. Numbers use the 1 m analysis grid Horn gradient and do not change with the exaggeration slider.
+- test: `tests/fixtures/slope_parity.json` matches `golfseek.lie.slope_at_cell` and `viewer/src/lie.ts`.
+
+## T36 — Rebuild hole index and assumed shots from the playing map
+
+- status: done
+- priority: 300
+- depends_on: T35
+- milestone: E
+- acceptance: `holes.json` and shot generation read `playing_features` when set. Missing holes stay missing. Shots remain labeled assumptions. The computer `features.geojson` stays on disk.
+- test: `pytest` for the path helper. Regenerated Sand Ridge `holes.json` records the playing features path.
+
+## T37 — Document the playing-map swap
+
+- status: done
+- priority: 310
+- depends_on: T36
+- milestone: C
+- acceptance: `docs/DECISIONS.md` says the draft is the playing surface until a manual export replaces `playing_features`. `docs/HOLE_COVERAGE.md` states the shots are still not tees, not measured flight, and not search results.
+- test: Both documents contain the new section. `verified` stays false.
+
+## T38 — Shot request on the analysis grid
+
+- status: done
+- priority: 320
+- depends_on: T37
+- milestone: D
+- acceptance: A request with start easting/northing, aim azimuth, launch speed, and launch angle writes carry, rest, surface class, elevation, and slope. Uphill shortens carry relative to downhill on a synthetic slope. Water is flagged. The render mesh is not read.
+- test: `tests/test_round_shot.py`.
+
+## T39 — Shared shot fixture
+
+- status: done
+- priority: 330
+- depends_on: T38
+- milestone: D
+- acceptance: `tests/fixtures/shot_parity.json` records a few starts, aims, and rests from the Python step so a later viewer step can be checked against the same numbers.
+- test: `pytest` reloads the fixture and matches `fire_shot` on the synthetic grid.
+
+## T40 — Aim in the viewer
+
+- status: done
+- priority: 340
+- depends_on: T39
+- milestone: E
+- acceptance: Two clicks set a start and an aim. The panel shows horizontal distance and aim azimuth in the local east–south frame, plus the start lie. No shot is fired by those clicks.
+- test: `viewer` unit check for azimuth from two local points. `npm run build` succeeds.
+
+## T41 — Fire one shot from the viewer
+
+- status: done
+- priority: 350
+- depends_on: T40
+- milestone: E
+- acceptance: A control asks `python -m golfseek.play_server` for one deterministic shot. The tracer, carry point, and rest point draw on the analysis-grid drape. The panel lists carry, rest coordinates, class, elevation, and slope. The launch is labeled an assumption unless a bag supplied it. Exaggeration does not change the reported rest.
+- test: The play server returns the same rest as `fire_shot` on the synthetic fixture. `npm run build` succeeds.
+
+## T42 — Next shot starts at the rest
+
+- status: done
+- priority: 360
+- depends_on: T41
+- milestone: E
+- acceptance: "Play from here" copies the rest into the next start. "Drop" records a clicked start as a drop, not a physics result.
+- test: Viewer source contains both controls. A round record distinguishes `play_from_rest` from `drop`.
+
+## T43 — Round log
+
+- status: done
+- priority: 370
+- depends_on: T42
+- milestone: E
+- acceptance: Shots append to `data/processed/<course>/round.json` with `assumptions: true` and `verified: false`. A hole can be cleared.
+- test: `pytest` appends and clears a shot on a temporary course.
+
+## T44 — Hole advance
+
+- status: done
+- priority: 380
+- depends_on: T43
+- milestone: E
+- acceptance: After a rest on that hole's green, the UI offers the next hole's tee. It does not advance from fairway or bunker. A hole with no tee asks for a click.
+- test: Python helper returns the next tee only when the rest class is green. Viewer source offers the next tee.
+
+## T45 — Round overview
+
+- status: done
+- priority: 390
+- depends_on: T44
+- milestone: E
+- acceptance: Top-down mode can draw every stored rest and a faint tracer. Selecting a shot isolates its tracer.
+- test: `npm run build` succeeds. The shot list is in the page source.
+
+## T46 — Per-shot tracer camera
+
+- status: done
+- priority: 400
+- depends_on: T45
+- milestone: E
+- acceptance: Replay places the camera behind the start looking along the shot, a few meters up in true vertical meters. Eye mode stands 1.7 m above the analysis-grid height at the start and looks down the aim. Both return to orbit. The camera is not raised by the exaggeration slider.
+- test: `npm run build` succeeds. The camera modes are in the page source.
+
+## T47 — Bag schema
+
+- status: done
+- priority: 410
+- depends_on: T46
+- milestone: E
+- acceptance: `courses/<id>/bag.json` lists club id, name, carry meters, launch speed, launch angle, and 1σ dispersion. Missing bag falls back to the shared assumed launch and says so. Yards are not stored.
+- test: `pytest` loads the Sand Ridge bag and rejects a yard field.
+
+## T48 — Club picker on the shot
+
+- status: done
+- priority: 420
+- depends_on: T47
+- milestone: E
+- acceptance: Choosing a club fills speed, angle, and dispersion. Overrides are kept on that shot. The round record stores the club id and the numbers used.
+- test: Viewer source contains the club select. A round record can store `club_id`.
+
+## T49 — Carry check on flat ground
+
+- status: done
+- priority: 430
+- depends_on: T48
+- milestone: D
+- acceptance: On a synthetic flat grid, a club's nominal launch is compared with its stated carry. A mismatch is reported and the carry number is not rewritten.
+- test: `pytest` on a flat grid. The bag file's carry values are unchanged.
+
+## T50 — Lie adjustments stay off
+
+- status: done
+- priority: 440
+- depends_on: T49
+- milestone: D
+- acceptance: No rough or bunker penalty is applied unless `lie_adjustments` is present and enabled. Default is off. Any enabled adjustment is labeled an assumption.
+- test: `pytest` shows the same launch speed from fairway and rough when adjustments are absent.
+
+## T51 — Cloud for the aimed shot
+
+- status: done
+- priority: 450
+- depends_on: T50
+- milestone: E
+- acceptance: The same start, club, and aim can draw a resting cloud with per-mode 50% and 90% disks. Count stays in the hundreds to a few thousand. The panel says the draws are not a measured pattern. Clusters are not merged.
+- test: `pytest` on a synthetic grid returns disks. Viewer can request `/api/cloud`.
+
+## T52 — Surface mix
+
+- status: done
+- priority: 460
+- depends_on: T51
+- milestone: E
+- acceptance: A cloud reports counts by surface class. Water and bunker are called out as higher search uncertainty.
+- test: `pytest` counts classes on a fixture cloud.
+
+## T53 — Aim guidance
+
+- status: done
+- priority: 470
+- depends_on: T52
+- milestone: E
+- acceptance: A small aim sweep ranks azimuths by fraction on green or fairway minus a water penalty. The score definition is in the response. It does not claim a real-course recommendation.
+- test: `pytest` on a synthetic grid returns ranked aims and the score definition.
+
+## T54 — Batch scale
+
+- status: done
+- priority: 480
+- depends_on: T53
+- milestone: E
+- acceptance: A batch runner writes a summary file (counts, disks, thinned rests) using processes. It does not draw every point in the browser. Timing for the synthetic batch is printed, not claimed as a full-course 100k benchmark.
+- test: `pytest` runs a tiny batch and writes the summary.
+
+## T55 — Miss search
+
+- status: done
+- priority: 490
+- depends_on: T54
+- milestone: E
+- acceptance: The search view shows 50% and 90% regions and the surface class under the disk center. Copy says "search region".
+- test: Viewer source contains "search region". The cloud payload includes disk centers.
+
+## T56 — Stand at the ball
+
+- status: done
+- priority: 500
+- depends_on: T55
+- milestone: E
+- acceptance: Eye mode uses the same lie readout as T35 under the camera. Orthophoto and playing polygons stay visible.
+- test: `npm run build` succeeds.
+
+## T57 — Green read
+
+- status: done
+- priority: 510
+- depends_on: T56
+- milestone: E
+- acceptance: On a green polygon, report downhill azimuth and meters of drop from the point to the polygon edge along that azimuth. It is a grid measurement, not a Stimpmeter.
+- test: `pytest` on a tilted synthetic green.
+
+## T58 — Hole book
+
+- status: done
+- priority: 520
+- depends_on: T57
+- milestone: C
+- acceptance: Per hole, tee-to-green distance, elevation change, bunker count, and water yes/no come from the playing polygons and the grid. No invented yardage.
+- test: `pytest` builds a hole book from a tiny GeoJSON.
+
+## T59 — Export the manual layer
+
+- status: done
+- priority: 530
+- depends_on: T58
+- milestone: C
+- acceptance: `python -m golfseek.playing export-manual --course <id>` writes GeoJSON with `class` and `hole` from `features-manual.gpkg`. It does not change `playing_features` and does not set `verified`. Switching the config remains a person step after the hand map covers the holes they care about.
+- test: `pytest` exports a tiny GeoPackage. Sand Ridge `playing_features` stays `trace-model-draft.geojson`.
+
+## T60 — Diff the manual export against the draft
+
+- status: done
+- priority: 540
+- depends_on: T59
+- milestone: C
+- acceptance: A report lists area by class per hole and holes present on only one side. It does not pick a winner or set `verified`.
+- test: `pytest` on two tiny FeatureCollections.
+
+## T61 — Local video plus a start click
+
+- status: blocked
+- priority: 550
+- depends_on: T20
+- milestone: F
+- acceptance: A local video file and a clicked start store the start lie. No network upload. Do not implement until a recording is in the repo.
+- test: Blocked. See `docs/BLOCKERS.md`.
+
+## T62 — Manual aim if tracking fails
+
+- status: blocked
+- priority: 560
+- depends_on: T61
+- milestone: F
+- acceptance: If video cannot be solved, aim and club still use the T41 shot. No confident prediction is invented.
+- test: Blocked on T61.
+
+## T63 — Launch estimate from a fixed camera
+
+- status: blocked
+- priority: 570
+- depends_on: T62
+- milestone: F
+- acceptance: Only with known camera height, a behind-ball setup, and a north reference. Spin stays unknown unless the recording supports it.
+- test: Blocked on T62.
+
+## T64 — Compare predicted rest with a found ball
+
+- status: blocked
+- priority: 580
+- depends_on: T63
+- milestone: F
+- acceptance: Store predicted rest versus a stated find. Do not state a yardage error until those rows exist.
+- test: Blocked on T63.
+
+## T65 — Use the hand map for the front nine
+
+- status: todo
+- priority: 590
+- depends_on: T60
+- milestone: C
+- acceptance: Re-export `courses/sand-ridge/features-manual.geojson` from `features-manual.gpkg`. The GeoPackage has tee, fairway, and green for holes 1–9 and no holes after 9. Set `playing_features` to `features-manual.geojson`. Do not overwrite `courses/sand-ridge/features.geojson`. Do not copy holes 10–18 from the draft or the computer map. Do not set `verified` to true. Do not rewrite `holes.json` in this task. Update the test that still requires `playing_features` to be `trace-model-draft.geojson`.
+- test: `pytest tests/test_round_shot.py::test_sand_ridge_playing_features_stay_on_the_draft tests/test_overnight_status.py`. The exported GeoJSON contains holes 1–9 and not hole 10. `verified` stays false.
+
+## T66 — List holes that have a tee, a fairway, and a green
+
+- status: todo
+- priority: 600
+- depends_on: T65
+- milestone: C
+- acceptance: Add a helper that returns hole numbers whose playing polygons include `tee`, `fairway`, and `green`. Sand Ridge returns 1 through 9. Holes 10–18 are absent. Do not invent polygons for them.
+- test: `pytest` on a tiny FeatureCollection and on `courses/sand-ridge/features-manual.geojson` when that file is present.
+
+## T67 — Start the first shot inside the tee
+
+- status: todo
+- priority: 610
+- depends_on: T66
+- milestone: E
+- acceptance: The first shot on a hole starts at a point the tee polygon covers, in the course CRS. The surface class at that point is `tee`. A centroid that falls outside the tee is replaced with a point inside it. A hole with no tee stays missing. Do not start in the fairway interior.
+- test: `pytest` on a synthetic tee polygon, including a concave tee whose centroid is outside the polygon.
+
+## T68 — Aim the tee shot at that hole's green
+
+- status: todo
+- priority: 620
+- depends_on: T67
+- milestone: E
+- acceptance: Aim azimuth is from the tee point toward the green centroid. 0 degrees is east and positive aim turns toward south, the same convention as `aim_azimuth_rad_from_projected_delta`. This replaces the far-edge-of-the-fairway aim for the first shot. A hole with no green stays missing.
+- test: `pytest` on a synthetic tee west of a green. The aim is toward the green, not toward a far fairway corner.
+
+## T69 — Prefer a rest in the fairway, close to the green
+
+- status: todo
+- priority: 630
+- depends_on: T68
+- milestone: E
+- acceptance: Along the green aim, try a handful of launch speeds with the existing `simulate_shot_to_rest` step and `flight_dt_s` of about 0.02. Prefer a rest whose class is fairway or green. Among those, pick the rest closest to the green polygon. If every candidate leaves the fairway, keep the closest rest and set `left_fairway` true. Do not change `bag.json` carry targets. Label the result an assumption. Do not set `verified` true.
+- test: `pytest` on a flat synthetic hole: tee, a fairway, a green, and rough beyond the green. The chosen rest is on the fairway or the green and closer to the green than the tee.
+
+## T70 — Write the nine tee shots
+
+- status: todo
+- priority: 640
+- depends_on: T69
+- milestone: E
+- acceptance: Write `data/processed/sand-ridge/tee-shots.json` for holes 1–9 from the hand map. Each record has the tee start, aim, speed, angle, carry, rest, rest class, distance to the green, and `left_fairway`. `assumptions` is true and `verified` is false. Holes 10–18 are listed as missing and are not simulated. Keep the candidate count small so the run finishes.
+- test: The file exists, has nine shots, and `pytest` checks the record shape on one synthetic hole plus the Sand Ridge missing-hole list.
+
+## T71 — Course shots use the tee start and the green aim
+
+- status: todo
+- priority: 650
+- depends_on: T70
+- milestone: E
+- acceptance: `write_course_shots_json` for a course with `playing_features` uses the tee start, the green aim, and the fairway-constrained carry. It does not use the fairway-interior start or the far-fairway aim. Sand Ridge `shots.json` has holes 1–9 only. The note says the start is the tee polygon and the aim is the green, and that this is not a measured flight.
+- test: `pytest tests/test_assumed_shot.py`. Missing holes include 10–18. Each written Sand Ridge shot starts on a tee.
+
+## T72 — Rebuild the hole index from the hand map
+
+- status: todo
+- priority: 660
+- depends_on: T71
+- milestone: C
+- acceptance: Regenerate `courses/sand-ridge/holes.json` from `features-manual.geojson`. `features_path` names that file. Holes 1–9 have a fairway. Holes 10–18 stay in the index with no fairway and no invented centroid. Update the test that still expects `trace-model-draft.geojson`. Do not set `verified` true.
+- test: `pytest tests/test_hole_index.py`.
+
+## T73 — Publish the hand map without touching the computer map
+
+- status: todo
+- priority: 670
+- depends_on: T72
+- milestone: C
+- acceptance: `python -m golfseek.publish --course sand-ridge` copies `features-manual.geojson` into the viewer as `features.geojson` and writes `features-source.json`. If the viewer file is a symlink into `data/processed`, replace the link so the processed computer map is not overwritten. `courses/sand-ridge/features.geojson` and `data/processed/sand-ridge/features.geojson` stay the computer map. Mayfield still has no viewer features. `verified` stays false.
+- test: `pytest tests/test_publish.py tests/test_mayfield_discovery.py`. A byte compare shows the viewer features match the hand export and the processed features match the computer map.
+
+## T74 — Say which holes are not on the hand map
+
+- status: todo
+- priority: 680
+- depends_on: T73
+- milestone: C
+- acceptance: The hole picker labels holes 10–18 as not on the hand map. Holes 1–9 stay selectable. The panel keeps naming the file from `features-source.json`. Do not draw invented holes.
+- test: `npm test` in `viewer/` covers the label helper.
+
+## T75 — Do not invent a tenth tee
+
+- status: todo
+- priority: 690
+- depends_on: T74
+- milestone: E
+- acceptance: After a rest on the green of hole 9, the next-tee offer says to click a start because hole 10 has no tee polygon. It does not invent coordinates. Holes 1–8 still offer the next hand-traced tee.
+- test: `pytest` for `next_tee_after_green` with tees present for 1–9 and absent for 10.
+
+## T76 — Water and bunker are not a good tee shot
+
+- status: todo
+- priority: 700
+- depends_on: T75
+- milestone: E
+- acceptance: The carry search ranks a water or bunker rest worse than a fairway or green rest, even when the hazard is closer to the green. If the chosen rest is still water, the record says so. Holes 8 and 9 on the hand map have water; do not hide that.
+- test: `pytest` on a synthetic corridor where a long shot reaches water short of the green and a shorter shot stays on the fairway. The shorter shot wins.
+
+## T77 — Try a few aim offsets before leaving the fairway
+
+- status: todo
+- priority: 710
+- depends_on: T76
+- milestone: E
+- acceptance: When the direct aim at the green centroid cannot finish on the fairway or green, also try small aim offsets such as 0, plus or minus 3 degrees, and plus or minus 6 degrees. Use the same score: fairway or green first, then closer to the green, and water last. Store the aim that was used and the offsets that were tried. This is a comparison under the assumed launch, not a claim about the right line.
+- test: `pytest` on a synthetic hole where the direct line ends in rough and a few degrees of offset ends in the fairway nearer the green.
+
+## T78 — Pick a bag club near that carry
+
+- status: todo
+- priority: 720
+- depends_on: T77
+- milestone: E
+- acceptance: After the carry is chosen, select the club in `courses/sand-ridge/bag.json` whose `carry_m` is closest to it. Store the club id and the speed and angle actually used. Do not rewrite the club's `carry_m` to force a match. Yards stay out of the file. If the bag is missing, keep the computed launch and say so.
+- test: `pytest` with the three current clubs and a 100 m target selects the wedge. A target far past every club still does not edit `bag.json`.
+
+## T79 — Plan the second shot from the rest
+
+- status: todo
+- priority: 730
+- depends_on: T78
+- milestone: E
+- acceptance: If the tee shot did not finish on the green, compute one more deterministic shot from that rest, aimed at the same green, with the same fairway preference. Store it as shot 2. If the rest is already on the green, store no second shot. Both shots stay assumptions. Do not set `verified` true.
+- test: `pytest` on a synthetic hole: a tee shot that stops on the fairway produces a second shot; a rest on the green does not.
+
+## T80 — Store second shots for holes 1–9
+
+- status: todo
+- priority: 740
+- depends_on: T79
+- milestone: E
+- acceptance: Call the second-shot function for Sand Ridge holes 1–9 and write the results into `tee-shots.json`. Holes that already rest on the green have no second shot. Holes 10–18 are untouched. Keep the physics step coarse enough to finish. `verified` stays false.
+- test: `tee-shots.json` has a second shot only where the first rest is not green. `pytest` still passes.
+
+## T81 — Measure the rest's distance to the green
+
+- status: todo
+- priority: 750
+- depends_on: T80
+- milestone: E
+- acceptance: Each tee shot records the horizontal meters from the rest point to the green polygon, in the course CRS. A rest on the green records 0. Do not invent a yardage-book number from a scorecard.
+- test: `pytest` on a synthetic green: a point outside is the boundary distance, and a point inside is 0.
+
+## T82 — Share one tee-aim fixture
+
+- status: todo
+- priority: 760
+- depends_on: T81
+- milestone: E
+- acceptance: Add `tests/fixtures/tee_aim_parity.json` with one synthetic tee point, green centroid, and aim in degrees from east. A Python test recomputes the aim and matches the fixture.
+- test: `pytest` on that fixture.
+
+## T83 — Record the slope under the tee
+
+- status: todo
+- priority: 770
+- depends_on: T82
+- milestone: B
+- acceptance: Each Sand Ridge tee shot includes elevation and the Horn slope at the tee point from the 1 m analysis grid, plus the vertical datum. Nodata skips that hole instead of inventing a height. The render mesh and the exaggeration slider are not used.
+- test: `pytest` on a sloped synthetic grid. The Sand Ridge file's slope fields are present for every hole that has a valid tee sample.
+
+## T84 — Summarize where the nine tee shots stopped
+
+- status: todo
+- priority: 780
+- depends_on: T83
+- milestone: E
+- acceptance: `tee-shots.json` includes a count of rests by surface class for holes 1–9. The note says these are assumed shots, not a measured pattern and not a search result. Water and bunker counts stay visible.
+- test: `pytest` checks the summary against the nine rest classes in the file.
+
+## T85 — Document the front nine as the playing map
+
+- status: todo
+- priority: 790
+- depends_on: T84
+- milestone: C
+- acceptance: `docs/DECISIONS.md` says holes 1–9 of `features-manual.geojson` are the playing surface, the draft stays on disk, and holes 10–18 are not traced. `docs/HOLE_COVERAGE.md` says the first shot starts on the tee, aims at the green, and prefers a fairway rest close to the green. It still says this is not a measured flight and not a search result. Update the coverage test so it accepts that section. Both course configs keep `verified` false.
+- test: `pytest tests/test_hole_coverage.py`.
+
+## T86 — Draw the stored tee shot for the selected hole
+
+- status: todo
+- priority: 800
+- depends_on: T85
+- milestone: E
+- acceptance: Selecting a hole from 1–9 draws that hole's stored tee shot: tee start, aim, carry, and rest. The panel says the launch is an assumption. Rest coordinates come from the JSON and do not change when the exaggeration slider moves. Holes 10–18 draw no invented shot.
+- test: `npm test` in `viewer/` for the loader. `npx tsc --noEmit` passes.
+
+## T87 — Load a hole's tee shot into the round
+
+- status: todo
+- priority: 810
+- depends_on: T86
+- milestone: E
+- acceptance: A control named for the tee shot copies that hole's stored start and aim into the round panel for holes 1–9. A later click on the terrain replaces it and is labeled an override. Hole 10 or later tells the player to click a start because the hand map has no tee. Do not auto-fire the shot.
+- test: `npm test` covers the override label. `npx tsc --noEmit` passes.
+
+## T88 — Keep the computer map beside the hand map
+
+- status: todo
+- priority: 820
+- depends_on: T87
+- milestone: C
+- acceptance: A test asserts `playing_features` is `features-manual.geojson`, `courses/sand-ridge/features.geojson` still exists, and that computer file is not the same bytes as the hand export. `trace-model-draft.geojson` still exists and is not deleted. `verified` is false. Mayfield has no features file in the viewer.
+- test: `pytest` for that comparison and `tests/test_mayfield_discovery.py`.
+
+## T89 — Show why a round button does nothing
+
+- status: todo
+- priority: 545
+- depends_on: T60
+- milestone: C
+- acceptance: Disabled round buttons are visibly disabled. A line under them says what is missing: a start, an aim, a fired shot, or the local shot server. Fire, Play from here, Drop, Dispersion cloud, Compare aims, Green read, Hole book, Orbit camera, Eye height, and Replay tracer each use that hint. Do not set `verified` true.
+- test: `npm test` in `viewer/` for the hint helper. `npx tsc --noEmit` passes.
+
+## T90 — Say when the shot server is down
+
+- status: todo
+- priority: 546
+- depends_on: T89
+- milestone: C
+- acceptance: Loading the viewer checks the local play server. If it is not answering, the round panel keeps a visible error that names `python -m golfseek.play_server --course sand-ridge`. Fire, Drop, Green read, and Hole book show that error instead of failing silently. A stopped server is not treated as an empty hole book.
+- test: `npm test` for the offline message. The unit test does not need a live server.
+
+## T91 — First click starts, second click aims
+
+- status: todo
+- priority: 547
+- depends_on: T90
+- milestone: C
+- acceptance: The first terrain click inside the analysis grid becomes the start. The next click becomes the aim. Another click replaces the aim. The round panel updates without scrolling to a second pair of buttons. A click outside the grid is rejected and does not store an aim off the course. The existing start and aim buttons still override the last click.
+- test: `npm test` for the click reducer, including a point outside the grid.
+
+## T92 — Fire shot shows the result or the error
+
+- status: todo
+- priority: 548
+- depends_on: T91
+- milestone: C
+- acceptance: With a start, an aim, and a live server, Fire shot stays enabled and the panel shows carry, rest coordinates, surface, elevation, and slope. A failed request stays on screen. The button shows a busy state and ignores a second click until the request finishes. The launch remains labeled an assumption.
+- test: `npm test` for the busy and error states. `npx tsc --noEmit` passes.
+
+## T93 — Play from here and Drop do what they say
+
+- status: todo
+- priority: 549
+- depends_on: T92
+- milestone: C
+- acceptance: Play from here copies the last rest into the next start and says so. It does nothing, with a hint, when no shot has been fired. Drop records a hand move at the current click and says the ball was moved. If the server rejects the drop, the error stays visible and the start is not pretended to have changed on the server.
+- test: `npm test` for both state changes.
+
+## T94 — Dispersion cloud and Compare aims return a result
+
+- status: todo
+- priority: 550
+- depends_on: T93
+- milestone: C
+- acceptance: Dispersion cloud draws the returned rests and says they are draws, not a measured pattern. Compare aims lists the ranked aims and the score definition. Either button, without a start and aim, explains that. A server error stays on screen. Do not merge two clusters into one circle.
+- test: `npm test` for the cloud and guide text formatters.
+
+## T95 — Green read and Hole book answer or explain
+
+- status: todo
+- priority: 551
+- depends_on: T94
+- milestone: C
+- acceptance: Green read shows the downhill drop when the point is on a green, and says when it is not. Hole book lists holes that have a tee-to-green distance and does not invent holes. If the server is down, both controls show the server error from T90.
+- test: `npm test` for the green and hole-book formatters.
+
+## T96 — Orbit, eye height, and replay move the camera
+
+- status: todo
+- priority: 552
+- depends_on: T95
+- milestone: C
+- acceptance: Orbit camera returns to a view of the whole course from eye height or replay, and it is obvious that it did. Eye height looks along the aim from about 1.7 m above the analysis grid, not above the exaggerated mesh. Replay walks the stored tracer. Each mode that cannot run yet shows the T89 hint. A control returns to orbit from either special view.
+- test: `npm test` for the camera-mode reducer. `npx tsc --noEmit` passes.
+
+## T97 — Keep the canvas off the buttons
+
+- status: todo
+- priority: 553
+- depends_on: T96
+- milestone: C
+- acceptance: The control panel is never covered by the terrain canvas. Clicks on Fire shot and the other round buttons reach the buttons. The canvas keeps `pointer-events` only inside the map pane. Narrow and wide layouts both hold the panel above the canvas in stacking order.
+- test: `npm test` or a small layout assertion if one already exists, plus `npx tsc --noEmit`. The panel CSS sets a stacking context above the map.
+
+## T98 — Give the map the main area
+
+- status: todo
+- priority: 554
+- depends_on: T97
+- milestone: C
+- acceptance: On a wide window the map is the large pane and the controls are a scrollable column. The column can collapse to a slim bar. Collapsing it does not unload the course or change elevation samples. The map remains visible while the column scrolls.
+- test: `npx tsc --noEmit`. A viewer test covers the collapsed flag.
+
+## T99 — Reset the camera to the whole course
+
+- status: todo
+- priority: 555
+- depends_on: T98
+- milestone: C
+- acceptance: A Reset view control frames the course bounds, restores orbit, and clears eye and replay mode. It does not change reported elevation, slope, or shot coordinates. The camera cannot be left under the mesh.
+- test: `npm test` for the framing helper from course bounds.
+
+## T100 — Frame the selected hole
+
+- status: todo
+- priority: 556
+- depends_on: T99
+- milestone: C
+- acceptance: Choosing a hole with polygons moves the orbit camera to those polygons with a margin. A hole with no polygons does not fly to the origin; the panel says the hole is not on the map. Exaggeration stays a display scale.
+- test: `npm test` for polygon bounds and the empty-hole case.
+
+## T101 — Keep zoom and pan on the course
+
+- status: todo
+- priority: 557
+- depends_on: T100
+- milestone: C
+- acceptance: Scroll zoom stops at a near limit outside the mesh and a far limit that still shows the course. Panning cannot leave the target off the course bounds. The limits use the analysis-grid extent, not a hardcoded Sand Ridge box in a shared helper; the caller passes the manifest bounds.
+- test: `npm test` for the clamp helper.
+
+## T102 — North-up and a top-down view that fits
+
+- status: todo
+- priority: 558
+- depends_on: T101
+- milestone: C
+- acceptance: Top down looks down with north at the top of the screen and frames the selected hole, or the whole course when no hole is selected. A compass control resets the heading to north without changing the target point. The compass shows the current heading.
+- test: `npm test` for the heading helper.
+
+## T103 — Pan and zoom from the keyboard
+
+- status: todo
+- priority: 559
+- depends_on: T102
+- milestone: C
+- acceptance: Arrow keys pan, minus and equals zoom, R resets the view, and Escape returns to orbit. These keys do nothing while an input or select is focused. The shortcuts are named in the panel.
+- test: `npm test` for the key handler, including a focused input.
+
+## T104 — Show start and aim on the map
+
+- status: todo
+- priority: 560
+- depends_on: T103
+- milestone: C
+- acceptance: The map draws the start, the aim, and the distance in meters. The markers use the analysis-grid coordinates. Exaggeration moves only the drawn height. Clearing the start removes the marker.
+- test: `npm test` for the marker positions. `npx tsc --noEmit` passes.
+
+## T105 — Put the hole switcher where it can be reached
+
+- status: todo
+- priority: 561
+- depends_on: T104
+- milestone: C
+- acceptance: A short hole control for 1–18 sits with the map, not only at the bottom of the scrolling panel. Holes without polygons are marked unavailable and can still be selected so the empty state from T100 shows. Selecting a hole does not fire a shot.
+- test: `npm test` for the unavailable label.
+
+## T106 — Keep the last action on screen
+
+- status: todo
+- priority: 562
+- depends_on: T105
+- milestone: C
+- acceptance: One status line under the round buttons shows the last action: fired, dropped, server unavailable, click missed the course, or camera changed. It stays until the next action. It does not claim a measured result.
+- test: `npm test` for the status line text.
+
+## T107 — On a narrow window, put the map first
+
+- status: todo
+- priority: 563
+- depends_on: T106
+- milestone: C
+- acceptance: Below 800 px the map is the top pane and gets at least half the screen. The controls scroll underneath it. The canvas does not overlap the buttons. Hole framing and reset still work.
+- test: `npx tsc --noEmit`. The stylesheet orders the map before the panel at that width.
+
+## T108 — Stop the orbit camera from snapping back
+
+- status: todo
+- priority: 564
+- depends_on: T107
+- milestone: C
+- acceptance: Dragging and zooming the orbit camera are not reset by unrelated panel updates. Entering eye height, replay, reset, or a hole frame still moves the camera on purpose. Leaving those modes returns to orbit once, not on every render.
+- test: `npm test` for the camera-command reducer. `npx tsc --noEmit` passes.

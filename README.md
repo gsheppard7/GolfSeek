@@ -135,6 +135,6 @@ OSIP tiles can also be saved by hand from https://gis1.oit.ohio.gov/geodatadownl
 
 ## Not done, on purpose
 
-- Hole polygons. A later GeoJSON file can use classes `tee`, `green`, `fairway`, `rough`, `bunker`, `water`, `tree_canopy`, `cart_path`, and `unknown`. Surface class is not elevation. Do not invent hole numbers. If you add `courses/<course>/features.geojson`, prepare copies it through.
+- Hole polygons. A later GeoJSON file can use classes `tee`, `green`, `fairway`, `rough`, `deep_rough`, `bunker`, `water`, `tree_canopy`, `cart_path`, and `unknown`. `deep_rough` is long grass you can still play from; it is not a penalty area. Surface class is not elevation. Do not invent hole numbers. If you add `courses/<course>/features.geojson`, prepare copies it through.
 - No ball flight, Monte Carlo, phone launch, or drone code.
 - `verified` stays false until someone checks every hole against the imagery and only then edits the config.

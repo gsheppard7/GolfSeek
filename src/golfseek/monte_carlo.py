@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
@@ -205,6 +206,52 @@ def merged_single_disk_would_obscure_bimodality(
     return global90.radius_m > max_per * 1.35 and separation > max_per
 
 
+def monte_carlo_cloud_to_json(cloud: MonteCarloRestingCloud, *, extra: dict | None = None) -> dict:
+    """Serialize a resting cloud for the browser viewer."""
+    payload: dict = {
+        "note": (
+            "Resting positions come from Monte Carlo draws with declared launch noise. "
+            "Launch speed, angle, and aim match the assumed shot; these are assumptions, "
+            "not calibrated ball flight."
+        ),
+        "trajectory_count_requested": cloud.trajectory_count_requested,
+        "trajectory_count_completed": cloud.trajectory_count_completed,
+        "seed": cloud.seed,
+        "noise": {
+            "speed_std_m_s": cloud.noise.speed_std_m_s,
+            "launch_angle_std_deg": math.degrees(cloud.noise.launch_angle_std_rad),
+            "launch_x_std_m": cloud.noise.launch_x_std_m,
+            "launch_z_std_m": cloud.noise.launch_z_std_m,
+            "note": "1σ Gaussian perturbations on launch inputs; test assumptions only.",
+        },
+        "resting_local_x_m": [round(float(x), 3) for x in cloud.resting_x_m],
+        "resting_local_z_m": [round(float(z), 3) for z in cloud.resting_z_m],
+        "modes": [
+            {
+                "mode_index": mode.mode_index,
+                "point_count": mode.point_count,
+                "fraction_of_total": round(mode.fraction_of_total, 4),
+                "center_local_x_m": round(mode.center_x_m, 3),
+                "center_local_z_m": round(mode.center_z_m, 3),
+                "disk_containing_50": {
+                    "center_local_x_m": round(mode.disk_containing_50.center_x_m, 3),
+                    "center_local_z_m": round(mode.disk_containing_50.center_z_m, 3),
+                    "radius_m": round(mode.disk_containing_50.radius_m, 3),
+                },
+                "disk_containing_90": {
+                    "center_local_x_m": round(mode.disk_containing_90.center_x_m, 3),
+                    "center_local_z_m": round(mode.disk_containing_90.center_z_m, 3),
+                    "radius_m": round(mode.disk_containing_90.radius_m, 3),
+                },
+            }
+            for mode in cloud.modes
+        ],
+    }
+    if extra:
+        payload.update(extra)
+    return payload
+
+
 def simulate_monte_carlo_resting_cloud(
     speed_m_s: float,
     launch_angle_rad: float,
@@ -218,7 +265,11 @@ def simulate_monte_carlo_resting_cloud(
     seed: int = 0,
     launch_x_m: float = 0.0,
     launch_z_m: float = 0.0,
+    aim_azimuth_rad: float = 0.0,
     surface_class_grid: np.ndarray | None = None,
+    surface_class_resolver: Callable[[float, float], str] | None = None,
+    default_surface_without_grid: str = "fairway",
+    max_roll_distance_m: float | None = None,
 ) -> MonteCarloRestingCloud:
     """Draw noisy launches and record resting positions on the analysis grid."""
     if trajectory_count <= 0:
@@ -246,7 +297,11 @@ def simulate_monte_carlo_resting_cloud(
                 base_elevation_m,
                 launch_x_m=lx,
                 launch_z_m=lz,
+                aim_azimuth_rad=aim_azimuth_rad,
                 surface_class_grid=surface_class_grid,
+                surface_class_resolver=surface_class_resolver,
+                default_surface_without_grid=default_surface_without_grid,
+                max_roll_distance_m=max_roll_distance_m,
             )
         except (ValueError, RuntimeError):
             continue

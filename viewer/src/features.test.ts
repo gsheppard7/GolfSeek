@@ -5,10 +5,15 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildFeatureGeometry,
+  filterSurfacePolygonsForHoleView,
+  formatHoleLabel,
   KNOWN_SURFACE_CLASSES,
   normalizeSurfaceClass,
   parseFeatureCollection,
+  pickSurfacePolygon,
+  readHoleProperty,
   SURFACE_COLORS,
+  type ParsedFeaturePolygon,
 } from "./features";
 import type { Manifest } from "./geo";
 
@@ -43,6 +48,7 @@ describe("normalizeSurfaceClass", () => {
   it("maps known ids and aliases", () => {
     expect(normalizeSurfaceClass("fairway").canonical).toBe("fairway");
     expect(normalizeSurfaceClass("tree canopy").canonical).toBe("tree_canopy");
+    expect(normalizeSurfaceClass("deep rough").canonical).toBe("deep_rough");
   });
 
   it("keeps unknown labels visible", () => {
@@ -83,6 +89,109 @@ describe("buildFeatureGeometry", () => {
   });
 });
 
+describe("hole property", () => {
+  it("returns null for empty or invalid hole values", () => {
+    expect(readHoleProperty(undefined)).toBeNull();
+    expect(readHoleProperty({ hole: "" })).toBeNull();
+    expect(readHoleProperty({ hole: 0 })).toBeNull();
+    expect(formatHoleLabel(null)).toBe("unlabeled");
+  });
+
+  it("reads hole numbers 1 through 18", () => {
+    expect(readHoleProperty({ hole: 3 })).toBe(3);
+    expect(readHoleProperty({ hole: "12" })).toBe(12);
+    expect(formatHoleLabel(12)).toBe("12");
+  });
+});
+
+describe("filterSurfacePolygonsForHoleView", () => {
+  const stub = (hole: number | null, id: string): ParsedFeaturePolygon => ({
+    id,
+    canonicalClass: "fairway",
+    displayClass: "fairway",
+    hole,
+    rings: { outer: [], holes: [] },
+  });
+
+  it("returns every polygon for all holes including unlabeled", () => {
+    const polygons = [stub(1, "a"), stub(null, "b"), stub(2, "c")];
+    expect(filterSurfacePolygonsForHoleView(polygons, "all")).toHaveLength(3);
+  });
+
+  it("keeps only matching hole numbers in single-hole view", () => {
+    const polygons = [stub(1, "a"), stub(null, "b"), stub(2, "c"), stub(1, "d")];
+    const hole1 = filterSurfacePolygonsForHoleView(polygons, 1);
+    expect(hole1.map((polygon) => polygon.id)).toEqual(["a", "d"]);
+  });
+});
+
+describe("pickSurfacePolygon", () => {
+  const overlapManifest: Manifest = {
+    ...testManifest,
+    origin_pixel_center_m: { easting: 100, northing: 200 },
+    bounds_wgs84: { west: -81.5, south: 41.0, east: -81.0, north: 41.6 },
+  };
+
+  const overlapDoc = {
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        id: "fairway",
+        properties: { class: "fairway", hole: 1 },
+        geometry: {
+          type: "Polygon",
+          coordinates: [[[100, 190], [110, 190], [110, 200], [100, 200], [100, 190]]],
+        },
+      },
+      {
+        type: "Feature",
+        id: "bunker",
+        properties: { class: "bunker", hole: 1 },
+        geometry: {
+          type: "Polygon",
+          coordinates: [[[104, 194], [106, 194], [106, 196], [104, 196], [104, 194]]],
+        },
+      },
+      {
+        type: "Feature",
+        id: "unlabeled-rough",
+        properties: { class: "rough" },
+        geometry: {
+          type: "Polygon",
+          coordinates: [[[112, 188], [114, 188], [114, 190], [112, 190], [112, 188]]],
+        },
+      },
+    ],
+  };
+
+  it("prefers bunker over fairway when both contain the point", () => {
+    const polygons = parseFeatureCollection(overlapManifest, overlapDoc);
+    const hit = pickSurfacePolygon(polygons, 5, 5);
+    expect(hit?.canonicalClass).toBe("bunker");
+    expect(hit?.hole).toBe(1);
+  });
+
+  it("returns fairway on fairway-only points", () => {
+    const polygons = parseFeatureCollection(overlapManifest, overlapDoc);
+    const hit = pickSurfacePolygon(polygons, 2, 2);
+    expect(hit?.canonicalClass).toBe("fairway");
+  });
+
+  it("returns null outside every polygon", () => {
+    const polygons = parseFeatureCollection(overlapManifest, overlapDoc);
+    expect(pickSurfacePolygon(polygons, 50, 50)).toBeNull();
+  });
+
+  it("reports unlabeled hole when the property is missing", () => {
+    const polygons = parseFeatureCollection(overlapManifest, overlapDoc);
+    const hit = pickSurfacePolygon(polygons, 13, 11);
+    expect(hit?.canonicalClass).toBe("rough");
+    expect(hit?.hole).toBeNull();
+    expect(formatHoleLabel(hit?.hole ?? null)).toBe("unlabeled");
+  });
+});
+
 describe("surface colors", () => {
   it("covers every known class id", () => {
     for (const id of KNOWN_SURFACE_CLASSES) {
@@ -101,17 +210,18 @@ describe("sand-ridge hole 1 trace", () => {
     "../../courses/sand-ridge/features.geojson",
   );
 
-  it("parses tee, fairway, and green inside the working extent", () => {
+  it("parses numbered hole 1 surfaces inside the working extent", () => {
     if (!existsSync(manifestPath) || !existsSync(featuresPath)) {
       return;
     }
     const manifest = JSON.parse(readFileSync(manifestPath, "utf-8")) as Manifest;
     const holeDoc = JSON.parse(readFileSync(featuresPath, "utf-8"));
     const polygons = parseFeatureCollection(manifest, holeDoc);
-    expect(polygons).toHaveLength(3);
-    const classes = polygons.map((p) => p.canonicalClass).sort();
-    expect(classes).toEqual(["fairway", "green", "tee"]);
-    for (const polygon of polygons) {
+    const holeOne = polygons.filter((polygon) => polygon.hole === 1);
+    expect(holeOne.length).toBeGreaterThan(0);
+    expect(holeOne.some((polygon) => polygon.canonicalClass === "fairway")).toBe(true);
+    expect(holeOne.every((polygon) => polygon.hole === 1)).toBe(true);
+    for (const polygon of holeOne) {
       for (const point of polygon.rings.outer) {
         expect(point.x).toBeGreaterThan(0);
         expect(point.y).toBeGreaterThan(0);

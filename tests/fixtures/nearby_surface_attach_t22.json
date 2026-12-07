@@ -1,0 +1,69 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": { "class": "fairway", "hole": 7 },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [500000.0, 4600000.0],
+            [500100.0, 4600000.0],
+            [500100.0, 4600100.0],
+            [500000.0, 4600100.0],
+            [500000.0, 4600000.0]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "class": "bunker", "hole": null },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [500120.0, 4600050.0],
+            [500130.0, 4600050.0],
+            [500130.0, 4600060.0],
+            [500120.0, 4600060.0],
+            [500120.0, 4600050.0]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "class": "bunker", "hole": null },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [500200.0, 4600050.0],
+            [500210.0, 4600050.0],
+            [500210.0, 4600060.0],
+            [500200.0, 4600060.0],
+            [500200.0, 4600050.0]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "class": "rough", "hole": null },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [499970.0, 4600050.0],
+            [499980.0, 4600050.0],
+            [499980.0, 4600060.0],
+            [499970.0, 4600060.0],
+            [499970.0, 4600050.0]
+          ]
+        ]
+      }
+    }
+  ]
+}

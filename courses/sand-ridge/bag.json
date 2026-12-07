@@ -1,0 +1,38 @@
+{
+  "assumptions": true,
+  "verified": false,
+  "note": "Named launch assumptions in meters. Not launch-monitor data. Yards are not stored.",
+  "lie_adjustments": { "enabled": false },
+  "clubs": [
+    {
+      "id": "driver",
+      "name": "Driver",
+      "carry_m": 210,
+      "speed_m_s": 62,
+      "launch_angle_deg": 12,
+      "speed_std_m_s": 2,
+      "launch_angle_std_deg": 1.5,
+      "aim_std_m": 2.5
+    },
+    {
+      "id": "iron7",
+      "name": "7-iron",
+      "carry_m": 140,
+      "speed_m_s": 48,
+      "launch_angle_deg": 16,
+      "speed_std_m_s": 1.5,
+      "launch_angle_std_deg": 1.2,
+      "aim_std_m": 2
+    },
+    {
+      "id": "wedge",
+      "name": "Wedge",
+      "carry_m": 90,
+      "speed_m_s": 36,
+      "launch_angle_deg": 24,
+      "speed_std_m_s": 1,
+      "launch_angle_std_deg": 1,
+      "aim_std_m": 1.5
+    }
+  ]
+}

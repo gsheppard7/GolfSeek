@@ -1,14 +1,25 @@
-import { useEffect, useMemo } from "react";
-import { Canvas, type ThreeEvent, useThree } from "@react-three/fiber";
-import { OrbitControls } from "@react-three/drei";
+import { useEffect, useMemo, useRef } from "react";
+import { Canvas, type ThreeEvent, useFrame, useThree } from "@react-three/fiber";
+import { Line, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import {
   buildFeatureGeometry,
+  filterSurfacePolygonsForHoleView,
   parseFeatureCollection,
+  pickSurfacePolygon,
   SURFACE_COLORS,
+  type HoleOverlaySelection,
   type ParsedFeaturePolygon,
+  type SurfacePick,
 } from "./features";
 import { sampleGrid, type Manifest, type Sample } from "./geo";
+import { ShotOverlay } from "./shotOverlay";
+import { buildShotPathPoints, localGroundYOffset, type HoleShotCloud, type HoleShotResult } from "./shot";
+
+export type CameraView =
+  | { mode: "orbit" }
+  | { mode: "eye"; x: number; z: number; groundY: number; aimDegFromEast: number }
+  | { mode: "replay"; points: { x: number; y: number; z: number }[] };
 
 function axisSamples(count: number, stride: number): number[] {
   const samples: number[] = [];
@@ -61,12 +72,18 @@ function buildGeometry(manifest: Manifest, elevation: Float32Array, mask: Uint8A
 function CameraRig({
   topDown,
   center,
+  cameraView,
 }: {
   topDown: boolean;
   center: [number, number, number];
+  cameraView: CameraView;
 }) {
   const { camera, controls } = useThree();
+  const replay = useRef(0);
   useEffect(() => {
+    const orbit = controls as { enabled?: boolean; target: THREE.Vector3; update: () => void } | null;
+    if (orbit) orbit.enabled = cameraView.mode === "orbit";
+    if (cameraView.mode !== "orbit") return;
     const [cx, , cz] = center;
     if (topDown) {
       camera.up.set(0, 0, -1);
@@ -76,10 +93,44 @@ function CameraRig({
       camera.position.set(cx + cz * 0.15, Math.max(cz * 0.45, 400), cz + cz * 0.85);
     }
     camera.lookAt(cx, 0, cz);
-    const orbit = controls as { target: THREE.Vector3; update: () => void } | null;
     orbit?.target.set(cx, 0, cz);
     orbit?.update();
-  }, [topDown, center, camera, controls]);
+  }, [topDown, center, camera, controls, cameraView]);
+
+  useFrame((_, delta) => {
+    if (cameraView.mode === "eye") {
+      const aim = (cameraView.aimDegFromEast * Math.PI) / 180;
+      const eyeY = cameraView.groundY + 1.7;
+      camera.up.set(0, 1, 0);
+      camera.position.set(cameraView.x, eyeY, cameraView.z);
+      const look = new THREE.Vector3(
+        cameraView.x + Math.cos(aim) * 40,
+        cameraView.groundY + 1.2,
+        cameraView.z + Math.sin(aim) * 40,
+      );
+      camera.lookAt(look);
+      const orbit = controls as { target: THREE.Vector3 } | null;
+      orbit?.target.copy(look);
+      return;
+    }
+    if (cameraView.mode !== "replay" || cameraView.points.length < 2) return;
+    replay.current = (replay.current + delta * 0.12) % 1;
+    const points = cameraView.points;
+    const cursor = replay.current * (points.length - 1);
+    const index = Math.min(points.length - 2, Math.floor(cursor));
+    const t = cursor - index;
+    const a = points[index];
+    const b = points[index + 1];
+    const x = a.x + (b.x - a.x) * t;
+    const y = a.y + (b.y - a.y) * t;
+    const z = a.z + (b.z - a.z) * t;
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const length = Math.hypot(dx, dz) || 1;
+    camera.up.set(0, 1, 0);
+    camera.position.set(x - (dx / length) * 8, y + 4, z - (dz / length) * 8);
+    camera.lookAt(x, y + 1, z);
+  });
   return null;
 }
 
@@ -88,11 +139,13 @@ function FeatureOverlayMeshes({
   elevation,
   mask,
   features,
+  onFeatureClick,
 }: {
   manifest: Manifest;
   elevation: Float32Array;
   mask: Uint8Array;
   features: ParsedFeaturePolygon[];
+  onFeatureClick: (event: ThreeEvent<MouseEvent>) => void;
 }) {
   const items = useMemo(
     () =>
@@ -113,7 +166,7 @@ function FeatureOverlayMeshes({
   return (
     <>
       {items.map(({ feature, geometry, color }) => (
-        <mesh key={feature.id} geometry={geometry} renderOrder={10}>
+        <mesh key={feature.id} geometry={geometry} renderOrder={10} onClick={onFeatureClick}>
           <meshBasicMaterial
             color={color}
             transparent
@@ -128,6 +181,38 @@ function FeatureOverlayMeshes({
   );
 }
 
+function RoundTrace({
+  manifest,
+  elevation,
+  mask,
+  shot,
+}: {
+  manifest: Manifest;
+  elevation: Float32Array;
+  mask: Uint8Array;
+  shot: HoleShotResult;
+}) {
+  const points = useMemo(() => {
+    const path = buildShotPathPoints(shot, 12);
+    return path.map((point) => {
+      const y = localGroundYOffset(manifest, elevation, mask, point.x, point.z) + 0.4 + point.y;
+      return new THREE.Vector3(point.x, y, point.z);
+    });
+  }, [manifest, elevation, mask, shot]);
+  if (points.length < 2) return null;
+  const rest = shot.rest;
+  const restY = localGroundYOffset(manifest, elevation, mask, rest.local_x_m, rest.local_z_m) + 0.8;
+  return (
+    <>
+      <Line points={points} color="#f0d48a" lineWidth={1} transparent opacity={0.35} />
+      <mesh position={[rest.local_x_m, restY, rest.local_z_m]}>
+        <sphereGeometry args={[1.6, 8, 8]} />
+        <meshBasicMaterial color="#f26b5b" />
+      </mesh>
+    </>
+  );
+}
+
 export function TerrainView({
   manifest,
   elevation,
@@ -136,6 +221,11 @@ export function TerrainView({
   exaggeration,
   topDown,
   featuresGeoJson,
+  holeOverlaySelection,
+  holeShot,
+  holeShotCloud,
+  roundShots,
+  cameraView,
   onSample,
 }: {
   manifest: Manifest;
@@ -145,7 +235,12 @@ export function TerrainView({
   exaggeration: number;
   topDown: boolean;
   featuresGeoJson: unknown | null;
-  onSample: (sample: Sample, meshElevation: number) => void;
+  holeOverlaySelection: HoleOverlaySelection;
+  holeShot: HoleShotResult | null;
+  holeShotCloud: HoleShotCloud | null;
+  roundShots: HoleShotResult[];
+  cameraView: CameraView;
+  onSample: (sample: Sample, meshElevation: number, surface: SurfacePick | null) => void;
 }) {
   const geometry = useMemo(
     () => buildGeometry(manifest, elevation, mask),
@@ -161,12 +256,19 @@ export function TerrainView({
     () => (featuresGeoJson ? parseFeatureCollection(manifest, featuresGeoJson) : []),
     [manifest, featuresGeoJson],
   );
+  const visibleFeaturePolygons = useMemo(
+    () => filterSurfacePolygonsForHoleView(featurePolygons, holeOverlaySelection),
+    [featurePolygons, holeOverlaySelection],
+  );
 
-  function handleClick(event: ThreeEvent<MouseEvent>) {
+  function reportClick(event: ThreeEvent<MouseEvent>) {
     event.stopPropagation();
-    const sample = sampleGrid(manifest, elevation, mask, event.point.x, event.point.z);
+    const localEast = event.point.x;
+    const localSouth = event.point.z;
+    const sample = sampleGrid(manifest, elevation, mask, localEast, localSouth);
     const meshElevation = event.point.y / exaggeration + manifest.base_elevation_m;
-    onSample(sample, meshElevation);
+    const surface = pickSurfacePolygon(visibleFeaturePolygons, localEast, localSouth);
+    onSample(sample, meshElevation, surface);
   }
 
   return (
@@ -174,18 +276,32 @@ export function TerrainView({
       <color attach="background" args={["#14181c"]} />
       <ambientLight intensity={0.65} />
       <directionalLight position={[-0.6, 1.1, -0.45]} intensity={1.25} />
-      <CameraRig topDown={topDown} center={center} />
+      <CameraRig topDown={topDown} center={center} cameraView={cameraView} />
       <OrbitControls makeDefault enableDamping maxPolarAngle={Math.PI / 2 - 0.04} />
       <group scale={[1, exaggeration, 1]}>
-        <mesh geometry={geometry} onClick={handleClick}>
+        <mesh geometry={geometry} onClick={reportClick}>
           <meshStandardMaterial map={texture} roughness={1} metalness={0} />
         </mesh>
         <FeatureOverlayMeshes
           manifest={manifest}
           elevation={elevation}
           mask={mask}
-          features={featurePolygons}
+          features={visibleFeaturePolygons}
+          onFeatureClick={reportClick}
         />
+        {holeShot && (
+          <ShotOverlay
+            manifest={manifest}
+            elevation={elevation}
+            mask={mask}
+            shot={holeShot}
+            cloud={holeShotCloud}
+          />
+        )}
+        {!holeShot &&
+          roundShots.map((shot, index) => (
+            <RoundTrace key={`${shot.hole}-${index}`} manifest={manifest} elevation={elevation} mask={mask} shot={shot} />
+          ))}
       </group>
       <mesh position={[center[0], 40, -50]} rotation={[-Math.PI / 2, 0, 0]}>
         <coneGeometry args={[14, 48, 10]} />

@@ -81,6 +81,29 @@ class GridSpec:
         return col, row
 
 
+def grid_spec_from_manifest(manifest: dict) -> GridSpec:
+    """Reconstruct the analysis grid from a prepared ``manifest.json``."""
+    bounds = manifest["bounds_projected"]
+    spacing = float(manifest["spacing_m"]["x_east"])
+    return grid_from_edges(
+        crs=bounds.get("crs") or manifest.get("crs_horizontal", "EPSG:26917"),
+        left=float(bounds["west"]),
+        bottom=float(bounds["south"]),
+        right=float(bounds["east"]),
+        top=float(bounds["north"]),
+        spacing=spacing,
+    )
+
+
+def point_in_projected_bounds(
+    easting: float,
+    northing: float,
+    grid: GridSpec,
+) -> bool:
+    """True when the horizontal point lies inside the analysis grid envelope."""
+    return grid.left <= easting <= grid.right and grid.bottom <= northing <= grid.top
+
+
 def grid_from_edges(
     *,
     crs: str,

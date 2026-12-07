@@ -10,6 +10,7 @@ export const KNOWN_SURFACE_CLASSES = [
   "green",
   "fairway",
   "rough",
+  "deep_rough",
   "bunker",
   "water",
   "tree_canopy",
@@ -24,6 +25,9 @@ const CLASS_ALIASES: Record<string, KnownSurfaceClass> = {
   green: "green",
   fairway: "fairway",
   rough: "rough",
+  deep_rough: "deep_rough",
+  "deep rough": "deep_rough",
+  deeprough: "deep_rough",
   bunker: "bunker",
   water: "water",
   tree_canopy: "tree_canopy",
@@ -40,6 +44,7 @@ export const SURFACE_COLORS: Record<KnownSurfaceClass, string> = {
   green: "#3ccb6f",
   fairway: "#39ff14",
   rough: "#168a32",
+  deep_rough: "#4a4224",
   bunker: "#ffe14a",
   water: "#3aa0ff",
   tree_canopy: "#0d5c28",
@@ -47,12 +52,37 @@ export const SURFACE_COLORS: Record<KnownSurfaceClass, string> = {
   unknown: "#d070c8",
 };
 
+/** When several polygons contain the same point, prefer the earlier class (matches Python lookup). */
+export const SURFACE_OVERLAP_ORDER: KnownSurfaceClass[] = [
+  "bunker",
+  "water",
+  "green",
+  "tee",
+  "fairway",
+  "deep_rough",
+  "rough",
+  "tree_canopy",
+];
+
+const OVERLAP_RANK: Record<KnownSurfaceClass, number> = Object.fromEntries(
+  SURFACE_OVERLAP_ORDER.map((name, rank) => [name, rank]),
+) as Record<KnownSurfaceClass, number>;
+
 export interface ParsedFeaturePolygon {
   id: string;
   canonicalClass: KnownSurfaceClass;
   /** Raw property value when not a known id; otherwise the canonical id. */
   displayClass: string;
+  /** Hole number 1–18 when present on the feature; null when empty or not a playing hole. */
+  hole: number | null;
   rings: { outer: THREE.Vector2[]; holes: THREE.Vector2[][] };
+}
+
+export interface SurfacePick {
+  id: string;
+  canonicalClass: KnownSurfaceClass;
+  displayClass: string;
+  hole: number | null;
 }
 
 interface GeoJsonPolygon {
@@ -84,6 +114,35 @@ function readClassProperty(properties: Record<string, unknown> | undefined): str
     if (typeof value === "string" && value.trim()) return value.trim();
   }
   return "unknown";
+}
+
+export function readHoleProperty(properties: Record<string, unknown> | undefined): number | null {
+  if (!properties || !("hole" in properties)) return null;
+  const value = properties.hole;
+  if (value === null || value === undefined) return null;
+  if (typeof value === "string" && !value.trim()) return null;
+  const number = typeof value === "number" ? value : Number(String(value).trim());
+  if (!Number.isFinite(number) || number < 1 || number > 18 || Math.floor(number) !== number) {
+    return null;
+  }
+  return number;
+}
+
+/** Panel label for GeoJSON hole; empty properties are unlabeled, not hole 0. */
+export function formatHoleLabel(hole: number | null): string {
+  return hole == null ? "unlabeled" : String(hole);
+}
+
+/** Hole picker value for surface overlay and assumed shot (T31). */
+export type HoleOverlaySelection = number | "all";
+
+/** Single-hole view shows only polygons with that hole; unlabeled polygons stay out. */
+export function filterSurfacePolygonsForHoleView(
+  polygons: ParsedFeaturePolygon[],
+  selection: HoleOverlaySelection,
+): ParsedFeaturePolygon[] {
+  if (selection === "all") return polygons;
+  return polygons.filter((polygon) => polygon.hole === selection);
 }
 
 export function normalizeSurfaceClass(raw: string): { canonical: KnownSurfaceClass; display: string } {
@@ -145,6 +204,7 @@ function pushPolygonParts(
     id,
     canonicalClass: canonical,
     displayClass: display,
+    hole: readHoleProperty(props),
     rings: { outer, holes },
   });
 }
@@ -163,6 +223,58 @@ function triangulationVertices(feature: ParsedFeaturePolygon): THREE.Vector2[] {
     vertices.push(...contourWithoutClosingDuplicate(hole));
   }
   return vertices;
+}
+
+function pointInRing(ring: THREE.Vector2[], point: THREE.Vector2): boolean {
+  const contour = contourWithoutClosingDuplicate(ring);
+  let inside = false;
+  for (let index = 0, previous = contour.length - 1; index < contour.length; previous = index++) {
+    const a = contour[index];
+    const b = contour[previous];
+    const crossesLat = a.y > point.y !== b.y > point.y;
+    if (!crossesLat) continue;
+    const xIntersect = ((b.x - a.x) * (point.y - a.y)) / (b.y - a.y) + a.x;
+    if (point.x < xIntersect) inside = !inside;
+  }
+  return inside;
+}
+
+function pointInFeaturePolygon(feature: ParsedFeaturePolygon, point: THREE.Vector2): boolean {
+  if (!pointInRing(feature.rings.outer, point)) return false;
+  for (const hole of feature.rings.holes) {
+    if (pointInRing(hole, point)) return false;
+  }
+  return true;
+}
+
+function overlapRank(canonicalClass: KnownSurfaceClass): number {
+  return OVERLAP_RANK[canonicalClass] ?? SURFACE_OVERLAP_ORDER.length;
+}
+
+/** Point-in-polygon pick in local east / south meters (same frame as the terrain mesh). */
+export function pickSurfacePolygon(
+  polygons: ParsedFeaturePolygon[],
+  localEast: number,
+  localSouth: number,
+): SurfacePick | null {
+  const point = new THREE.Vector2(localEast, localSouth);
+  let best: ParsedFeaturePolygon | null = null;
+  let bestRank = SURFACE_OVERLAP_ORDER.length + 1;
+  for (const polygon of polygons) {
+    if (!pointInFeaturePolygon(polygon, point)) continue;
+    const rank = overlapRank(polygon.canonicalClass);
+    if (rank < bestRank) {
+      best = polygon;
+      bestRank = rank;
+    }
+  }
+  if (!best) return null;
+  return {
+    id: best.id,
+    canonicalClass: best.canonicalClass,
+    displayClass: best.displayClass,
+    hole: best.hole,
+  };
 }
 
 export function parseFeatureCollection(manifest: Manifest, doc: unknown): ParsedFeaturePolygon[] {

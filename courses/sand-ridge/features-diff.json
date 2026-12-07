@@ -1,0 +1,268 @@
+{
+  "verified": false,
+  "note": "Area comparison in the file's coordinate units. Not a survey and not a choice of map.",
+  "holes": [
+    {
+      "hole": 1,
+      "only_in": null,
+      "trace-model-draft.geojson": {
+        "tee": 6.901942380551681e-09,
+        "bunker": 3.836341358888904e-08,
+        "green": 8.849595424987381e-08,
+        "fairway": 9.211711150560572e-07,
+        "rough": 1.3026014284065632e-06
+      },
+      "features-manual.geojson": {
+        "tee": 1.9322415162727658e-08,
+        "green": 6.973364666915188e-08,
+        "bunker": 3.199291465500752e-08,
+        "fairway": 4.673437855842771e-07,
+        "rough": 1.3232843720525833e-06
+      }
+    },
+    {
+      "hole": 2,
+      "only_in": null,
+      "trace-model-draft.geojson": {
+        "tee": 9.711026679137757e-09,
+        "bunker": 1.4529332267100595e-07,
+        "green": 8.177589722933232e-08,
+        "fairway": 8.06379436674721e-07,
+        "rough": 1.7844521757700549e-06
+      },
+      "features-manual.geojson": {
+        "tee": 1.496565562980415e-08,
+        "bunker": 8.846883983356022e-08,
+        "green": 7.118809393477063e-08,
+        "fairway": 5.430641813233112e-07,
+        "rough": 1.3516071419393787e-06
+      }
+    },
+    {
+      "hole": 3,
+      "only_in": null,
+      "trace-model-draft.geojson": {
+        "tee": 1.24970257050175e-08,
+        "bunker": 1.0658024826084473e-07,
+        "green": 1.0003928988785324e-07,
+        "fairway": 1.429254597619702e-06,
+        "rough": 2.3238627864382635e-06
+      },
+      "features-manual.geojson": {
+        "tee": 1.3630395422168762e-08,
+        "bunker": 7.662817511499613e-08,
+        "green": 5.6005838911925756e-08,
+        "fairway": 1.187851782301934e-06,
+        "rough": 1.7038164998993247e-06
+      }
+    },
+    {
+      "hole": 4,
+      "only_in": null,
+      "trace-model-draft.geojson": {
+        "bunker": 1.2136030858540872e-08,
+        "green": 9.751853322583728e-08,
+        "rough": 2.3045829910492778e-07
+      },
+      "features-manual.geojson": {
+        "tee": 1.414572832703447e-08,
+        "bunker": 1.4773947881185855e-08,
+        "green": 6.882255675583848e-08,
+        "fairway": 2.7191786716011433e-08,
+        "rough": 5.845519044057164e-07
+      }
+    },
+    {
+      "hole": 5,
+      "only_in": null,
+      "trace-model-draft.geojson": {
+        "tee": 6.749579073433518e-09,
+        "bunker": 1.9985029566872334e-07,
+        "green": 6.83273846935434e-08,
+        "fairway": 4.186422082115774e-07,
+        "rough": 1.1188998960510492e-06
+      },
+      "features-manual.geojson": {
+        "tee": 1.2968995895386253e-08,
+        "bunker": 2.195755223389979e-07,
+        "green": 6.237892582076427e-08,
+        "fairway": 6.109614051266103e-07,
+        "rough": 1.4872979437701744e-06
+      }
+    },
+    {
+      "hole": 6,
+      "only_in": null,
+      "trace-model-draft.geojson": {
+        "tee": 1.1592678927717221e-08,
+        "bunker": 4.603836475685637e-08,
+        "green": 9.787971439441509e-08,
+        "fairway": 8.825874569380394e-07,
+        "rough": 1.0004854684528503e-06
+      },
+      "features-manual.geojson": {
+        "tee": 1.515081852152042e-08,
+        "bunker": 3.9256373178330823e-08,
+        "green": 7.523182626759977e-08,
+        "fairway": 9.264707527022352e-07,
+        "rough": 1.6647987102243103e-06
+      }
+    },
+    {
+      "hole": 7,
+      "only_in": null,
+      "trace-model-draft.geojson": {
+        "tee": 7.280891967070873e-09,
+        "bunker": 4.3601687342754256e-08,
+        "green": 5.780888027198647e-08,
+        "fairway": 7.042727596432413e-07,
+        "rough": 7.175024930250566e-07
+      },
+      "features-manual.geojson": {
+        "tee": 9.26456542775942e-09,
+        "bunker": 4.5499484892743244e-08,
+        "green": 5.2232036768932995e-08,
+        "fairway": 6.234328101262942e-07,
+        "rough": 1.3300328479872773e-06
+      }
+    },
+    {
+      "hole": 8,
+      "only_in": null,
+      "trace-model-draft.geojson": {
+        "tee": 3.04196905749785e-08,
+        "bunker": 2.816036896463e-08,
+        "green": 5.8527036419205443e-08,
+        "rough": 2.807310248726105e-07
+      },
+      "features-manual.geojson": {
+        "tee": 1.2817336429447054e-08,
+        "bunker": 6.290372446125247e-09,
+        "green": 5.59450243569868e-08,
+        "fairway": 4.305282049974905e-08,
+        "rough": 2.2692655306894499e-07,
+        "water": 2.0509030869072077e-07
+      }
+    },
+    {
+      "hole": 9,
+      "only_in": "trace-model-draft.geojson",
+      "trace-model-draft.geojson": {
+        "tee": 5.09862352340024e-09,
+        "bunker": 1.1276683292066496e-06,
+        "green": 7.001313621991075e-08,
+        "fairway": 8.345435532792832e-07,
+        "rough": 1.2966658525791514e-06
+      },
+      "features-manual.geojson": {}
+    },
+    {
+      "hole": 10,
+      "only_in": "trace-model-draft.geojson",
+      "trace-model-draft.geojson": {
+        "tee": 1.2080950974283474e-08,
+        "bunker": 1.7938242971054325e-07,
+        "green": 5.5185448516426186e-08,
+        "fairway": 6.874986927423692e-07,
+        "rough": 1.1609722636719763e-06
+      },
+      "features-manual.geojson": {}
+    },
+    {
+      "hole": 11,
+      "only_in": "trace-model-draft.geojson",
+      "trace-model-draft.geojson": {
+        "tee": 1.0784973902532587e-08,
+        "bunker": 1.6254388518621213e-07,
+        "green": 5.941014644934592e-08,
+        "fairway": 7.050742339666963e-07,
+        "rough": 6.877785074396409e-07
+      },
+      "features-manual.geojson": {}
+    },
+    {
+      "hole": 12,
+      "only_in": "trace-model-draft.geojson",
+      "trace-model-draft.geojson": {
+        "tee": 3.412457202596275e-08,
+        "bunker": 1.9722162560186954e-07,
+        "green": 8.344419320185498e-08,
+        "fairway": 9.159463816252777e-09,
+        "rough": 4.392954261451559e-07
+      },
+      "features-manual.geojson": {}
+    },
+    {
+      "hole": 13,
+      "only_in": "trace-model-draft.geojson",
+      "trace-model-draft.geojson": {
+        "tee": 7.280280089037871e-09,
+        "bunker": 1.3625705046124427e-07,
+        "green": 7.752164325266113e-08,
+        "fairway": 6.399933515328393e-07,
+        "rough": 1.065725197293212e-06
+      },
+      "features-manual.geojson": {}
+    },
+    {
+      "hole": 14,
+      "only_in": "trace-model-draft.geojson",
+      "trace-model-draft.geojson": {
+        "tee": 7.83017524169425e-09,
+        "bunker": 4.14764222966772e-07,
+        "green": 8.694103581217572e-09,
+        "fairway": 7.896330428236675e-07,
+        "rough": 1.5429775866388599e-06
+      },
+      "features-manual.geojson": {}
+    },
+    {
+      "hole": 15,
+      "only_in": "trace-model-draft.geojson",
+      "trace-model-draft.geojson": {
+        "tee": 5.915154644586899e-09,
+        "bunker": 7.086548400901611e-08,
+        "green": 1.0843419984917461e-07,
+        "fairway": 5.584690750582247e-07,
+        "rough": 5.676791755754149e-07
+      },
+      "features-manual.geojson": {}
+    },
+    {
+      "hole": 16,
+      "only_in": "trace-model-draft.geojson",
+      "trace-model-draft.geojson": {
+        "tee": 8.916300036009311e-09,
+        "bunker": 5.850374128092906e-07,
+        "green": 8.759091857298105e-09,
+        "fairway": 1.032155937185476e-06,
+        "rough": 1.6380638186027923e-06
+      },
+      "features-manual.geojson": {}
+    },
+    {
+      "hole": 17,
+      "only_in": "trace-model-draft.geojson",
+      "trace-model-draft.geojson": {
+        "tee": 3.387024889447902e-08,
+        "bunker": 2.9565808393999e-09,
+        "green": 8.706623142109598e-08,
+        "fairway": 1.1690676695243523e-08,
+        "rough": 2.6908415962097645e-07
+      },
+      "features-manual.geojson": {}
+    },
+    {
+      "hole": 18,
+      "only_in": "trace-model-draft.geojson",
+      "trace-model-draft.geojson": {
+        "tee": 7.838124570043939e-09,
+        "bunker": 6.482705029405021e-08,
+        "green": 6.996574106998354e-08,
+        "fairway": 1.1913065639447504e-06,
+        "rough": 9.456738170029239e-07
+      },
+      "features-manual.geojson": {}
+    }
+  ]
+}

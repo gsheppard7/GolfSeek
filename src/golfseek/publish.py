@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -26,7 +27,8 @@ REQUIRED_NAMES = (
     "qa.json",
     "discovery.json",
 )
-OPTIONAL_NAMES = ("features.geojson",)
+OPTIONAL_NAMES = ("features.geojson", "shots.json")
+SHOT_ARTIFACT_RE = re.compile(r"^shot-hole-\d{2}(-cloud)?\.json$")
 
 
 class PublishError(Exception):
@@ -48,6 +50,11 @@ def publish_names(processed: Path) -> list[str]:
     for name in OPTIONAL_NAMES:
         if artifact_path(processed / name).is_file():
             names.append(name)
+    for path in sorted(processed.iterdir()):
+        if not path.is_file() and not path.is_symlink():
+            continue
+        if SHOT_ARTIFACT_RE.match(path.name) and artifact_path(path).is_file():
+            names.append(path.name)
     return names
 
 
@@ -127,6 +134,11 @@ def publish(
         link = use_copy or src.resolve() == dst.resolve()
         _link_or_copy(src, dst, use_copy=link)
         written.append(dst)
+    from golfseek.playing import install_playing_features
+
+    playing = install_playing_features(root, course_id, dest_dir)
+    if playing is not None and playing not in written:
+        written.append(playing)
     return written
 
 

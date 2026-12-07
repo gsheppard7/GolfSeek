@@ -51,7 +51,7 @@ Keep this split as later gates arrive.
 | --- | --- | --- |
 | Ingest and grids | `src/golfseek` | Now |
 | Viewer publish | `python -m golfseek.publish --course <id>` from `data/processed/<id>` to `viewer/public/courses/<id>` | Now |
-| Surface classes | `courses/<id>/features.geojson`, copied by prepare, drawn by the viewer | After the publish step. Classes: tee, green, fairway, rough, bunker, water, tree canopy, cart path, unknown |
+| Surface classes | `courses/<id>/features.geojson`, copied by prepare, drawn by the viewer | After the publish step. Classes: tee, green, fairway, rough, deep rough, bunker, water, tree canopy, cart path, unknown |
 | Deterministic ball step | `src/golfseek/projectile.py` (vacuum flight; terrain contact; one bounce and roll with assumed surface coefficients) | Gate D |
 | Monte Carlo and search regions | `src/golfseek/monte_carlo.py` calls `simulate_shot_to_rest` with declared launch noise; per-mode 50% and 90% containment disks | Gate E (synthetic tests; viewer overlay later) |
 | Phone and drone | Not in this repository's viewer | Blocked on recordings, permission, and field protocol |
