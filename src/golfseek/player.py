@@ -73,9 +73,15 @@ def _flat_shot(ball_speed_m_s: float, launch_angle_deg: float, spin_rpm: float) 
     )
 
 
-def _speed_for_carry(target_m: float, launch_angle_deg: float, spin_rpm: float) -> float:
-    lo, hi = 12.0, 90.0
-    for _ in range(14):
+def _speed_for_carry(
+    target_m: float,
+    launch_angle_deg: float,
+    spin_rpm: float,
+    *,
+    floor_m_s: float = 12.0,
+) -> float:
+    lo, hi = float(floor_m_s), 90.0
+    for _ in range(16):
         mid = (lo + hi) / 2.0
         carry = float(_flat_shot(mid, launch_angle_deg, spin_rpm)["carry_m"])
         if carry < target_m:
@@ -129,6 +135,62 @@ def reference_speeds(club: dict[str, Any]) -> dict[str, Any] | None:
         "source": "derived_from_provisional_carry",
         "note": REFERENCE_NOTE,
     }
+
+
+PARTIAL_NOTE = "Partial wedge length is an assumed swing, not a measured gapping."
+
+
+def partial_swing_speeds(club: dict[str, Any], carry_target_yd: float) -> dict[str, Any] | None:
+    """Center a wedge on the yards still to the target. The ceiling is that carry plus the club's spread."""
+    speeds = reference_speeds(club)
+    if speeds is None:
+        return None
+    max_carry = float(club["max_carry_yd"])
+    target_yd = min(max_carry, max(5.0, float(carry_target_yd)))
+    spread_yd = max(1.0, float(club.get("carry_std_yd") or 6.0))
+    ceiling_yd = min(max_carry, target_yd + spread_yd)
+    launch = float(club["launch_angle_deg"])
+    spin = float(club["spin_rpm"])
+    intended = _speed_for_carry(target_yd * YARD_M, launch, spin, floor_m_s=4.0)
+    ceiling = _speed_for_carry(ceiling_yd * YARD_M, launch, spin, floor_m_s=4.0)
+    maximum = min(float(speeds["max_ball_speed_m_s"]), max(ceiling, intended))
+    if intended > maximum:
+        intended = maximum
+    return {
+        **speeds,
+        "typical_ball_speed_m_s": float(intended),
+        "max_ball_speed_m_s": float(maximum),
+        "partial_swing": True,
+        "carry_target_yd": round(target_yd, 1),
+        "note": f"{REFERENCE_NOTE} {PARTIAL_NOTE}",
+    }
+
+
+def apply_distance_tendency(
+    club: dict[str, Any],
+    speeds: dict[str, Any],
+    bias_yd: float,
+    intended_yd: float,
+    club_max_m_s: float,
+) -> dict[str, Any]:
+    """Shift the carry center by an entered long/short tendency. Does not exceed the club maximum."""
+    bias = float(bias_yd)
+    if abs(bias) < 0.05:
+        return speeds
+    launch = float(club["launch_angle_deg"])
+    spin = float(club["spin_rpm"])
+    intended = max(5.0, float(intended_yd))
+    shifted_yd = max(5.0, intended + bias)
+    center = _speed_for_carry(intended * YARD_M, launch, spin, floor_m_s=4.0)
+    shifted = _speed_for_carry(shifted_yd * YARD_M, launch, spin, floor_m_s=4.0)
+    delta = shifted - center
+    typical = max(4.0, float(speeds["typical_ball_speed_m_s"]) + delta)
+    maximum = min(float(club_max_m_s), max(typical, float(speeds["max_ball_speed_m_s"]) + delta))
+    typical = min(typical, maximum)
+    updated = dict(speeds)
+    updated["typical_ball_speed_m_s"] = typical
+    updated["max_ball_speed_m_s"] = maximum
+    return updated
 
 
 def resolve_ball_speed(

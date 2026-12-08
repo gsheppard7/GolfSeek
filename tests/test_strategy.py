@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
-from golfseek.player import load_player
-from golfseek.strategy import FORMULA, build_candidates, club_can_reach, outcome_cost, recommend
+import random
+
+from golfseek.player import club_by_id, load_player
+from golfseek.shot_api import apply_club_ranges
+from golfseek.strategy import FORMULA, WEDGE_IDS, assumed_putts, build_candidates, choose_rest, club_can_reach, outcome_cost, recommend
 
 
 def _wedge_only_player():
@@ -89,3 +92,58 @@ def test_recommendation_changes_when_the_ball_moves():
     near_pick = recommend(near, samples_for(100), preference="balanced")["recommendation"]["club_id"]
     far_pick = recommend(far, samples_for(230), preference="balanced")["recommendation"]["club_id"]
     assert near_pick != far_pick
+
+
+def test_nineteen_yards_is_a_partial_wedge():
+    distance_m = 19 * 0.9144
+    candidates = build_candidates(
+        load_player(),
+        start_easting=0,
+        start_northing=0,
+        aim_azimuth_deg=0,
+        targets=[{"label": "pin", "easting": distance_m, "northing": 0}],
+    )
+    assert candidates
+    assert {item["club_id"] for item in candidates} <= WEDGE_IDS
+    assert all(abs(item["carry_target_yd"] - 19) < 1 for item in candidates)
+    assert all(not str(item["target_label"]).startswith("aim") for item in candidates)
+
+
+def test_five_iron_yards_do_not_change_the_lob_wedge():
+    lob = club_by_id(load_player(), "lob_wedge")
+    assert lob is not None
+    untouched = apply_club_ranges(
+        lob,
+        {
+            "club_ranges": {
+                "club_id": "iron5",
+                "typical_carry_yd": 180,
+                "typical_total_yd": 185,
+                "max_carry_yd": 190,
+                "max_total_yd": 195,
+            }
+        },
+    )
+    assert untouched["typical_carry_yd"] == lob["typical_carry_yd"]
+    changed = apply_club_ranges(
+        lob,
+        {
+            "club_ranges": {
+                "lob_wedge": {"typical_carry_yd": 65, "typical_total_yd": 66, "max_carry_yd": 75, "max_total_yd": 76},
+                "iron5": {"typical_carry_yd": 180, "typical_total_yd": 185, "max_carry_yd": 190, "max_total_yd": 195},
+            }
+        },
+    )
+    assert changed["typical_carry_yd"] == 65
+
+
+def test_assumed_putts_and_which_rest_is_played():
+    assert assumed_putts(4) == 1
+    assert assumed_putts(6) == 1
+    assert assumed_putts(15) == 2
+    rests = [{"i": 0}, {"i": 1}, {"i": 2}]
+    rng = random.Random(1)
+    assert all(choose_rest(rests, execution_rate=1, rng=rng, highlight_index=1)["i"] == 1 for _ in range(8))
+    rng = random.Random(2)
+    picked = [choose_rest(rests, execution_rate=0, rng=rng, highlight_index=0)["i"] for _ in range(30)]
+    assert any(item != 0 for item in picked)

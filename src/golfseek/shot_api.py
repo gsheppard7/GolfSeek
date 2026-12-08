@@ -12,7 +12,15 @@ from golfseek.lie import apply_lie, lie_spec
 from golfseek.localize import condition_cloud, confirm_find
 from golfseek.monte_carlo import dispersion_payload, sample_dispersion
 from golfseek.pins import pin_position
-from golfseek.player import club_by_id, load_player, mark_distance_limit, reference_speeds, resolve_ball_speed
+from golfseek.player import (
+    apply_distance_tendency,
+    club_by_id,
+    load_player,
+    mark_distance_limit,
+    partial_swing_speeds,
+    reference_speeds,
+    resolve_ball_speed,
+)
 from golfseek.scorecard import load_scorecard, yardage_report
 from golfseek.strategy import build_candidates, recommend
 
@@ -142,25 +150,45 @@ def _putter_shot(runtime: Any, body: dict[str, Any], warnings: list[str]) -> dic
 
 
 _RANGE_KEYS = ("typical_carry_yd", "typical_total_yd", "max_carry_yd", "max_total_yd")
+_PATTERN_KEYS = ("carry_std_yd", "lateral_std_yd", "mishit_probability")
 
 
-def apply_club_ranges(club: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
-    """Copy a club and apply yards typed in the viewer. Does not write the player file."""
-    ranges = body.get("club_ranges")
-    if not isinstance(ranges, dict):
-        return club
+def _apply_range_entry(club: dict[str, Any], entry: dict[str, Any]) -> dict[str, Any]:
     updated = dict(club)
     for key in _RANGE_KEYS:
-        if ranges.get(key) is None:
+        if entry.get(key) is None:
             continue
-        value = float(ranges[key])
+        value = float(entry[key])
         if value <= 0:
             raise ValueError(f"{key} must be positive")
+        updated[key] = value
+    for key in _PATTERN_KEYS:
+        if entry.get(key) is None:
+            continue
+        value = float(entry[key])
+        if value < 0:
+            raise ValueError(f"{key} must be zero or positive")
         updated[key] = value
     if float(updated.get("max_carry_yd") or 0) < float(updated.get("typical_carry_yd") or 0):
         raise ValueError("max carry must be at least the typical carry")
     updated["source"] = "entered_in_viewer"
     return updated
+
+
+def apply_club_ranges(club: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+    """Copy a club and apply yards typed in the viewer. A bag entry applies only to that club."""
+    ranges = body.get("club_ranges")
+    if not isinstance(ranges, dict):
+        return club
+    named = ranges.get(club.get("id"))
+    if isinstance(named, dict):
+        return _apply_range_entry(club, named)
+    if any(isinstance(value, dict) for value in ranges.values()):
+        return club
+    owner = ranges.get("club_id")
+    if owner not in (None, club.get("id")):
+        return club
+    return _apply_range_entry(club, ranges)
 
 
 def save_player_ranges(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
@@ -183,7 +211,23 @@ def save_player_ranges(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
             club[key] = value
         if float(club.get("max_carry_yd") or 0) < float(club.get("typical_carry_yd") or 0):
             raise ValueError(f"{club.get('id')} max carry must be at least the typical carry")
+        for key in _PATTERN_KEYS:
+            if incoming.get(key) is None:
+                continue
+            value = float(incoming[key])
+            if value < 0 or (key == "mishit_probability" and value > 1):
+                raise ValueError(f"{club.get('id')} {key} is out of range")
+            club[key] = value
         club["source"] = "entered_in_viewer"
+    miss = body.get("miss")
+    if isinstance(miss, dict):
+        rate = miss.get("execution_rate")
+        player["miss"] = {
+            "lateral_bias_yd": float(miss.get("lateral_bias_yd") or 0.0),
+            "distance_bias_yd": float(miss.get("distance_bias_yd") or 0.0),
+            "execution_rate": 0.7 if rate is None else min(1.0, max(0.0, float(rate))),
+            "note": "Entered tendencies, not a launch-monitor fitting.",
+        }
     path = runtime.root / "players" / f"{body.get('player_id') or 'default'}.json"
     path.write_text(json.dumps(player, indent=2) + "\n", encoding="utf-8")
     return player
@@ -241,26 +285,53 @@ def ballistic_shot(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
     return shot
 
 
+def _swing_speeds(player: dict[str, Any], club: dict[str, Any], body: dict[str, Any]) -> dict[str, Any] | None:
+    """Full-swing reference, or a partial wedge centered on carry_target_yd, then the entered distance tendency."""
+    base = reference_speeds(club)
+    if base is None:
+        return None
+    club_max = float(base["max_ball_speed_m_s"])
+    if body.get("carry_target_yd") is not None:
+        speeds = partial_swing_speeds(club, float(body["carry_target_yd"]))
+        if speeds is None:
+            return None
+        intended = float(speeds["carry_target_yd"])
+    else:
+        speeds = base
+        intended = float(club.get("typical_carry_yd") or 0.0)
+    miss = player.get("miss") if isinstance(player.get("miss"), dict) else {}
+    return apply_distance_tendency(club, speeds, float(miss.get("distance_bias_yd") or 0.0), intended, club_max)
+
+
 def ballistic_cloud(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
     player = _player(runtime, body)
     club = club_by_id(player, body.get("club_id")) or club_by_id(player, "driver")
     if club is None or club.get("flight") == "not_modeled":
         raise ValueError("dispersion needs a full-swing club")
     club = apply_club_ranges(club, body)
-    speeds = reference_speeds(club)
+    speeds = _swing_speeds(player, club, body)
     if speeds is None:
         raise ValueError("this club has no reference speed")
+    partial = bool(speeds.get("partial_swing"))
+    intended = float(speeds.get("carry_target_yd") or club.get("typical_carry_yd") or 0.0)
     count = min(5000, max(1, int(body.get("count") or 200)))
     seed = int(body.get("seed") or 1)
     easting = float(body["easting"])
     northing = float(body["northing"])
     x_m, z_m = _local(runtime, easting, northing)
     club, speeds, lie_warnings = apply_lie(club, speeds, runtime.resolve(x_m, z_m))
+    if partial:
+        lie_warnings.append(
+            f"Partial swing aimed at {intended:.0f} yards. The length is assumed, not a measured wedge gapping."
+        )
+    miss = player.get("miss") if isinstance(player.get("miss"), dict) else {}
     env = _environment(body)
     cloud = sample_dispersion(
         player_club=club,
         speeds=speeds,
         aim_azimuth_deg=float(body["aim_azimuth_deg"]),
+        intended_carry_yd=max(5.0, intended + float(miss.get("distance_bias_yd") or 0.0)),
+        lateral_bias_yd=float(miss.get("lateral_bias_yd") or 0.0),
         elevation=runtime.elevation,
         valid=runtime.valid,
         grid=runtime.grid,
@@ -361,6 +432,9 @@ def strategy_response(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
         request = dict(body)
         request["club_id"] = candidate["club_id"]
         request["aim_azimuth_deg"] = candidate["aim_azimuth_deg"]
+        request.pop("carry_target_yd", None)
+        if candidate.get("carry_target_yd") is not None:
+            request["carry_target_yd"] = candidate["carry_target_yd"]
         request["count"] = count
         request["seed"] = seed
         cloud = ballistic_cloud(runtime, request)

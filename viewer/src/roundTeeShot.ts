@@ -87,7 +87,7 @@ export type LoadStoredTeeShotResult =
   | { kind: "grid"; message: string };
 
 export function loadStoredTeeShotAttempt(
-  hole: number,
+  _hole: number,
   record: StoredTeeShotRecord | null,
   manifest: Manifest,
   elevation: Float32Array,

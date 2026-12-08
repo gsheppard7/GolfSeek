@@ -361,3 +361,17 @@ Each hole's pin defaults to an interior point of its green union. A move is stor
 Strategy cost stays `1 + penalty + strokes remaining`. Green is the best rest, then fairway, with closer better inside that band. Rough is about 150 m of fairway progress worse. Water adds a penalty and can still occur. It is a heuristic, not strokes gained.
 
 Simulate draws a ballistic dispersion with a new seed each time and highlights the sample nearest the median carry. The lie under the ball scales speed and aim spread before integration: fairway and tee are full, rough is about 90 percent, and bunker is lower with a little extra launch angle. Those scales are assumptions, not a fitting. A water lie is a penalty and is not launched.
+
+## D89 — Dispersion arcs and a shot-by-shot caddie
+
+Rest regions are closed rings between the inner and outer distance of a percentile band, with left and right bearings measured from the ball. A gap of at least 18 m along distance splits a short shot from a full one, and each piece is labeled with its share of the draw and its yard band. The map draws the 50% and 80% rest arcs. The highlighted path stays the sample nearest the median carry.
+
+AI Caddie still uses the same heuristic cost. It ranks clubs with a coarse sample, then draws one fuller cloud for the winner. Take this shot moves the ball to that highlighted rest and asks again. On the green it stops because putting is not modeled. In the water it stops and does not invent a drop.
+
+## D90 — Partial wedges, a picked rest, and a round score
+
+Each club's entered yards apply only to that club. A wedge can be aimed from about 5 yards to its max carry, and that request solves a slower ball speed instead of the full typical swing. The dispersion ceiling is the intended carry plus the club's carry spread. A full swing is not offered when the target is more than about 30 yards inside its typical carry. Aim offsets stay on full swings. The partial length is an assumption, not a measured gapping.
+
+A click on a rest plays that sample. The highlighted rest stays the sample nearest the median carry. The hole summary lists the shots that were actually chosen. On the green, the score adds one putt within 6 yards and two otherwise. Those putts are an assumption, not a green read.
+
+The round walks holes 1–18 with the same recommendation. An execution rate plays the highlighted rest; otherwise it draws a rest from the cloud. A miss tendency shifts the mean of that cloud. Water is a penalty replayed from the same lie. A hole without the green after 8 shots is unfinished and is not given a guessed score. `verified` stays false.

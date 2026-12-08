@@ -1,6 +1,5 @@
 import { Html, Line } from "@react-three/drei";
 import { useMemo } from "react";
-import * as THREE from "three";
 import type { Manifest } from "./geo";
 import {
   applyTerrainHeights,
@@ -31,7 +30,20 @@ function RegionRing({
   });
   if (points.length < 3) return null;
   points.push(points[0]);
-  return <Line points={points} color={color} lineWidth={2} transparent opacity={0.9} depthTest={false} />;
+  const labelY =
+    region.label_x == null || region.label_z == null
+      ? null
+      : localGroundYOffset(manifest, elevation, mask, region.label_x, region.label_z) + 2;
+  return (
+    <group>
+      <Line points={points} color={color} lineWidth={2} transparent opacity={0.9} depthTest={false} />
+      {region.label && labelY != null && region.label_x != null && region.label_z != null && (
+        <Html position={[region.label_x, labelY, region.label_z]} center zIndexRange={[20, 0]} style={{ pointerEvents: "none" }}>
+          <span className="shot-label">{region.label}</span>
+        </Html>
+      )}
+    </group>
+  );
 }
 
 function ContainmentDisk({
@@ -69,12 +81,16 @@ export function ShotOverlay({
   mask,
   shot,
   cloud,
+  landingNote = null,
+  onPickRest,
 }: {
   manifest: Manifest;
   elevation: Float32Array;
   mask: Uint8Array;
   shot: HoleShotResult;
   cloud: HoleShotCloud | null;
+  landingNote?: string | null;
+  onPickRest?: (index: number) => void;
 }) {
   const linePoints = useMemo(() => {
     const pathPoints = buildShotPathPoints(shot);
@@ -98,26 +114,17 @@ export function ShotOverlay({
   const restY =
     localGroundYOffset(manifest, elevation, mask, shot.rest.local_x_m, shot.rest.local_z_m) + 0.5;
 
-  const cloudGeometry = useMemo(() => {
-    if (!cloud || !cloud.resting_local_x_m.length) return null;
-    const count = cloud.resting_local_x_m.length;
-    const geometry = new THREE.SphereGeometry(1.2, 6, 6);
-    return { geometry, count };
-  }, [cloud]);
-
-  const cloudMatrices = useMemo(() => {
-    if (!cloud || !cloud.resting_local_x_m.length) return null;
-    const matrices: THREE.Matrix4[] = [];
+  const cloudDots = useMemo(() => {
+    if (!cloud || !cloud.resting_local_x_m.length) return [];
     const step = Math.max(1, Math.ceil(cloud.resting_local_x_m.length / 350));
+    const dots: { index: number; x: number; y: number; z: number }[] = [];
     for (let index = 0; index < cloud.resting_local_x_m.length; index += step) {
       const x = cloud.resting_local_x_m[index];
       const z = cloud.resting_local_z_m[index];
       const y = localGroundYOffset(manifest, elevation, mask, x, z) + 0.2;
-      const matrix = new THREE.Matrix4();
-      matrix.setPosition(x, y, z);
-      matrices.push(matrix);
+      dots.push({ index, x, y, z });
     }
-    return matrices;
+    return dots;
   }, [cloud, manifest, elevation, mask]);
 
   const modeColors50 = ["#88e0ff", "#ffc857"];
@@ -134,9 +141,14 @@ export function ShotOverlay({
         opacity={0.95}
         renderOrder={13}
       />
-      {label && (
+      {label && !landingNote && (
         <Html position={label.position} center zIndexRange={[20, 0]} style={{ pointerEvents: "none" }}>
           <span className="shot-label">{label.text}</span>
+        </Html>
+      )}
+      {landingNote && (
+        <Html position={[shot.rest.local_x_m, restY + 2, shot.rest.local_z_m]} center zIndexRange={[20, 0]} style={{ pointerEvents: "none" }}>
+          <span className="shot-label">{landingNote}</span>
         </Html>
       )}
       <mesh position={[shot.rest.local_x_m, restY, shot.rest.local_z_m]} renderOrder={15}>
@@ -204,26 +216,18 @@ export function ShotOverlay({
             </Html>
           </group>
         ))}
-      {cloud?.regions?.rest?.filter((region) => region.fraction === 0.8).map((region) => (
-        <RegionRing
-          key={`rest-${region.group ?? 0}-${region.fraction}`}
-          region={region}
-          manifest={manifest}
-          elevation={elevation}
-          mask={mask}
-          color="#f0d48a"
-        />
-      ))}
-      {cloud?.regions?.landing?.filter((region) => region.fraction === 0.5).map((region) => (
-        <RegionRing
-          key={`land-${region.group ?? 0}-${region.fraction}`}
-          region={region}
-          manifest={manifest}
-          elevation={elevation}
-          mask={mask}
-          color="#9ad7ff"
-        />
-      ))}
+      {cloud?.regions?.rest
+        ?.filter((region) => region.fraction === 0.5 || region.fraction === 0.8)
+        .map((region) => (
+          <RegionRing
+            key={`rest-${region.group ?? 0}-${region.fraction}`}
+            region={region}
+            manifest={manifest}
+            elevation={elevation}
+            mask={mask}
+            color={region.fraction === 0.5 ? "#9ad7ff" : "#f0d48a"}
+          />
+        ))}
       {cloud?.sample_trajectories?.slice(0, 12).map((trajectory, index) => (
         <Line
           key={`sample-${index}`}
@@ -235,10 +239,23 @@ export function ShotOverlay({
           depthTest={false}
         />
       ))}
-      {cloudGeometry && cloudMatrices && (
+      {cloudDots.length > 0 && (
         <group>
-          {cloudMatrices.map((matrix, index) => (
-            <mesh key={index} geometry={cloudGeometry.geometry} matrix={matrix} matrixAutoUpdate={false} renderOrder={11}>
+          {cloudDots.map((dot) => (
+            <mesh
+              key={dot.index}
+              position={[dot.x, dot.y, dot.z]}
+              renderOrder={11}
+              onClick={
+                onPickRest
+                  ? (event) => {
+                      event.stopPropagation();
+                      onPickRest(dot.index);
+                    }
+                  : undefined
+              }
+            >
+              <sphereGeometry args={[onPickRest ? 2.2 : 1.2, 8, 8]} />
               <meshBasicMaterial color="#b8c7ff" transparent opacity={0.55} depthTest={false} depthWrite={false} />
             </mesh>
           ))}

@@ -331,28 +331,94 @@ def _orthonormal_aim(aim_azimuth_deg: float) -> tuple[np.ndarray, np.ndarray]:
     return along, across
 
 
-def _project_xz(xs: np.ndarray, zs: np.ndarray, aim_azimuth_deg: float) -> tuple[np.ndarray, np.ndarray]:
-    along_hat, across_hat = _orthonormal_aim(aim_azimuth_deg)
-    points = np.column_stack([xs, zs])
-    return points @ along_hat, points @ across_hat
+_YARD_M = 0.9144
 
 
-def _box_from_quantiles(
-    along: np.ndarray,
-    across: np.ndarray,
-    aim_azimuth_deg: float,
+def _distance_groups(distance: np.ndarray, *, gap_m: float) -> list[np.ndarray]:
+    """Split a cloud when a gap along distance separates a short shot from a full one."""
+    order = np.argsort(distance)
+    groups = [np.arange(distance.size)]
+    if distance.size < 20:
+        return groups
+    gaps = np.diff(distance[order])
+    middle = gaps[int(0.1 * len(gaps)) : int(0.9 * len(gaps))]
+    if middle.size == 0:
+        return groups
+    local = int(np.argmax(middle)) + int(0.1 * len(gaps))
+    if float(gaps[local]) < gap_m:
+        return groups
+    left = order[: local + 1]
+    right = order[local + 1 :]
+    if left.size < 0.12 * distance.size or right.size < 0.12 * distance.size:
+        return groups
+    return [left, right]
+
+
+def _arc_band(
+    distance: np.ndarray,
+    bearing: np.ndarray,
+    *,
+    launch_x: float,
+    launch_z: float,
     fraction: float,
+    surfaces: list[str] | None,
+    group_share: float,
+    split: bool,
 ) -> dict[str, Any]:
+    """Closed ring between the inner and outer distance arcs for one percentile band."""
     tail = (1.0 - fraction) / 2.0
-    a0, a1 = np.quantile(along, [tail, 1.0 - tail])
-    c0, c1 = np.quantile(across, [tail, 1.0 - tail])
-    along_hat, across_hat = _orthonormal_aim(aim_azimuth_deg)
-    corners = ((a0, c0), (a1, c0), (a1, c1), (a0, c1))
-    points = []
-    for a_value, c_value in corners:
-        xz = a_value * along_hat + c_value * across_hat
-        points.append({"x": round(float(xz[0]), 3), "z": round(float(xz[1]), 3)})
-    return {"fraction": fraction, "points": points, "kind": "percentile_box"}
+    inner, outer = np.quantile(distance, [tail, 1.0 - tail])
+    inner = max(0.0, float(inner))
+    outer = max(inner, float(outer))
+    center = float(np.median(bearing))
+    delta = (bearing - center + np.pi) % (2.0 * np.pi) - np.pi
+    left, right = np.quantile(delta, [tail, 1.0 - tail])
+    bearing0 = center + float(left)
+    bearing1 = center + float(right)
+    steps = 12
+    points: list[dict[str, float]] = []
+    for index in range(steps + 1):
+        angle = bearing0 + (bearing1 - bearing0) * (index / steps)
+        points.append(
+            {
+                "x": round(launch_x + outer * math.cos(angle), 3),
+                "z": round(launch_z + outer * math.sin(angle), 3),
+            }
+        )
+    for index in range(steps + 1):
+        angle = bearing1 + (bearing0 - bearing1) * (index / steps)
+        points.append(
+            {
+                "x": round(launch_x + inner * math.cos(angle), 3),
+                "z": round(launch_z + inner * math.sin(angle), 3),
+            }
+        )
+    mid = (bearing0 + bearing1) / 2.0
+    near_yd = int(round(inner / _YARD_M))
+    far_yd = int(round(outer / _YARD_M))
+    label = f"{int(round(fraction * 100))}% · {near_yd}–{far_yd} yd"
+    if split:
+        label = f"{label} · {int(round(group_share * 100))}% of shots"
+    inside = (distance >= inner) & (distance <= outer) & (delta >= left) & (delta <= right)
+    if surfaces and int(np.count_nonzero(inside)):
+        counts: dict[str, int] = {}
+        for name, keep in zip(surfaces, inside, strict=False):
+            if not keep:
+                continue
+            counts[name] = counts.get(name, 0) + 1
+        if counts:
+            top = max(counts, key=counts.get)
+            label = f"{label} · {top} {int(round(100 * counts[top] / sum(counts.values())))}%"
+    return {
+        "fraction": fraction,
+        "kind": "distance_arc",
+        "points": points,
+        "inner_radius_m": round(inner, 3),
+        "outer_radius_m": round(outer, 3),
+        "label": label,
+        "label_x": round(launch_x + outer * math.cos(mid), 3),
+        "label_z": round(launch_z + outer * math.sin(mid), 3),
+    }
 
 
 def percentile_regions(
@@ -360,32 +426,39 @@ def percentile_regions(
     zs: np.ndarray,
     aim_azimuth_deg: float,
     *,
+    launch_x: float = 0.0,
+    launch_z: float = 0.0,
+    surfaces: list[str] | None = None,
     fractions: tuple[float, ...] = (0.5, 0.8, 0.95),
     gap_m: float = 18.0,
 ) -> list[dict[str, Any]]:
-    """Oriented percentile boxes. A large gap along the aim splits the cloud into two regions."""
+    """Distance arcs around the launch. A large gap in distance splits a short shot from a full one."""
+    del aim_azimuth_deg  # arcs are measured from the ball, not as rectangles along the aim
     x = np.asarray(xs, dtype=np.float64)
     z = np.asarray(zs, dtype=np.float64)
     if x.size == 0:
         return []
-    along, across = _project_xz(x, z, aim_azimuth_deg)
-    order = np.argsort(along)
-    along_sorted = along[order]
-    groups = [np.arange(x.size)]
-    if x.size >= 20:
-        gaps = np.diff(along_sorted)
-        middle = gaps[int(0.1 * len(gaps)) : int(0.9 * len(gaps))]
-        if middle.size:
-            local = int(np.argmax(middle)) + int(0.1 * len(gaps))
-            if float(gaps[local]) >= gap_m:
-                left = order[: local + 1]
-                right = order[local + 1 :]
-                if left.size >= 0.12 * x.size and right.size >= 0.12 * x.size:
-                    groups = [left, right]
+    dx = x - float(launch_x)
+    dz = z - float(launch_z)
+    distance = np.hypot(dx, dz)
+    bearing = np.arctan2(dz, dx)
+    groups = _distance_groups(distance, gap_m=gap_m)
+    split = len(groups) > 1
     regions: list[dict[str, Any]] = []
     for group_index, indexes in enumerate(groups):
+        group_surfaces = None if surfaces is None else [surfaces[int(index)] for index in indexes]
+        share = float(indexes.size) / float(x.size)
         for fraction in fractions:
-            region = _box_from_quantiles(along[indexes], across[indexes], aim_azimuth_deg, fraction)
+            region = _arc_band(
+                distance[indexes],
+                bearing[indexes],
+                launch_x=float(launch_x),
+                launch_z=float(launch_z),
+                fraction=fraction,
+                surfaces=group_surfaces,
+                group_share=share,
+                split=split,
+            )
             region["group"] = group_index
             regions.append(region)
     return regions
@@ -411,6 +484,8 @@ def sample_dispersion(
     pressure_pa: float = 101325.0,
     dt_s: float = 0.01,
     spin_axis_tilt_deg: float = 0.0,
+    intended_carry_yd: float | None = None,
+    lateral_bias_yd: float = 0.0,
 ) -> dict[str, Any]:
     """Draw correlated strike, speed, spin, and aim error. Landing and rest are stored separately."""
     from golfseek.ballistics import simulate_ballistic_shot
@@ -424,9 +499,11 @@ def sample_dispersion(
     mishit_p = float(player_club.get("mishit_probability") or 0.08)
     launch_angle = float(player_club["launch_angle_deg"])
     spin_rpm = float(player_club["spin_rpm"])
-    carry_m = float(player_club["typical_carry_yd"]) * 0.9144
+    carry_yd = float(intended_carry_yd if intended_carry_yd is not None else player_club["typical_carry_yd"])
+    carry_m = max(carry_yd, 1.0) * 0.9144
     lateral_m = float(player_club.get("lateral_std_yd") or 8) * 0.9144
     sigma_deg = math.degrees(math.atan(lateral_m / max(carry_m, 1.0)))
+    bias_deg = math.degrees(math.atan((float(lateral_bias_yd) * 0.9144) / max(carry_m, 1.0)))
     along_hat, across_hat = _orthonormal_aim(aim_azimuth_deg)
     rows: list[dict[str, Any]] = []
     t0 = time.perf_counter()
@@ -446,7 +523,7 @@ def sample_dispersion(
             angle = launch_angle + float(rng.normal(0.0, 0.7 + (1.0 - quality) * 0.8))
             spin = spin_rpm * float(np.clip(rng.normal(1.0, 0.04 + (1.0 - quality) * 0.05), 0.8, 1.2))
             aim_scale = 1.0 + (1.0 - quality) * 0.4
-        aim_error = float(rng.normal(0.0, sigma_deg * aim_scale))
+        aim_error = float(rng.normal(bias_deg, sigma_deg * aim_scale))
         angle = max(4.0, min(42.0, angle))
         try:
             shot = simulate_ballistic_shot(
@@ -535,6 +612,8 @@ def sample_dispersion(
     elapsed = time.perf_counter() - t0
     return {
         "rows": rows,
+        "launch_x_m": launch_x_m,
+        "launch_z_m": launch_z_m,
         "seed": seed,
         "trajectory_count_requested": count,
         "trajectory_count_completed": len(rows),
@@ -584,9 +663,24 @@ def dispersion_payload(cloud: dict[str, Any], aim_azimuth_deg: float) -> dict[st
         "landing_local_z_m": [round(float(value), 3) for value in landing_z],
         "resting_local_x_m": [round(float(value), 3) for value in rest_x],
         "resting_local_z_m": [round(float(value), 3) for value in rest_z],
+        "resting_surface": [str(row.get("surface") or "unknown") for row in rows],
+        "resting_carry_m": [round(float(row["carry_m"]), 2) for row in rows],
         "regions": {
-            "landing": percentile_regions(np.array(landing_x), np.array(landing_z), aim_azimuth_deg),
-            "rest": percentile_regions(np.array(rest_x), np.array(rest_z), aim_azimuth_deg),
+            "landing": percentile_regions(
+                np.array(landing_x),
+                np.array(landing_z),
+                aim_azimuth_deg,
+                launch_x=float(cloud.get("launch_x_m") or 0.0),
+                launch_z=float(cloud.get("launch_z_m") or 0.0),
+            ),
+            "rest": percentile_regions(
+                np.array(rest_x),
+                np.array(rest_z),
+                aim_azimuth_deg,
+                launch_x=float(cloud.get("launch_x_m") or 0.0),
+                launch_z=float(cloud.get("launch_z_m") or 0.0),
+                surfaces=[str(row.get("surface") or "unknown") for row in rows],
+            ),
         },
         "carry_m": _percentiles(carries),
         "total_m": _percentiles(totals),
@@ -595,7 +689,7 @@ def dispersion_payload(cloud: dict[str, Any], aim_azimuth_deg: float) -> dict[st
         "sample_trajectories": [row["trajectory"] for row in rows if row.get("trajectory")],
         "modes": [],
         "note": cloud["note"],
-        "search_region": "percentile boxes along and across the aim; split when a gap is at least 18 m",
+        "search_region": "distance arcs around the ball; split when a gap along distance is at least 18 m",
     }
 
 

@@ -56,6 +56,18 @@ export interface StoredTeeShotMarkerLayout {
 export const STORED_TEE_SHOT_PANEL_NOTE =
   "Stored tee shot from tee-shots.json. Launch numbers are terrain physics assumptions, not measured flight.";
 
+export function localToEastingNorthing(
+  manifest: Manifest,
+  localX: number,
+  localZ: number,
+): { easting: number; northing: number } {
+  const origin = manifest.origin_pixel_center_m;
+  return {
+    easting: origin.easting + localX,
+    northing: origin.northing - localZ,
+  };
+}
+
 export function eastingNorthingToLocal(
   manifest: Manifest,
   easting: number,
