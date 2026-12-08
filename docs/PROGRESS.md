@@ -1,10 +1,10 @@
 # Progress
 
-Updated 2026-12-07 after the full hand trace, pin placement, lie-scaled dispersion, and the fairway-first heuristic.
+Updated 2026-12-07 after partial wedges, picking a rest, and the round simulator.
 
 ## Current milestone
 
-Sand Ridge holes 1–18 are on `features-manual.geojson`, exported from `features-manual.gpkg`. `verified` stays false. The computer map and trace draft were not overwritten. Shot Lab simulates a new dispersion draw each time, aims at a pin on the green, and scales the launch for the lie under the ball. Strategy prefers green, then a closer fairway, then rough, and treats water as a penalty that can still happen.
+Sand Ridge holes 1–18 are on `features-manual.geojson`. `verified` stays false. A wedge inside its max carry is flown at the yards that remain, not at a full swing. AI Caddie shows that landing and lets you click a rest to play it. The round walks holes 1–18 with the same recommendation and an assumed putt once the ball is on the green.
 
 ## Verified this session
 
@@ -15,15 +15,15 @@ Sand Ridge holes 1–18 are on `features-manual.geojson`, exported from `feature
 
 ## Files
 
-`courses/sand-ridge/features-manual.geojson`, `courses/sand-ridge/holes.json`, `data/processed/sand-ridge/tee-shots.json`, `data/processed/sand-ridge/shots.json`, `viewer/public/courses/sand-ridge/features.geojson`, `src/golfseek/lie.py`, `pins.py`, `strategy.py`, `shot_api.py`, `monte_carlo.py`, `play_server.py`, `viewer/src/App.tsx`, `viewer/src/modes/ShotLabPanel.tsx`, `viewer/src/round.ts`, `viewer/src/shot.ts`, `viewer/src/Terrain.tsx`, `viewer/src/roundMapMarkersLayer.tsx`, `viewer/src/shell/ResultsDrawer.tsx`, `docs/DECISIONS.md`, `docs/HOLE_COVERAGE.md`.
+`src/golfseek/strategy.py`, `src/golfseek/player.py`, `src/golfseek/shot_api.py`, `src/golfseek/monte_carlo.py`, `viewer/src/App.tsx`, `viewer/src/shotOverlay.tsx`, `viewer/src/modes/CaddiePanel.tsx`, `viewer/src/modes/GolferFields.tsx`, `viewer/src/modes/RoundPanel.tsx`, `tests/test_strategy.py`, `tests/test_player_limits.py`, `tests/test_dispersion.py`, `docs/DECISIONS.md`.
 
 ## Checks
 
-`python3 -m pytest -q` passed. `cd viewer && npx tsc --noEmit` passed. `npm run test` passed (144). The shot server was restarted and `GET /api/pins` returned 18 green-interior pins with `verified` false.
+`python3 -m pytest tests/test_strategy.py tests/test_player_limits.py tests/test_dispersion.py -q` passed. `cd viewer && npx tsc --noEmit` passed. From 19 yards short of the hole 8 pin, with 5-iron yards also in the request, the recommendation was a sand wedge aimed at 19 yards. A short cloud from that request had a median carry of about 15 yards. Each caddie and round shot keeps its path, so the hole can be clicked through afterwards.
 
 ## Not started
 
-Phone, video, and drone work stay blocked (T20, T61–T64). Extent confirmation stays blocked (T14). Round simulation stays unavailable until short game and putting exist. The ballistic coefficients and lie scales are not calibrated to a launch monitor. Pins are placed markers, not the club's pin sheet.
+Phone, video, and drone work stay blocked (T20, T61–T64). Extent confirmation stays blocked (T14). Putting is still an assumed 1 or 2 putts, not a green read. The ballistic coefficients, lie scales, and miss tendencies are not calibrated to a launch monitor. Pins are placed markers, not the club's pin sheet.
 
 ## Next task
 

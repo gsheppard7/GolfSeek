@@ -343,6 +343,7 @@ export function TerrainView({
   holeShotCloud,
   storedTeeShot,
   roundShots,
+  reviewShots = [],
   cameraView,
   orbitFrameSeq,
   northResetSeq,
@@ -353,6 +354,8 @@ export function TerrainView({
   roundAim,
   roundDistanceM,
   pin = null,
+  landingNote = null,
+  onPickRest,
   onHeadingChange,
   onSample,
   overlayOpacity = 0.42,
@@ -369,6 +372,7 @@ export function TerrainView({
   holeShotCloud: HoleShotCloud | null;
   storedTeeShot: StoredTeeShotRecord | null;
   roundShots: HoleShotResult[];
+  reviewShots?: HoleShotResult[];
   cameraView: CameraView;
   orbitFrameSeq: number;
   northResetSeq: number;
@@ -379,6 +383,8 @@ export function TerrainView({
   roundAim: Sample | null;
   roundDistanceM: number | null;
   pin?: Sample | null;
+  landingNote?: string | null;
+  onPickRest?: (index: number) => void;
   onHeadingChange: (headingDeg: number) => void;
   onSample: (sample: Sample, meshElevation: number, surface: SurfacePick | null) => void;
   overlayOpacity?: number;
@@ -454,6 +460,9 @@ export function TerrainView({
           onFeatureClick={reportClick}
           overlayOpacity={overlayOpacity}
         />
+        {reviewShots.map((shot, index) => (
+          <RoundTrace key={`review-${shot.hole}-${index}`} manifest={manifest} elevation={elevation} mask={mask} shot={shot} />
+        ))}
         {holeShot && (
           <ShotOverlay
             manifest={manifest}
@@ -461,6 +470,8 @@ export function TerrainView({
             mask={mask}
             shot={holeShot}
             cloud={holeShotCloud}
+            landingNote={landingNote}
+            onPickRest={onPickRest}
           />
         )}
         {storedTeeShot && (

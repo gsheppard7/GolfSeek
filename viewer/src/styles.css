@@ -171,6 +171,12 @@ body, html, #root {
 .status-dot--busy .status-dot__mark { background: #e0c36a; }
 
 .mode-panel h2 { margin-top: 0; }
+.caddie-steps { margin: 0.6rem 0; padding-left: 1.2rem; list-style: none; }
+.shot-jump { display: block; width: 100%; text-align: left; margin: 0.25rem 0; background: #243038; }
+.shot-jump[aria-pressed="true"] { outline: 1px solid #f0d48a; }
+.round-card { margin: 0.7rem 0; }
+.golfer { margin-top: 0.8rem; }
+.golfer summary { cursor: pointer; }
 .ranges { border: 0; padding: 0; margin: 0.6rem 0; display: grid; gap: 0.35rem; }
 .ranges legend { font-size: 0.85rem; }
 

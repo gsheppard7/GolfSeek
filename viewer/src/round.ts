@@ -12,8 +12,17 @@ export interface Club {
   typical_total_yd?: number | null;
   max_carry_yd?: number | null;
   max_total_yd?: number | null;
+  carry_std_yd?: number | null;
+  lateral_std_yd?: number | null;
+  mishit_probability?: number | null;
   source?: string;
   flight?: string;
+}
+
+export interface GolferMiss {
+  lateral_bias_yd: number;
+  distance_bias_yd: number;
+  execution_rate: number;
 }
 
 export interface BagFile {
@@ -137,7 +146,7 @@ export interface PinRecord {
   source: string | null;
 }
 
-export function loadPlayer(): Promise<{ id: string; name: string; clubs: Club[]; note?: string }> {
+export function loadPlayer(): Promise<{ id: string; name: string; clubs: Club[]; note?: string; miss?: GolferMiss }> {
   return fetchJson("/api/player");
 }
 
@@ -161,11 +170,11 @@ export function resetPin(hole: number): Promise<{ pins: PinRecord[] }> {
   });
 }
 
-export function savePlayerRanges(clubs: Club[]): Promise<{ clubs: Club[] }> {
+export function savePlayerRanges(clubs: Club[], miss?: GolferMiss): Promise<{ clubs: Club[]; miss?: GolferMiss }> {
   return fetchJson("/api/player", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ player_id: "default", clubs }),
+    body: JSON.stringify({ player_id: "default", clubs, ...(miss ? { miss } : {}) }),
   });
 }
 
@@ -173,8 +182,30 @@ export function requestStrategy(body: Record<string, unknown>, signal?: AbortSig
   return postJson<{
     formula?: string;
     note?: string;
-    recommendation?: { club_name?: string; target_label?: string; expected_cost?: number; fairway_rate?: number; water_rate?: number } | null;
-    alternatives?: { club_name?: string; target_label?: string; expected_cost?: number }[];
+    recommendation?: {
+      club_id?: string;
+      club_name?: string;
+      target_label?: string;
+      aim_azimuth_deg?: number;
+      target_distance_m?: number;
+      carry_target_yd?: number;
+      partial_swing?: boolean;
+      expected_cost?: number;
+      fairway_rate?: number;
+      green_rate?: number;
+      rough_rate?: number;
+      water_rate?: number;
+    } | null;
+    alternatives?: {
+      club_name?: string;
+      target_label?: string;
+      aim_azimuth_deg?: number;
+      expected_cost?: number;
+      fairway_rate?: number;
+      green_rate?: number;
+      rough_rate?: number;
+      water_rate?: number;
+    }[];
   }>("/api/strategy", body, signal);
 }
 

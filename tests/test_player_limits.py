@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from golfseek.ballistics import YARD_M, simulate_ballistic_shot
-from golfseek.player import club_by_id, load_player, reference_speeds, resolve_ball_speed
+from golfseek.player import apply_distance_tendency, club_by_id, load_player, partial_swing_speeds, reference_speeds, resolve_ball_speed
 from tests.test_ballistics import _flat
 
 
@@ -18,7 +18,25 @@ def test_default_driver_maxima_are_the_stated_limits():
     names = [club["id"] for club in player["clubs"]]
     assert "putter" in names
     assert "pitching_wedge" in names
-    assert all(club.get("source") == "provisional" or club.get("max_source") == "stated" for club in player["clubs"])
+    assert all(
+        club.get("source") in {"provisional", "entered_in_viewer"} or club.get("max_source") == "stated"
+        for club in player["clubs"]
+    )
+
+
+def test_partial_lob_speed_is_below_the_full_swing():
+    player = load_player()
+    lob = club_by_id(player, "lob_wedge")
+    assert lob is not None
+    full = reference_speeds(lob)
+    partial = partial_swing_speeds(lob, 19)
+    assert full is not None and partial is not None
+    assert partial["carry_target_yd"] == 19
+    assert partial["typical_ball_speed_m_s"] < full["typical_ball_speed_m_s"]
+    assert partial["max_ball_speed_m_s"] <= full["max_ball_speed_m_s"]
+    biased = apply_distance_tendency(lob, partial, 10, 19, full["max_ball_speed_m_s"])
+    assert biased["typical_ball_speed_m_s"] > partial["typical_ball_speed_m_s"]
+    assert biased["max_ball_speed_m_s"] <= full["max_ball_speed_m_s"] + 1e-6
 
 
 def test_calm_driver_is_under_the_cap_and_not_the_maximum():

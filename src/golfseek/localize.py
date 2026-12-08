@@ -102,13 +102,24 @@ def condition_cloud(cloud: dict[str, Any], observation: dict[str, Any], aim_azim
         payload["uncertainty"] = "This is a model-weighted search region, not a guaranteed ball location."
     rest_x = np.array([row["rest_x"] for row in chosen], dtype=np.float64)
     rest_z = np.array([row["rest_z"] for row in chosen], dtype=np.float64)
+    launch_x = float(cloud.get("launch_x_m") or 0.0)
+    launch_z = float(cloud.get("launch_z_m") or 0.0)
     payload["regions"] = {
         "landing": percentile_regions(
             np.array([row["landing_x"] for row in chosen]),
             np.array([row["landing_z"] for row in chosen]),
             aim_azimuth_deg,
+            launch_x=launch_x,
+            launch_z=launch_z,
         ),
-        "rest": percentile_regions(rest_x, rest_z, aim_azimuth_deg),
+        "rest": percentile_regions(
+            rest_x,
+            rest_z,
+            aim_azimuth_deg,
+            launch_x=launch_x,
+            launch_z=launch_z,
+            surfaces=[str(row.get("surface") or "unknown") for row in chosen],
+        ),
     }
     if rest_x.size:
         payload["search_center_local"] = {"x": round(float(np.mean(rest_x)), 3), "z": round(float(np.mean(rest_z)), 3)}

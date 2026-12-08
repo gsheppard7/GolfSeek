@@ -55,6 +55,11 @@ export interface ShotRegion {
   group?: number;
   kind?: string;
   points: { x: number; z: number }[];
+  label?: string;
+  label_x?: number;
+  label_z?: number;
+  inner_radius_m?: number;
+  outer_radius_m?: number;
 }
 
 export interface HoleShotCloud {
@@ -62,6 +67,8 @@ export interface HoleShotCloud {
   hole: number;
   resting_local_x_m: number[];
   resting_local_z_m: number[];
+  resting_surface?: string[];
+  resting_carry_m?: number[];
   landing_local_x_m?: number[];
   landing_local_z_m?: number[];
   modes: ShotCloudMode[];

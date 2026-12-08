@@ -16,6 +16,32 @@ FORMULA = (
     "Strokes remaining is a distance-and-lie heuristic, not a strokes-gained model."
 )
 PENALTY_SURFACES = frozenset({"water", "wetland", "wetlands"})
+WEDGE_IDS = frozenset({"pitching_wedge", "gap_wedge", "sand_wedge", "lob_wedge"})
+PARTIAL_MIN_YD = 5.0
+# A full swing is not offered when the target sits this far inside its typical carry.
+FULL_INSIDE_YD = 30.0
+
+
+def assumed_putts(distance_remaining_yd: float) -> int:
+    """One putt inside 6 yards, otherwise two. An assumption, not a green read."""
+    return 1 if float(distance_remaining_yd) <= 6.0 else 2
+
+
+def choose_rest(
+    rests: list[dict[str, Any]],
+    *,
+    execution_rate: float,
+    rng: Any,
+    highlight_index: int = 0,
+) -> dict[str, Any]:
+    """Play the highlighted rest at the execution rate. Otherwise draw one rest from the cloud."""
+    if not rests:
+        raise ValueError("choose_rest needs at least one rest")
+    highlight_index = min(max(int(highlight_index), 0), len(rests) - 1)
+    rate = min(1.0, max(0.0, float(execution_rate)))
+    if rng.random() < rate:
+        return rests[highlight_index]
+    return rests[rng.randrange(len(rests))]
 
 
 def penalty_weight(preference: str) -> float:
@@ -82,6 +108,37 @@ def _aim_deg(start_e: float, start_n: float, target_e: float, target_n: float) -
     return math.degrees(math.atan2(-(target_n - start_n), target_e - start_e))
 
 
+def _is_partial(club: dict[str, Any], carry_target_yd: float | None) -> bool:
+    if carry_target_yd is None:
+        return False
+    typical = float(club.get("typical_carry_yd") or 0.0)
+    return float(carry_target_yd) < typical - 15.0
+
+
+def _clubs_for_distance(clubs: list[dict[str, Any]], distance_m: float) -> list[tuple[dict[str, Any], float | None]]:
+    """Wedges can fly from 5 yards to their max. A full swing is skipped when the target is well inside it."""
+    distance_yd = distance_m / YARD_M
+    if distance_yd <= 0:
+        return []
+    chosen: list[tuple[dict[str, Any], float | None]] = []
+    for club in clubs:
+        typical = float(club.get("typical_carry_yd") or 0.0)
+        max_carry = float(club.get("max_carry_yd") or 0.0)
+        if club.get("id") in WEDGE_IDS:
+            if distance_yd > max_carry + 12.0:
+                continue
+            carry_target = min(max_carry, max(PARTIAL_MIN_YD, distance_yd))
+            chosen.append((club, carry_target))
+            continue
+        if distance_yd < typical - FULL_INSIDE_YD:
+            continue
+        if not club_can_reach(club, distance_m):
+            continue
+        chosen.append((club, None))
+    chosen.sort(key=lambda item: abs(float(item[0].get("typical_carry_yd") or 0.0) * YARD_M - distance_m))
+    return chosen[:2]
+
+
 def build_candidates(
     player: dict[str, Any],
     *,
@@ -91,44 +148,44 @@ def build_candidates(
     targets: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
     """Keep clubs that can reach a target. Targets are caller-supplied playable points."""
+    del aim_azimuth_deg  # Full-swing offsets use each target's own aim.
     clubs = [club for club in player.get("clubs") or [] if club.get("flight") != "not_modeled"]
+    by_id = {club["id"]: club for club in clubs}
     candidates: list[dict[str, Any]] = []
     for target in targets:
         distance = math.hypot(float(target["easting"]) - start_easting, float(target["northing"]) - start_northing)
         aim = _aim_deg(start_easting, start_northing, float(target["easting"]), float(target["northing"]))
-        reachable = [club for club in clubs if club_can_reach(club, distance)]
-        ranked = sorted(
-            reachable,
-            key=lambda club: abs(float(club.get("typical_carry_yd") or 0) * YARD_M - distance),
-        )
-        for club in ranked[:2]:
-            candidates.append(
-                {
-                    "club_id": club["id"],
-                    "club_name": club["name"],
-                    "aim_azimuth_deg": aim,
-                    "target_easting": float(target["easting"]),
-                    "target_northing": float(target["northing"]),
-                    "target_label": target.get("label") or "target",
-                    "target_distance_m": distance,
-                    "reachable": True,
-                }
-            )
-    # A couple of aim offsets with the club whose typical carry is closest to the current aim distance.
-    if clubs and targets:
-        base_distance = min(item["target_distance_m"] for item in candidates) if candidates else 150.0
-        closest = min(clubs, key=lambda club: abs(float(club.get("typical_carry_yd") or 0) * YARD_M - base_distance))
-        if club_can_reach(closest, base_distance):
+        for club, carry_target in _clubs_for_distance(clubs, distance):
+            row: dict[str, Any] = {
+                "club_id": club["id"],
+                "club_name": club["name"],
+                "aim_azimuth_deg": aim,
+                "target_easting": float(target["easting"]),
+                "target_northing": float(target["northing"]),
+                "target_label": target.get("label") or "target",
+                "target_distance_m": distance,
+                "reachable": True,
+            }
+            if carry_target is not None:
+                row["carry_target_yd"] = round(float(carry_target), 1)
+                row["partial_swing"] = _is_partial(club, carry_target)
+            candidates.append(row)
+    # Aim offsets stay on full swings. A partial wedge aims at the pin.
+    full = [item for item in candidates if not item.get("partial_swing")]
+    if full:
+        base = min(full, key=lambda item: float(item["target_distance_m"]))
+        club = by_id.get(base["club_id"])
+        if club is not None and not _is_partial(club, base.get("carry_target_yd")):
             for offset in (-6.0, 6.0):
                 candidates.append(
                     {
-                        "club_id": closest["id"],
-                        "club_name": closest["name"],
-                        "aim_azimuth_deg": aim_azimuth_deg + offset,
+                        "club_id": club["id"],
+                        "club_name": club["name"],
+                        "aim_azimuth_deg": float(base["aim_azimuth_deg"]) + offset,
                         "target_easting": None,
                         "target_northing": None,
                         "target_label": f"aim {offset:+.0f}°",
-                        "target_distance_m": base_distance,
+                        "target_distance_m": base["target_distance_m"],
                         "reachable": True,
                     }
                 )
