@@ -14,7 +14,7 @@ import {
   type LocalBoundsXZ,
 } from "./roundCamera";
 import { TerrainView } from "./Terrain";
-import { formatCompassLabel } from "./orbitHeading";
+import { MapNav } from "./shell/MapNav";
 import { mapKeyboardEffect, type OrbitKeyboardCommand } from "./orbitKeyboard";
 import {
   filterSurfacePolygonsForHoleView,
@@ -293,7 +293,7 @@ export function App() {
   const [cameraView, setCameraView] = useState<CameraView>({ mode: "orbit" });
   const [orbitFrameSeq, setOrbitFrameSeq] = useState(0);
   const [northResetSeq, setNorthResetSeq] = useState(0);
-  const [mapHeadingDeg, setMapHeadingDeg] = useState(0);
+  const compassRef = useRef<HTMLButtonElement>(null);
   const [orbitHoleBounds, setOrbitHoleBounds] = useState<LocalBoundsXZ | null>(null);
   const [panelCollapsed, setPanelCollapsed] = useState(false);
   const [orbitNudgeSeq, setOrbitNudgeSeq] = useState(0);
@@ -523,6 +523,7 @@ export function App() {
           break;
         case "pan":
         case "zoom":
+        case "rotate":
           setCameraView((view) => reduceCameraCommand(view, { type: "orbit" }).view);
           setOrbitNudge(effect);
           setOrbitNudgeSeq((seq) => seq + 1);
@@ -1959,9 +1960,9 @@ export function App() {
             type="button"
             className="map-compass"
             id="map-compass"
-            style={{ transform: `rotate(${mapHeadingDeg}deg)` }}
-            title={formatCompassLabel(mapHeadingDeg)}
-            aria-label={`Map heading ${Math.round(mapHeadingDeg)} degrees. Reset to north up.`}
+            ref={compassRef}
+            title="Reset to north up"
+            aria-label="Map heading. Reset to north up."
             onClick={() => {
               setCameraView((view) => reduceCameraCommand(view, { type: "orbit" }).view);
               setNorthResetSeq((seq) => seq + 1);
@@ -1970,6 +1971,14 @@ export function App() {
           >
             N
           </button>
+          <MapNav
+            onNudge={(command) => {
+              setCameraView((view) => reduceCameraCommand(view, { type: "orbit" }).view);
+              setOrbitNudge(command);
+              setOrbitNudgeSeq((seq) => seq + 1);
+              setLastAction({ kind: "camera_changed", detail: "keyboard" });
+            }}
+          />
           <TerrainView
             manifest={loaded.manifest}
             elevation={loaded.elevation}
@@ -1994,7 +2003,7 @@ export function App() {
             roundAim={aimPoint}
             roundDistanceM={distanceM}
             overlayOpacity={overlayOpacity}
-            onHeadingChange={setMapHeadingDeg}
+            compassRef={compassRef}
             pin={pinSample}
             landingNote={landingNote}
             onPickRest={appMode === "caddie" && !busy && caddieNotice == null ? playRestIndex : undefined}

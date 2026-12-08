@@ -247,7 +247,7 @@ export function buildReplayCameraPoints(
 export function formatCameraModeNote(view: CameraView): string {
   switch (view.mode) {
     case "orbit":
-      return "Orbit camera — whole course view. Drag to pan and zoom.";
+      return "Orbit camera — whole course view. Use the pad to pan, zoom, and rotate.";
     case "eye":
       return "Behind the ball. The camera sits at eye height on the analysis grid, not the exaggerated picture.";
     case "isometric":
@@ -255,6 +255,6 @@ export function formatCameraModeNote(view: CameraView): string {
     case "replay":
       return "Replay tracer — camera follows the last fired shot path.";
     default:
-      return "Orbit camera — whole course view. Drag to pan and zoom.";
+      return "Orbit camera — whole course view. Use the pad to pan, zoom, and rotate.";
   }
 }

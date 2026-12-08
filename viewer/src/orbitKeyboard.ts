@@ -12,7 +12,8 @@ export const ORBIT_KEYBOARD_ZOOM_RATIO = 0.88;
 
 export type OrbitKeyboardCommand =
   | { type: "pan"; deltaEastM: number; deltaSouthM: number }
-  | { type: "zoom"; direction: "in" | "out" }
+  | { type: "zoom"; direction: "in" | "out"; ratio?: number }
+  | { type: "rotate"; direction: "left" | "right" }
   | { type: "resetView" }
   | { type: "orbit" };
 
@@ -99,14 +100,15 @@ export function applyOrbitZoomDolly(
   cameraZ: number,
   direction: "in" | "out",
   limits: { minDistance: number; maxDistance: number },
+  ratio = ORBIT_KEYBOARD_ZOOM_RATIO,
 ): { cameraX: number; cameraY: number; cameraZ: number } {
   const dx = cameraX - targetX;
   const dy = cameraY - targetY;
   const dz = cameraZ - targetZ;
   const dist = Math.hypot(dx, dy, dz);
   if (dist < 1e-6) return { cameraX, cameraY, cameraZ };
-  const ratio = direction === "in" ? ORBIT_KEYBOARD_ZOOM_RATIO : 1 / ORBIT_KEYBOARD_ZOOM_RATIO;
-  let nextDist = dist * ratio;
+  const step = direction === "in" ? ratio : 1 / ratio;
+  let nextDist = dist * step;
   nextDist = Math.min(Math.max(nextDist, limits.minDistance), limits.maxDistance);
   const scale = nextDist / dist;
   return {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, type RefObject } from "react";
 import { Canvas, type ThreeEvent, useFrame, useThree } from "@react-three/fiber";
 import { Line, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
@@ -92,7 +92,7 @@ function CameraRig({
   zoomLimits,
   orbitNudgeSeq,
   orbitNudge,
-  onHeadingChange,
+  compassRef,
 }: {
   topDown: boolean;
   manifest: Manifest;
@@ -108,7 +108,7 @@ function CameraRig({
   /** Incremented when arrow keys or − / = nudge the orbit camera. */
   orbitNudgeSeq: number;
   orbitNudge: OrbitKeyboardCommand | null;
-  onHeadingChange: (headingDeg: number) => void;
+  compassRef: RefObject<HTMLButtonElement | null>;
 }) {
   const { camera, controls } = useThree();
   const replay = useRef(0);
@@ -156,10 +156,14 @@ function CameraRig({
 
   useEffect(() => {
     if (cameraView.mode !== "orbit" || orbitNudgeSeq < 1 || !orbitNudge) return;
-    if (orbitNudge.type !== "pan" && orbitNudge.type !== "zoom") return;
+    if (orbitNudge.type !== "pan" && orbitNudge.type !== "zoom" && orbitNudge.type !== "rotate") return;
     const orbit = controls as { target: THREE.Vector3; update: () => void } | null;
     if (!orbit) return;
-    if (orbitNudge.type === "pan") {
+    if (orbitNudge.type === "rotate") {
+      const rotatable = controls as { rotateLeft?: (angle: number) => void; update: () => void } | null;
+      rotatable?.rotateLeft?.(orbitNudge.direction === "left" ? 0.4 : -0.4);
+      rotatable?.update();
+    } else if (orbitNudge.type === "pan") {
       const next = applyOrbitPanNudge(
         orbit.target.x,
         orbit.target.z,
@@ -183,6 +187,7 @@ function CameraRig({
         camera.position.z,
         orbitNudge.direction,
         zoomLimits,
+        orbitNudge.ratio,
       );
       camera.position.set(next.cameraX, next.cameraY, next.cameraZ);
     }
@@ -206,7 +211,7 @@ function CameraRig({
           camera.position.z += dz;
           orbit.update();
         }
-        onHeadingChange(
+        const heading = Math.round(
           orbitHeadingDegFromNorth(
             orbit.target.x,
             orbit.target.z,
@@ -215,6 +220,11 @@ function CameraRig({
             topDown,
           ),
         );
+        const compass = compassRef.current;
+        if (compass && compass.dataset.heading !== String(heading)) {
+          compass.dataset.heading = String(heading);
+          compass.style.transform = `rotate(${heading}deg)`;
+        }
       }
     }
     if (cameraView.mode === "isometric") {
@@ -356,7 +366,7 @@ export function TerrainView({
   pin = null,
   landingNote = null,
   onPickRest,
-  onHeadingChange,
+  compassRef,
   onSample,
   overlayOpacity = 0.42,
 }: {
@@ -385,7 +395,7 @@ export function TerrainView({
   pin?: Sample | null;
   landingNote?: string | null;
   onPickRest?: (index: number) => void;
-  onHeadingChange: (headingDeg: number) => void;
+  compassRef: RefObject<HTMLButtonElement | null>;
   onSample: (sample: Sample, meshElevation: number, surface: SurfacePick | null) => void;
   overlayOpacity?: number;
 }) {
@@ -417,6 +427,8 @@ export function TerrainView({
 
   return (
     <Canvas
+      dpr={[1, 1.5]}
+      gl={{ antialias: false, powerPreference: "high-performance" }}
       camera={{
         fov: 42,
         near: 0.5,
@@ -438,11 +450,11 @@ export function TerrainView({
         zoomLimits={zoomLimits}
         orbitNudgeSeq={orbitNudgeSeq}
         orbitNudge={orbitNudge}
-        onHeadingChange={onHeadingChange}
+        compassRef={compassRef}
       />
       <OrbitControls
         makeDefault
-        enableDamping
+        enableDamping={false}
         maxPolarAngle={topDown ? Math.PI / 2 : Math.PI / 2 - 0.04}
         minPolarAngle={topDown ? Math.PI / 2 - 0.02 : 0}
         minDistance={zoomLimits.minDistance}
