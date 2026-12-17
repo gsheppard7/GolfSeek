@@ -1,3 +1,4 @@
+import type { Area } from "./outcomes";
 import * as THREE from "three";
 import { bilinear, type Manifest } from "./geo";
 
@@ -16,7 +17,19 @@ export interface ShotTrajectoryPoint {
   z: number;
 }
 
+export interface DropPoint extends ShotPointLocal {
+  elevation_m?: number;
+  easting: number;
+  northing: number;
+  surface_class: string;
+  distance_m: number;
+}
+
 export interface HoleShotResult {
+  drop?: DropPoint | null;
+  sample_index?: number;
+  endpointOnly?: boolean;
+  bounces?: { x: number; z: number }[];
   note: string;
   hole: number;
   launch_assumptions: {
@@ -63,6 +76,13 @@ export interface ShotRegion {
 }
 
 export interface HoleShotCloud {
+  drops?: Record<number, DropPoint | null>;
+  areas?: Area[];
+  completed_draws?: number;
+  resampled_count?: number;
+  path_indexes?: number[];
+  highlight_index?: number;
+  sample_launches?: HoleShotResult["launch_assumptions"][];
   note: string;
   hole: number;
   resting_local_x_m: number[];
@@ -84,6 +104,17 @@ export interface HoleShotCloud {
   most_likely_surface?: string | null;
   distance_to_search_m?: number;
   model?: string;
+}
+
+/** Finder's legend and the terrain rings must use the same bands and colors. */
+export function visibleRestBands(cloud: HoleShotCloud | null) {
+  return (cloud?.regions?.rest ?? [])
+    .filter((region) => region.fraction === 0.5 || region.fraction === 0.8)
+    .map((region) => ({
+      region,
+      key: `rest-${region.group ?? 0}-${region.fraction}`,
+      color: region.fraction === 0.5 ? "#9ad7ff" : "#f0d48a",
+    }));
 }
 
 export function localGroundYOffset(
@@ -133,13 +164,7 @@ export function metersToYards(meters: number): number {
   return meters / 0.9144;
 }
 
-function densifySegment(
-  ax: number,
-  az: number,
-  bx: number,
-  bz: number,
-  spacingM: number,
-): THREE.Vector3[] {
+function densifySegment(ax: number, az: number, bx: number, bz: number, spacingM: number): THREE.Vector3[] {
   const dx = bx - ax;
   const dz = bz - az;
   const length = Math.hypot(dx, dz);
@@ -156,6 +181,7 @@ export function buildShotPathPoints(shot: HoleShotResult, spacingM = 6): THREE.V
   if (shot.trajectory && shot.trajectory.length > 1) {
     return shot.trajectory.map((point) => new THREE.Vector3(point.x, point.y, point.z));
   }
+  if (shot.endpointOnly) return [];
   const segments = [
     densifyCarry(
       shot.start.local_x_m,
@@ -191,8 +217,7 @@ export function applyTerrainHeights(
 ): Float32Array {
   const heights = new Float32Array(points.length);
   points.forEach((point, index) => {
-    heights[index] =
-      localGroundYOffset(manifest, elevation, mask, point.x, point.z) + 0.35 + point.y;
+    heights[index] = localGroundYOffset(manifest, elevation, mask, point.x, point.z) + 0.35 + point.y;
   });
   return heights;
 }

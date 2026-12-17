@@ -1,23 +1,142 @@
 # Progress
 
-Updated 2026-12-07 after partial wedges, picking a rest, and the round simulator.
+Updated 2026-12-17. The default bag now uses the golfer's stated carry yards. See D97. The selected-hole simulator is under **Plan hole → Auto plan → Simulate hole**. See [blockers](BLOCKERS.md) for field inputs.
 
-## Current milestone
+## Stated bag carries
+
+The user replaced the provisional yardages. Driver 280 up to 300, 3-wood 255 up to 265, 2-iron 230 up to 240, then 4-iron 220, 5-iron 205, 6-iron 190, 7-iron 175–180, 8-iron 165–170, 9-iron 155–160, pitching wedge 140–145, 50° 125–139, 54° 115, and 58° 105. Shots through that 58° carry use the 58°. The 5-wood and 4-hybrid are out of the bag. Totals still include calm-flat roll, which was not measured. `courses/sand-ridge/bag.json` was left as the three-club meter assumption.
+
+## T14 — Sand Ridge extent review
+
+The user confirmed on 2026-12-17 that the working extent includes all 18 holes and room for plausible misses on the current viewer's OSIP imagery. The published manifest identifies `osip-export.tif` as the texture source. A local Python check compared the viewer's GeoJSON with the hand export byte for byte and verified that the manifest bounds contain tee, fairway and green polygons for each number 1–18. The human confirmation closes B1. No course config, verification flag, player or map changes were made. Updated `docs/BLOCKERS.md`, `docs/TASKS.md`, `tests/test_overnight_status.py` and README.
+
+## T128 — Automatic hole simulation
+
+- Added `src/golfseek/hole_strategy.py` and changed `planner.py`, `play_server.py`, `shot_api.py` and `monte_carlo.py`. Each new lie gets its own club and aim decision, followed by a separate execution. See D96 in `docs/DECISIONS.md` and the endpoint in `docs/ARCHITECTURE.md`.
+- Added `viewer/src/modes/SimulatePanel.tsx` and changed `modes/PlanPanel.tsx`, `App.tsx`, `DecisionMap.tsx`, `shell/StatusDot.tsx` and `styles.css`. The gold ring shows aim, the white diamond marks the median finish and the shot numbers select the executed paths. Compare two plans remains available.
+- Added `tests/test_hole_strategy.py` and extended `scripts/viewer-smoke.mjs`. Ran `.venv/bin/python -m pytest tests/test_hole_strategy.py -q` (4 passed). The first full run found the old T14 blocked assertion. Updated that roadmap check to expect the completed human review.
+- Ran `simulate_hole` from Python for holes 1–18 with the default golfer, calm wind and execution seed 7 per hole. All 18 finished. Checked every subsequent launch against the previous rest, drop or replay and serialized with strict JSON. This is one scenario per hole. It does not measure scoring improvement.
+- In `viewer`, `npm test` passed 159 tests and `npm run build` passed with the existing main chunk warning (1.27 MB). Ran `node scripts/viewer-smoke.mjs` on desktop and at 390 × 844. Checked aim and finish markers, selecting the approach, alternatives, a new draw, clearing stale results after wind edits, the previous comparison flow and Mayfield diagnostics.
+- Restarted the existing local services with `.venv/bin/python -m golfseek.dev --course sand-ridge`. Checked `curl -fsS http://localhost:5173/api/health` and posted hole 16, seed 7 to `/api/simulate-hole`. In calm conditions the chosen driver line 14° right of the pin had 1/32 wet finishes versus 25/32 for driver at the pin. The 3-wood at 15° right had 0/32, with an estimated cost about 0.08 strokes higher. These sample differences have model and sampling uncertainty.
+
+- Final `.venv/bin/python -m pytest --durations=10 -o addopts= -W default` passed 222 tests in 77.05 s. `git diff --check` passed. The roadmap parser and `overnight.assess` report 123 done, five blocked and no runnable task. Next human gate is T20. T61–T64 still require field inputs.
+
+## T127 — Fairway aim and unmapped drops
+
+Plan hole previously aimed straight at the pin by default. Choose Fairway first or Pin line per club. Compare the target ring with the simulated tee outcomes and select a numbered marker to replay a specific trial. Unknown finishes keep their actual position and incur one penalty stroke. The next shot uses the closest mapped playable point, including sand. Finder still displays the original rests. See D95.
+
+- Changed `src/golfseek/tee_aim.py`, `planner.py`, `surface_lookup.py`, `shot_api.py`, `strategy.py` and `play_server.py` for aim selection, vectorized surface checks, drops and scoring.
+- Changed `viewer/src/App.tsx`, `DecisionMap.tsx`, `modes/{PlanPanel,CaddiePanel,RoundPanel}.tsx`, `shell/ResultsDrawer.tsx`, `shot.ts`, `roundPlayDrop.ts`, `outcomes.ts` and `styles.css` for targets, shot selection, penalty feedback and continuation. Updated README, architecture, decisions, progress and tasks.
+- Added or updated `tests/test_tee_aim.py`, `tests/test_planning.py`, `viewer/src/outcomes.test.ts` and `scripts/viewer-smoke.mjs`. Checks covered the planning median, course surfaces, drop location, one-stroke accounting, next launch, missing drop and replay.
+
+### Sand Ridge tee comparison
+
+Ran `planner.compare` for each club against itself, with Pin line first and Fairway first second. The default player, zero wind, seed 7, standard putting and the new penalty rule applied to both sides. Counts below use 64 paired hole trials per row. The map uses a separate planning sample. These simulations cannot establish real scoring gains.
+
+| Hole | Club | Aim from pin | Fairways | Bunkers | Unmapped | Mean strokes |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 3-wood | 8.5° left | 14 → 39 | 8 → 3 | 6 → 2 | 4.30 → 3.86 |
+| 1 | 2-iron | 9.5° left | 12 → 43 | 5 → 5 | 9 → 1 | 4.41 → 3.91 |
+| 1 | Driver | 4.5° left | 13 → 14 | 0 → 2 | 5 → 4 | 3.84 → 3.89 |
+| 10 | 3-wood | 9° right | 10 → 40 | 4 → 1 | 18 → 2 | 4.79 → 4.28 |
+| 10 | 2-iron | 7° right | 14 → 47 | 13 → 1 | 6 → 1 | 4.81 → 4.48 |
+| 10 | Driver | 6° right | 4 → 19 | 2 → 0 | 29 → 8 | 4.94 → 4.25 |
+
+All trials finished except one pin-line 3-wood on 10. Means use finished trials. On 1, the 3-wood gained 0.44 strokes with a paired standard error of 0.11. The driver lost 0.05 with a standard error of 0.11. The model prioritizes landing conditions and does not guarantee a better score.
+
+A separate driver versus 2-iron run of two pairs per hole completed 36/36 pairs across all 18 holes. Only the four par 3s had a center outside fairway or green for either plan. In particular the full 2-iron on 12 and driver on 17 centered on unmapped ground. The viewer warns when a club's carry exceeds mapped pin distance and the median misses fairway and green.
+
+### Checks and next task
+
+- `.venv/bin/python -m pytest --durations=10 -o addopts= -W default` passed 218 tests in 70.13 seconds.
+- In `viewer/`, `npm test` passed 159 tests and `npm run build` passed with the existing main bundle warning (1.27 MB minified).
+- `node scripts/viewer-smoke.mjs` passed desktop and narrow Chrome checks, including the hole 1 3-wood comparison, a marked +1 drop, the short-club warning on 12, hole 10 replay and Mayfield diagnostics. `curl -fsS http://localhost:5173/api/health` returned the unverified Sand Ridge runtime.
+- `git diff --check` passed. Course, player and local data hashes matched the pre-check snapshot. `overnight.parse_tasks` and `assess` found 121 done and six blocked. There is no next runnable ID. The next human step is T14, then the independent field input gate T20 and its dependents T61–T64.
+
+## Earlier snapshot before T127 — Recovery, decisions and replay
+
+This direct user request covered the runnable queue and new comparison work. The overnight orchestrator was not started. No commits, pushes, manual map edits, new rasters or real find records were made.
+
+- T110–T113 made Finder the initial view, separated launch from find confirmation, validated observations, checked server identity and replaced the search display with ranked, clickable groups. The white ring marks a first search position. The percentages show actual simulated containment including ties. See D92.
+- T114–T116, T119, T122 and T123 measured the old paths, reused projected greens and reference speeds, skipped unnecessary candidate geometry, instanced dots and deferred relief and the planner. Real course regression writers share a temporary tee package. Existing coverage for the mapped course and terrain-only Mayfield stays in the suite.
+- T117–T118 retained selected samples and linked flight, terrain, contact and rest profiles to the viewer. Missing sample trajectories stay endpoint-only. T120–T121 updated setup and made browser verification repeatable.
+- T124–T126 compare two strategies from the same mapped tee to the current pin. Every simulated swing can be selected and replayed with its own 64-draw conditional distribution. The scorecard tee selector changes printed yards only. The provisional 2-iron and optional experimental putting model are scenario assumptions. See D93 and D94.
+
+### Field interpretation
+
+On Sand Ridge 10, seed 7, zero wind, 24 trials per plan and standard putting, the driver averaged 4.125 strokes and the 2-iron 4.708. The paired estimate favored driver by 0.583 strokes with a 0.434 standard error. All pairs finished. The 90th percentiles were 6 and 7, worst scores 10 and 8, and penalty counts 3 and 5. The driver finished on unclassified ground on 14 tee shots. These figures do not establish which club is better in the field. Check those surfaces against authorized imagery and collect actual shot and find observations before calibrating.
+
+A direct two-pair smoke run of `planner.compare` across all 18 holes finished 36/36 pairs with standard putting and 34/36 with individual putting. On hole 12 some practice rolls repeatedly went past the pin. A 12-trial follow-up finished just 5/12 trials for each plan. The coarse DEM and unmeasured green speed make this mode exploratory. Unfinished trials are excluded from means and can bias comparisons. The UI flags incomplete pairs and unclassified tee outcomes.
+
+### Measurements
+
+Local macOS 27.0.1 arm64, Python 3.12.0, NumPy 2.5.5, Shapely 2.2.0, pyproj 3.8.0. Run `python -m golfseek.benchmark --course sand-ridge --repeats 2`. Hole 1, seed 7. Times below are seconds in process, excluding server startup, HTTP and the separate profiling iteration. Cold is the first call to each workload in a shared runtime. The baseline had one warm repetition. Each of two final runs had two warm repetitions. Payloads use the JSON encoding of the first final run and can vary slightly with elapsed time.
+
+| Workload | Baseline cold / warm | Final cold / warm median | Second warm median | Final bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Pins | 5.117 / 5.405 | 0.00018 / 0.00019 | 0.00019 | 2,910 |
+| Finder, 200 completed | 3.509 / 2.942 | 1.168 / 0.948 | 0.937 | 22,242 |
+| Tee, 8 candidates × 16 | 43.904 / 41.884 | 1.317 / 0.640 | 0.634 | 2,137 |
+| Winning cloud, 200 completed | 3.046 / 3.012 | 1.129 / 1.136 | 1.124 | 176,085 |
+| 19 yd approach, 2 candidates × 16 | 11.735 / 10.683 | 0.473 / 0.061 | 0.061 | 1,442 |
+
+The initial profile spent 84.8 cumulative seconds projecting geometry. The final profile spent 3.13 s in ground-height queries, 3.09 s integrating flight and 2.24 s rolling. These categories overlap. All five timing-independent signatures matched before and after the performance-only changes. The final runs also matched each other. Added search areas and replay data changed the Finder and winner payloads. Pin and both ranking signatures remained identical. `python -m golfseek.benchmark --course mayfield` reported the missing playing map and skipped.
+
+Chrome 158.0.8127.108 on localhost, 1440 × 960 window and 390 × 844 emulation. One cold-profile Sand Ridge run went from 1,490 ms to 608 ms to first WebGL draw, a proxy for map availability. The initial JS grew from 1,252,431 to 1,271,640 bytes. The planner loads separately at about 9 kB. Deferred hillshade saves 2,096,148 initial bytes on Sand Ridge and 7,895,560 on Mayfield. Sand Ridge still loads 4,833,059 texture bytes, 11,288,160 elevation bytes and 2,822,040 mask bytes for a 1 m grid and 3 m render stride. Mayfield first draw was 806 ms on the subsequent course switch. Vite still warns about the main chunk. These local timings are indicative. Median frame intervals across the last 12 frames were 16.7 ms in both versions. Baseline draws went from 21 to 222 with search. The new scene used 16 before search and 22/23 with search dots off/on. This reduces draw calls without establishing a frame-rate gain.
+
+### Files and checks
+
+- Python changes span `pyproject.toml`, `src/golfseek/{areas,ballistics,benchmark,features_holes,lie,localize,monte_carlo,pins,planner,play_server,player,putting,shot_api}.py`, `tests/conftest.py`, `tests/test_{assumed_shot,planning,play_api,tee_shots}.py` and `tests/fixtures/browser-split.py`. The viewer changes cover App, Terrain, DecisionMap, OutcomePanel, courseHealth, outcomes and tests, roundCamera, shot, shotOverlay, styles, FinderPanel, PlanPanel, ShotLabPanel, ResultsDrawer, StatusDot and TopBar. Added `scripts/viewer-smoke.mjs`. Updated README, ARCHITECTURE, DECISIONS, TASKS and this file.
+- `python -m golfseek.publish --course sand-ridge` and `python -m golfseek.publish --course mayfield` linked 12 and 7 files. Verified both manifests against binary lengths and checked both configs. `cmp courses/sand-ridge/features-manual.geojson viewer/public/courses/sand-ridge/features.geojson` passed. `python -m golfseek.dev --course sand-ridge` started the two local services. `curl -fsS http://localhost:5173/api/health` returned Sand Ridge 1742 × 1620, spacing 1 m, verified false.
+- `python -m pytest tests/test_sampling_parity.py tests/test_localize.py` passed 7 tests. `python -m pytest --durations=10 -o addopts= -W default` passed 209 tests twice in 52.41 s and 51.24 s after closing the HTTP fixture socket. The slowest remaining checks exercise deterministic and bimodal legacy Monte Carlo. Compared SHA-256 lists for 27 JSON, GeoJSON and GeoPackage files under courses, players, data/local and data/processed before and after. No changes.
+- In viewer, `npm run test:parity` passed 3 tests, `npm test` passed 157 tests and `npm run build` passed. From the root, `node scripts/viewer-smoke.mjs` exercised real aiming, club selection, Finder, a failed search, isolated save and rejection, split test-only areas, height controls, deferred terrain, comparisons, replay, history and course mismatch. Checked desktop and narrow screenshots. `git diff --check` and the roadmap parser were run before handoff.
+
+## Earlier handoff
+
+## T109 · Ball Finder from the selected launch
+
+The queue had 102 completed tasks and six human gates. No separate next steps folder was present in the checkout or local Git history. The roadmap in `docs/TASKS.md` now includes T109–T123. The working branch has existing commits despite the historical B5 note. No commits, pushes or blocker changes were made.
+
+The viewer had an empty public course directory. Republished the two existing processed packages locally. Sand Ridge has a 1742 × 1620 grid at 1 m, 157 manual features, 18 course shots and 22 tee/second-shot records with no missing holes. Viewer features match the hand export byte for byte. Mayfield has terrain only. Both configs and both published manifests remain unverified.
+
+Finder now weights the raw cloud before building display bands. The map can draw a search without a prior shot, including when Shot Lab is set to Stored. Finder has its own drawer and color legend. Changing inputs hides stale results. A late pin response no longer replaces an active search aim. See D91.
+
+### Files changed
+
+- `src/golfseek/shot_api.py`, `src/golfseek/localize.py`, `tests/test_localize.py`
+- `viewer/src/App.tsx`, `viewer/src/Terrain.tsx`, `viewer/src/finder.ts`, `viewer/src/finder.test.ts`, `viewer/src/modes/FinderPanel.tsx`, `viewer/src/shot.ts`, `viewer/src/shotOverlay.tsx`, `viewer/src/styles.css`
+- `docs/TASKS.md`, `docs/DECISIONS.md`, `docs/PROGRESS.md`
+
+### Checks and measurements
+
+Commands below used the repository virtual environment. The baseline sandbox run could not bind the localhost HTTP test. The API tests and full rerun with loopback access passed.
+
+- `python -m golfseek.publish --course sand-ridge` and `python -m golfseek.publish --course mayfield` linked 12 and 7 files respectively.
+- `python -m pytest tests/test_play_api.py -q` passed 4 tests. `python -m pytest tests/test_localize.py tests/test_dispersion.py -q` passed 12, including translation, split and empty searches.
+- `python -m pytest --durations=10 -o addopts=` passed 193 tests in 254.63 s. Course and tee shot generation took 81.62 s and 67.63 s. These tests write processed shot files. There were 33,261 Shapely deprecation warnings from `features_holes.py:132`.
+- `cd viewer && npm test && npm run build` passed 149 tests and the TypeScript/Vite build. Vite warned about the 1,252 kB minified JS chunk (359 kB gzip).
+- Called `find_response` with Sand Ridge hole 1, first stored tee and aim, driver, seed 1 and 200 requested draws. The 50% band changed from 1,579–1,609 yd to 265–286 yd. The center stayed 247.51 m from the tee. Every landing and rest vertex matched its launch-relative radius within 0.002 m after rounding. This checks geometry only.
+- Ran `node /private/tmp/golfseek-finder-check.mjs` as a temporary headless Chrome check of the production build on localhost. From a fresh page, use Shot Lab → Use tee → Ball Finder → Search region before pins arrive. Confirm both bands persist, change Started to Left to clear stale results, then return to Shot Lab and check the stored path. Inspected the screenshot. Pin loading finished around 10 s after navigation on this run. T121 tracks a repeatable browser test.
+- `git diff --check` and the `overnight.parse_tasks` / `assess` check passed. The next task is T110. No overnight agent was launched.
+
+## Previous session · 2026-12-07
+
+### Playing surface and simulator
 
 Sand Ridge holes 1–18 are on `features-manual.geojson`. `verified` stays false. A wedge inside its max carry is flown at the yards that remain, not at a full swing. AI Caddie shows that landing and lets you click a rest to play it. The round walks holes 1–18 with the same recommendation and an assumed putt once the ball is on the green.
 
-## Verified this session
+### Previous verification
 
 - `python -m golfseek.playing export-manual --course sand-ridge` wrote 157 features, with tee, fairway, green, and rough on every hole.
 - `python -m golfseek.holes_index --course sand-ridge` reported 18 numbered fairways.
 - `python -m golfseek.tee_shot_carry --course sand-ridge` wrote 22 stored shots and no missing holes. `python -m golfseek.assumed_shot --course sand-ridge --shots` wrote 18 shots and no missing holes.
 - `python -m golfseek.publish --course sand-ridge` updated the viewer course files. The shot server must be restarted to load the new polygons and routes.
 
-## Files
+### Previous files
 
 `src/golfseek/strategy.py`, `src/golfseek/player.py`, `src/golfseek/shot_api.py`, `src/golfseek/monte_carlo.py`, `viewer/src/App.tsx`, `viewer/src/shotOverlay.tsx`, `viewer/src/modes/CaddiePanel.tsx`, `viewer/src/modes/GolferFields.tsx`, `viewer/src/modes/RoundPanel.tsx`, `tests/test_strategy.py`, `tests/test_player_limits.py`, `tests/test_dispersion.py`, `docs/DECISIONS.md`.
 
-## Checks
+### Previous checks
 
 `python3 -m pytest tests/test_strategy.py tests/test_player_limits.py tests/test_dispersion.py -q` passed. `cd viewer && npx tsc --noEmit` passed. From 19 yards short of the hole 8 pin, with 5-iron yards also in the request, the recommendation was a sand wedge aimed at 19 yards. A short cloud from that request had a median carry of about 15 yards. Each caddie and round shot keeps its path, so the hole can be clicked through afterwards.
 
@@ -25,10 +144,8 @@ Sand Ridge holes 1–18 are on `features-manual.geojson`. `verified` stays false
 
 Phone, video, and drone work stay blocked (T20, T61–T64). Extent confirmation stays blocked (T14). Putting is still an assumed 1 or 2 putts, not a green read. The ballistic coefficients, lie scales, and miss tendencies are not calibrated to a launch monitor. Pins are placed markers, not the club's pin sheet.
 
-## Next task
-
-Restart the shot server, open a hole, click a lie, and Simulate. Move a pin on the green if you want the target off center. Create `STOP` in the repo root to halt overnight runs. Do not create the initial git commit from an agent session.
-
 ## Handoff
 
 Start both processes with `python -m golfseek.dev --course sand-ridge`. Diagnostics stay behind Settings. Simulate draws a dispersion cloud with a new seed. The highlighted path is the sample nearest the median carry.
+
+Create `STOP` in the repo root to halt overnight runs. Keep the human gates in `docs/BLOCKERS.md` intact.

@@ -1,3 +1,5 @@
+import { dropLabel } from "../outcomes";
+import { SurfaceBar } from "../OutcomePanel";
 import { metersToYards } from "../geo";
 import type { HoleShotCloud, HoleShotResult } from "../shot";
 
@@ -7,25 +9,45 @@ function yards(meters: number | null | undefined): string {
 }
 
 export function ResultsDrawer({
+  label,
   shot,
   cloud,
   comparisons,
   busy,
 }: {
+  label?: string;
   shot: HoleShotResult | null;
   cloud: HoleShotCloud | null;
   comparisons: { label: string; shot: HoleShotResult }[];
   busy: boolean;
 }) {
   if (!shot && !cloud && comparisons.length === 0) return null;
+  const roll = shot?.model === "practice_putt";
   const counts = cloud?.surface_mix?.counts;
   const completed = cloud?.trajectory_count_completed || 0;
-  const rate = (name: string) => (counts && completed ? `${Math.round(((counts[name] || 0) / completed) * 100)}%` : null);
+  const rate = (name: string) =>
+    counts && completed ? `${Math.round(((counts[name] || 0) / completed) * 100)}%` : null;
   return (
     <section className="results-drawer" aria-live="polite">
-      <h2>{busy ? "Simulating" : "Result"}</h2>
+      <h2>{busy ? "Simulating" : (label ?? "Result")}</h2>
+      {label && counts && (
+        <div className="drawer-outcomes">
+          <small>
+            {roll && completed
+              ? `Holed ${(((counts.holed ?? 0) * 100) / completed).toFixed(1)}% · `
+              : "Modeled finishes · "}
+            {completed} draws from this lie
+          </small>
+          <SurfaceBar counts={counts} />
+        </div>
+      )}
+      {shot?.rest.surface_class === "unknown" && shot.drop !== undefined && (
+        <p className="risk-note">{dropLabel(shot)}</p>
+      )}
       {shot?.limit_exceeded && (
-        <p className="warn">This shot passes the player's maximum. The drawn path is the full result, not a cut-off line.</p>
+        <p className="warn">
+          This shot passes the player's maximum. The drawn path is the full result, not a cut-off line.
+        </p>
       )}
       {shot?.warnings?.slice(0, 2).map((warning) => (
         <p key={warning} className="note">
@@ -35,16 +57,16 @@ export function ResultsDrawer({
       {shot && (
         <dl className="results-drawer__metrics">
           <div>
-            <dt>Carry</dt>
-            <dd>{yards(shot.carry_m)}</dd>
+            <dt>{roll ? "Putt" : "Carry"}</dt>
+            <dd>{roll ? "Practice" : yards(shot.carry_m)}</dd>
           </div>
           <div>
             <dt>Total</dt>
-            <dd>{yards(shot.total_m ?? shot.carry_m)}</dd>
+            <dd>{roll ? shot.total_m?.toFixed(2) + " m" : yards(shot.total_m ?? shot.carry_m)}</dd>
           </div>
           <div>
             <dt>Remaining</dt>
-            <dd>{yards(shot.distance_remaining_m)}</dd>
+            <dd>{roll ? shot.distance_remaining_m?.toFixed(2) + " m" : yards(shot.distance_remaining_m)}</dd>
           </div>
           <div>
             <dt>Apex</dt>
@@ -60,7 +82,7 @@ export function ResultsDrawer({
           </div>
         </dl>
       )}
-      {cloud && (
+      {cloud && !label && (
         <p className="note">
           {completed} draws{cloud.seed != null ? `, seed ${cloud.seed}` : ""}. Carry {yards(cloud.carry_m?.p50)} median
           {cloud.carry_m ? ` (${yards(cloud.carry_m.p10)}–${yards(cloud.carry_m.p90)})` : ""}.

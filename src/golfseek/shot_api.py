@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+import math
 from typing import Any
 
 from shapely.geometry import Point
 
+from golfseek.areas import search_areas
 from golfseek.features_holes import numbered_fairway_union
 from golfseek.lie import apply_lie, lie_spec
 from golfseek.localize import condition_cloud, confirm_find
@@ -23,6 +25,7 @@ from golfseek.player import (
 )
 from golfseek.scorecard import load_scorecard, yardage_report
 from golfseek.strategy import build_candidates, recommend
+from golfseek.tee_aim import choose_tee_line
 
 
 def _local(runtime: Any, easting: float, northing: float) -> tuple[float, float]:
@@ -33,6 +36,22 @@ def _ground(runtime: Any, x_m: float, z_m: float) -> tuple[float, float]:
     easting = runtime.grid.origin_center_x + float(x_m)
     northing = runtime.grid.origin_center_y - float(z_m)
     return float(easting), float(northing)
+
+
+def playable_drop(runtime: Any, easting: float, northing: float) -> dict[str, Any] | None:
+    """Apply the local unmapped-ground rule at the final rest, never in flight."""
+    from golfseek.sample import sample_height
+
+    point = runtime.lookup.nearest_playable(easting, northing)
+    if point is None:
+        return None
+    east, north, surface = point
+    height = sample_height(runtime.elevation, runtime.valid, runtime.grid, east, north)
+    if height is None:
+        return None
+    x, z = _local(runtime, east, north)
+    return dict(easting=east, northing=north, local_x_m=x, local_z_m=z, surface_class=surface, elevation_m=height,
+                distance_m=math.hypot(east-easting, north-northing))
 
 
 def _player(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
@@ -54,7 +73,7 @@ def _course_crs(runtime: Any) -> str:
 
 
 def _pin_xy(runtime: Any, hole: int) -> tuple[float, float] | None:
-    return pin_position(runtime.features, int(hole), root=runtime.root, horizontal_crs=_course_crs(runtime))
+    return pin_position(runtime.features, int(hole), root=runtime.root, horizontal_crs=_course_crs(runtime), greens=getattr(runtime, "greens", None))
 
 
 def _remaining_m(runtime: Any, hole: int | None, easting: float, northing: float) -> float | None:
@@ -66,14 +85,14 @@ def _remaining_m(runtime: Any, hole: int | None, easting: float, northing: float
     return float(Point(easting, northing).distance(Point(pin[0], pin[1])))
 
 
-def _public_shot(runtime: Any, raw: dict[str, Any], body: dict[str, Any], *, club: dict[str, Any] | None) -> dict[str, Any]:
+def _public_shot(runtime: Any, raw: dict[str, Any], body: dict[str, Any], *, club: dict[str, Any] | None, pin=None) -> dict[str, Any]:
     start_e = float(body["easting"])
     start_n = float(body["northing"])
     start_x, start_z = _local(runtime, start_e, start_n)
     land_e, land_n = _ground(runtime, raw["first_contact"]["x"], raw["first_contact"]["z"])
     rest_e, rest_n = _ground(runtime, raw["rest"]["x"], raw["rest"]["z"])
     hole = body.get("hole")
-    remaining = _remaining_m(runtime, int(hole) if hole else None, rest_e, rest_n)
+    remaining = math.dist(pin, (rest_e, rest_n)) if pin else _remaining_m(runtime, int(hole) if hole else None, rest_e, rest_n)
     return {
         **raw,
         "model_id": "ballistic",
@@ -159,15 +178,15 @@ def _apply_range_entry(club: dict[str, Any], entry: dict[str, Any]) -> dict[str,
         if entry.get(key) is None:
             continue
         value = float(entry[key])
-        if value <= 0:
+        if not math.isfinite(value) or value <= 0:
             raise ValueError(f"{key} must be positive")
         updated[key] = value
     for key in _PATTERN_KEYS:
         if entry.get(key) is None:
             continue
         value = float(entry[key])
-        if value < 0:
-            raise ValueError(f"{key} must be zero or positive")
+        if not math.isfinite(value) or value < 0 or (key == "mishit_probability" and value > 1):
+            raise ValueError(f"{key} is out of range")
         updated[key] = value
     if float(updated.get("max_carry_yd") or 0) < float(updated.get("typical_carry_yd") or 0):
         raise ValueError("max carry must be at least the typical carry")
@@ -233,11 +252,21 @@ def save_player_ranges(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
     return player
 
 
+def flight_club(player, club_id):
+    club = club_by_id(player, club_id)
+    if club is None and club_id == "iron2":
+        # Optional comparison preset. Keep the saved bag and caddie candidates intact.
+        return dict(id="iron2", name="2-iron", typical_carry_yd=230, typical_total_yd=244,
+                    max_carry_yd=240, max_total_yd=255, lateral_std_yd=12, carry_std_yd=9,
+                    spin_rpm=3500, launch_angle_deg=12, mishit_probability=0.10, source="stated")
+    return club
+
+
 def ballistic_shot(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
     from golfseek.ballistics import simulate_ballistic_shot
 
     player = _player(runtime, body)
-    club = club_by_id(player, body.get("club_id")) or club_by_id(player, "driver")
+    club = flight_club(player, body.get("club_id")) or club_by_id(player, "driver")
     if club is None:
         raise ValueError("no club is available on this player")
     club = apply_club_ranges(club, body)
@@ -279,6 +308,8 @@ def ballistic_shot(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
     raw["warnings"] = warnings + list(raw.get("warnings") or [])
     raw = mark_distance_limit(raw, club, mode)
     shot = _public_shot(runtime, raw, body, club=club)
+    if shot["rest"]["surface_class"] == "unknown":
+        shot["drop"] = playable_drop(runtime,shot["rest"]["easting"],shot["rest"]["northing"])
     shot["warnings"] = raw["warnings"]
     shot["limit_exceeded"] = raw["limit_exceeded"]
     shot["mode"] = raw["mode"]
@@ -303,12 +334,30 @@ def _swing_speeds(player: dict[str, Any], club: dict[str, Any], body: dict[str, 
     return apply_distance_tendency(club, speeds, float(miss.get("distance_bias_yd") or 0.0), intended, club_max)
 
 
-def ballistic_cloud(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
-    player = _player(runtime, body)
-    club = club_by_id(player, body.get("club_id")) or club_by_id(player, "driver")
+def miss_settings(player, body):
+    """Resolve transient golfer edits, including replay of the original settings."""
+    saved = player.get("miss") or {}
+    edits = body.get("miss", {})
+    if not isinstance(edits, dict):
+        raise ValueError("Check golfer miss settings.")
+    defaults = dict(lateral_bias_yd=0, distance_bias_yd=0, execution_rate=0.7)
+    values = {k: float(edits.get(k, saved.get(k, v))) for k, v in defaults.items()}
+    if not all(map(math.isfinite, values.values())) or not 0 <= values["execution_rate"] <= 1:
+        raise ValueError("Check golfer miss settings.")
+    return values
+
+
+def _sample_cloud(
+    runtime: Any, body: dict[str, Any], *, scoring=False, player=None
+) -> tuple[dict[str, Any], dict[str, Any], list[str]]:
+    """Keep local launch coordinates with the raw draws until weighting is complete."""
+    player = player or _player(runtime, body)
+    club = flight_club(player, body.get("club_id")) or club_by_id(player, "driver")
     if club is None or club.get("flight") == "not_modeled":
         raise ValueError("dispersion needs a full-swing club")
     club = apply_club_ranges(club, body)
+    if "miss" in body:
+        player = {**player, "miss": miss_settings(player, body)}
     speeds = _swing_speeds(player, club, body)
     if speeds is None:
         raise ValueError("this club has no reference speed")
@@ -328,6 +377,8 @@ def ballistic_cloud(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
     env = _environment(body)
     cloud = sample_dispersion(
         player_club=club,
+        profile_spread=body.get("profile_spread") is True,
+        scoring=scoring,
         speeds=speeds,
         aim_azimuth_deg=float(body["aim_azimuth_deg"]),
         intended_carry_yd=max(5.0, intended + float(miss.get("distance_bias_yd") or 0.0)),
@@ -344,10 +395,28 @@ def ballistic_cloud(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
         spin_axis_tilt_deg=float(body.get("spin_axis_tilt_deg") or 0.0),
         **env,
     )
+    return cloud, club, lie_warnings
+
+
+def ballistic_cloud(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
+    cloud, club, lie_warnings = _sample_cloud(runtime, body)
     payload = dispersion_payload(cloud, float(body["aim_azimuth_deg"]))
     payload["club_id"] = club["id"]
     payload["hole"] = body.get("hole")
     payload["rows"] = cloud["rows"]
+    payload["areas"] = search_areas(cloud["rows"], cloud["launch_x_m"], cloud["launch_z_m"],
+                                    float(body["aim_azimuth_deg"]))
+    payload["path_indexes"] = [i for i, row in enumerate(cloud["rows"]) if row["trajectory"]]
+    payload["highlight_index"] = cloud.get("highlight_index")
+    # Keep original sample coordinates and surfaces for history and percentages.
+    payload["drops"] = {
+        i: playable_drop(runtime, *_ground(runtime, row["rest_x"], row["rest_z"]))
+        for i, row in enumerate(cloud["rows"]) if row["surface"] == "unknown"
+    }
+    payload["sample_launches"] = [
+        dict(speed_m_s=row["launch"]["ball_speed_m_s"], launch_angle_deg=row["launch"]["launch_angle_deg"],
+             aim_azimuth_deg_from_east=row["launch"]["aim_azimuth_deg"]) for row in cloud["rows"]
+    ]
     raw = cloud.get("highlight_raw")
     if raw:
         mode = "unrestricted" if body.get("mode") == "unrestricted" else "player"
@@ -359,7 +428,10 @@ def ballistic_cloud(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
         highlight["warnings"] = raw["warnings"]
         highlight["limit_exceeded"] = raw["limit_exceeded"]
         highlight["mode"] = raw["mode"]
-        highlight["seed"] = seed
+        highlight["sample_index"] = cloud.get("highlight_index")
+        if highlight["rest"]["surface_class"] == "unknown":
+            highlight["drop"] = payload["drops"].get(highlight["sample_index"])
+        highlight["seed"] = cloud["seed"]
         payload["highlight"] = highlight
     return payload
 
@@ -428,6 +500,16 @@ def strategy_response(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
     count = min(40, max(8, int(body.get("count") or 16)))
     seed = int(body.get("seed") or 7)
 
+    # On the tee, evaluate one risk-aware line per full-swing club. Reuse the
+    # winning probe for scoring. Keep partial wedges and non-tee play unchanged.
+    from_tee = runtime.resolve(*_local(runtime, start_e, start_n)) == "tee"
+    if from_tee:
+        distinct = {}
+        for candidate in candidates:
+            key = candidate["club_id"], candidate.get("carry_target_yd")
+            distinct.setdefault(key, candidate)
+        candidates = list(distinct.values())
+
     def sample(candidate: dict[str, Any]) -> list[dict[str, Any]]:
         request = dict(body)
         request["club_id"] = candidate["club_id"]
@@ -437,14 +519,39 @@ def strategy_response(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
             request["carry_target_yd"] = candidate["carry_target_yd"]
         request["count"] = count
         request["seed"] = seed
-        cloud = ballistic_cloud(runtime, request)
+        if from_tee and candidate.get("carry_target_yd") is None:
+            probes = {}
+
+            def probe(aim):
+                probes[aim] = _sample_cloud(runtime, dict(request, aim_azimuth_deg=aim),
+                                            scoring=True, player=player)[0]["rows"]
+                return probes[aim]
+
+            line = choose_tee_line(runtime, int(hole), (start_e, start_n),
+                                   (targets[0]["easting"], targets[0]["northing"]),
+                                   candidate["club_id"], "fairway", 0, probe,
+                                   count=count, seed=seed)
+            candidate["aim_azimuth_deg"] = line["aim_azimuth_deg"]
+            rows = probes[line["aim_azimuth_deg"]]
+            if line["target"]:
+                target = line["target"]
+                east, north = _ground(runtime, target["x"], target["z"])
+                candidate.update(target_label=target["surface"] + " landing zone",
+                                 target_easting=east, target_northing=north,
+                                 target_distance_m=math.hypot(start_e-east, start_n-north))
+        else:
+            rows = _sample_cloud(runtime, request, scoring=True, player=player)[0]["rows"]
         samples = []
-        for row in cloud.get("rows") or []:
+        for row in rows:
             rest_e, rest_n = _ground(runtime, row["rest_x"], row["rest_z"])
-            remaining = _remaining_m(runtime, int(hole) if hole else None, rest_e, rest_n)
-            if remaining is None:
-                remaining = max(0.0, float(candidate["target_distance_m"]) - float(row["total_m"]))
-            samples.append({"surface": row["surface"], "distance_remaining_m": remaining})
+            outcome = {"surface": row["surface"]}
+            if row["surface"] == "unknown":
+                drop = playable_drop(runtime, rest_e, rest_n)
+                if drop:
+                    rest_e, rest_n = drop["easting"], drop["northing"]
+                    outcome["drop_surface"] = drop["surface_class"]
+            outcome["distance_remaining_m"] = math.hypot(rest_e - targets[0]["easting"], rest_n - targets[0]["northing"])
+            samples.append(outcome)
         return samples
 
     preference = str(body.get("preference") or "balanced")
@@ -454,23 +561,21 @@ def strategy_response(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def validate_carry(body):
+    low, high = body.get("carry_min_yd"), body.get("carry_max_yd")
+    for value in (low, high):
+        if value is not None and (isinstance(value, bool) or not math.isfinite(float(value)) or float(value) < 0):
+            raise ValueError("Use nonnegative, finite carry distances.")
+    if low is not None and high is not None and float(low) > float(high):
+        raise ValueError("Minimum carry exceeds maximum carry.")
+
+
 def find_response(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
+    validate_carry(body)
     request = dict(body)
     request["count"] = min(2000, max(20, int(body.get("count") or 200)))
-    cloud = ballistic_cloud(runtime, request)
-    payload = condition_cloud(
-        {
-            "rows": cloud["rows"],
-            "seed": cloud["seed"],
-            "trajectory_count_requested": cloud["trajectory_count_requested"],
-            "trajectory_count_completed": len(cloud["rows"]),
-            "elapsed_s": cloud["elapsed_s"],
-            "dt_s": cloud["integration_dt_s"],
-            "note": cloud["note"],
-        },
-        body,
-        float(body["aim_azimuth_deg"]),
-    )
+    cloud, club, _ = _sample_cloud(runtime, request, scoring=True)
+    payload = condition_cloud(cloud, body, float(body["aim_azimuth_deg"]))
     center = payload.get("search_center_local")
     if center:
         center_e, center_n = _ground(runtime, center["x"], center["z"])
@@ -478,7 +583,7 @@ def find_response(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
         payload["distance_to_search_m"] = (
             (center_e - float(body["easting"])) ** 2 + (center_n - float(body["northing"])) ** 2
         ) ** 0.5
-    payload["club_id"] = cloud.get("club_id")
+    payload["club_id"] = club["id"]
     payload["hole"] = body.get("hole")
     return payload
 
@@ -486,7 +591,19 @@ def find_response(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
 def confirm_response(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
     if "easting" not in body or "northing" not in body:
         raise ValueError("missing easting, northing")
+    from golfseek.sample import sample_height
+
+    if body.get("course_id", runtime.course_id) != runtime.course_id:
+        raise ValueError("The selected course has changed.")
+    east, north = float(body["easting"]), float(body["northing"])
+    if not all(map(math.isfinite, (east, north))) or sample_height(
+        runtime.elevation, runtime.valid, runtime.grid, east, north
+    ) is None:
+        raise ValueError("Pick a point on valid terrain.")
+    if body.get("request") is not None:
+        validate_carry(body["request"])
     record = dict(body)
+    record["surface"] = runtime.resolve(*_local(runtime, east, north))
     record["course_id"] = runtime.course_id
     return confirm_find(runtime.root, record)
 

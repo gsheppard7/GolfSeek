@@ -94,6 +94,28 @@ def test_recommendation_changes_when_the_ball_moves():
     assert near_pick != far_pick
 
 
+def test_pitches_through_the_58_use_only_the_58():
+    player = load_player()
+
+    def clubs_for(yards: float) -> set[str]:
+        distance_m = yards * 0.9144
+        candidates = build_candidates(
+            player,
+            start_easting=0,
+            start_northing=0,
+            aim_azimuth_deg=0,
+            targets=[{"label": "pin", "easting": distance_m, "northing": 0}],
+        )
+        return {item["club_id"] for item in candidates}
+
+    assert clubs_for(5) == {"lob_wedge"}
+    assert clubs_for(40) == {"lob_wedge"}
+    assert clubs_for(105) == {"lob_wedge"}
+    longer = clubs_for(115)
+    assert "lob_wedge" not in longer
+    assert "sand_wedge" in longer
+
+
 def test_nineteen_yards_is_a_partial_wedge():
     distance_m = 19 * 0.9144
     candidates = build_candidates(

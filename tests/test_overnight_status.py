@@ -7,14 +7,14 @@ from overnight import assess, parse_tasks
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_real_roadmap_has_no_runnable_agent_tasks_after_t33():
+def test_real_roadmap_respects_completed_extent_review_and_field_gates():
     tasks = parse_tasks((ROOT / "docs" / "TASKS.md").read_text(encoding="utf-8"))
     report = assess(tasks)
     assert report.kind in {"run", "blocked"}
     by_id = {task.id: task for task in tasks}
     assert by_id["T33"].status == "done"
     assert by_id["T60"].status == "done"
-    assert by_id["T14"].status == "blocked"
+    assert by_id["T14"].status == "done"
     assert by_id["T20"].status == "blocked"
     assert by_id["T61"].status == "blocked"
     assert by_id["T64"].status == "blocked"

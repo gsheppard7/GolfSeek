@@ -92,7 +92,7 @@ def test_assumed_shot_on_synthetic_grid():
     assert rest["surface_class"] in {"fairway", "bunker", "unknown"}
 
 
-def test_sand_ridge_hole_one_shot_when_prepared():
+def test_sand_ridge_hole_one_shot_when_prepared(shot_root):
     if not SAND_RIDGE_FEATURES.is_file():
         pytest.skip("sand-ridge features.geojson missing")
     from golfseek.features_holes import all_numbered_fairways_present
@@ -120,8 +120,8 @@ def test_sand_ridge_hole_one_shot_when_prepared():
     )
     rest = result["rest"]
     assert point_in_projected_bounds(rest["easting"], rest["northing"], grid)
-    out = write_hole_shot_result(ROOT, "sand-ridge", 1)
-    assert out == SAND_RIDGE_PROCESSED / "shot-hole-01.json"
+    out = write_hole_shot_result(shot_root, "sand-ridge", 1)
+    assert out == shot_root / "data/processed/sand-ridge/shot-hole-01.json"
     assert out.is_file()
 
 
@@ -153,7 +153,7 @@ def test_tee_assumed_shot_on_synthetic_grid():
     assert result["carry_m"] > 0
 
 
-def test_sand_ridge_shots_json_uses_tee_start_and_green_aim():
+def test_sand_ridge_shots_json_uses_tee_start_and_green_aim(shot_root, course_package):
     from golfseek.config import load_course
     from golfseek.playing import course_features_path
 
@@ -169,12 +169,11 @@ def test_sand_ridge_shots_json_uses_tee_start_and_green_aim():
     from golfseek.assumed_shot import (
         PLAYING_SHOTS_FILE_NOTE,
         load_prepared_package,
-        write_course_shots_json,
     )
 
     grid, _elev, _valid, _base, _ = load_prepared_package(SAND_RIDGE_PROCESSED)
-    out = write_course_shots_json(ROOT, "sand-ridge")
-    assert out == SAND_RIDGE_PROCESSED / "shots.json"
+    out = course_package
+    assert out == shot_root / "data/processed/sand-ridge/shots.json"
     payload = _load(out)
     assert PLAYING_SHOTS_FILE_NOTE.split(".")[0] in payload["note"]
     assert "tee polygon" in payload["note"].lower()

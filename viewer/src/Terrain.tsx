@@ -1,3 +1,4 @@
+import { DecisionMap, type DecisionLayers } from "./DecisionMap";
 import { useEffect, useMemo, useRef, type RefObject } from "react";
 import { Canvas, type ThreeEvent, useFrame, useThree } from "@react-three/fiber";
 import { Line, OrbitControls } from "@react-three/drei";
@@ -5,7 +6,6 @@ import * as THREE from "three";
 import {
   buildFeatureGeometry,
   filterSurfacePolygonsForHoleView,
-  parseFeatureCollection,
   pickSurfacePolygon,
   SURFACE_COLORS,
   type HoleOverlaySelection,
@@ -110,7 +110,7 @@ function CameraRig({
   orbitNudge: OrbitKeyboardCommand | null;
   compassRef: RefObject<HTMLButtonElement | null>;
 }) {
-  const { camera, controls } = useThree();
+  const { camera, controls, size } = useThree();
   const replay = useRef(0);
   useEffect(() => {
     if (cameraView.mode === "replay") replay.current = 0;
@@ -126,9 +126,16 @@ function CameraRig({
   useEffect(() => {
     if (cameraView.mode !== "orbit") return;
     const orbit = controls as { target: THREE.Vector3; update: () => void } | null;
-    const frame = orbitHoleBounds
-      ? holeOrbitFrame(orbitHoleBounds, topDown)
-      : courseOrbitFrame(manifest, topDown);
+    const frame = orbitHoleBounds ? holeOrbitFrame(orbitHoleBounds, topDown) : courseOrbitFrame(manifest, topDown);
+    if (orbitHoleBounds && topDown) {
+      const span = Math.max(
+        orbitHoleBounds.maxZ - orbitHoleBounds.minZ,
+        ((orbitHoleBounds.maxX - orbitHoleBounds.minX) * size.height) / Math.max(1, size.width),
+      );
+      frame.position.y =
+        Math.max(orbitHoleBounds.groundY == null ? 40 : 12, span * 1.8) + (orbitHoleBounds.groundY ?? 40);
+      frame.target.y = orbitHoleBounds.groundY ?? 0;
+    }
     camera.up.set(frame.up.x, frame.up.y, frame.up.z);
     camera.position.set(frame.position.x, frame.position.y, frame.position.z);
     camera.lookAt(frame.target.x, frame.target.y, frame.target.z);
@@ -212,13 +219,7 @@ function CameraRig({
           orbit.update();
         }
         const heading = Math.round(
-          orbitHeadingDegFromNorth(
-            orbit.target.x,
-            orbit.target.z,
-            camera.position.x,
-            camera.position.z,
-            topDown,
-          ),
+          orbitHeadingDegFromNorth(orbit.target.x, orbit.target.z, camera.position.x, camera.position.z, topDown),
         );
         const compass = compassRef.current;
         if (compass && compass.dataset.heading !== String(heading)) {
@@ -347,7 +348,8 @@ export function TerrainView({
   texture,
   exaggeration,
   topDown,
-  featuresGeoJson,
+  featurePolygons,
+  decisions,
   holeOverlaySelection,
   holeShot,
   holeShotCloud,
@@ -376,7 +378,8 @@ export function TerrainView({
   texture: THREE.Texture;
   exaggeration: number;
   topDown: boolean;
-  featuresGeoJson: unknown | null;
+  featurePolygons: ParsedFeaturePolygon[];
+  decisions: DecisionLayers;
   holeOverlaySelection: HoleOverlaySelection;
   holeShot: HoleShotResult | null;
   holeShotCloud: HoleShotCloud | null;
@@ -399,17 +402,10 @@ export function TerrainView({
   onSample: (sample: Sample, meshElevation: number, surface: SurfacePick | null) => void;
   overlayOpacity?: number;
 }) {
-  const geometry = useMemo(
-    () => buildGeometry(manifest, elevation, mask),
-    [manifest, elevation, mask],
-  );
+  const geometry = useMemo(() => buildGeometry(manifest, elevation, mask), [manifest, elevation, mask]);
   const initialFrame = useMemo(() => courseOrbitFrame(manifest, topDown), [manifest, topDown]);
   const gridBounds = useMemo(() => analysisGridBoundsXZ(manifest), [manifest]);
   const zoomLimits = useMemo(() => orbitZoomLimits(manifest, { fovDeg: 42 }), [manifest]);
-  const featurePolygons = useMemo(
-    () => (featuresGeoJson ? parseFeatureCollection(manifest, featuresGeoJson) : []),
-    [manifest, featuresGeoJson],
-  );
   const visibleFeaturePolygons = useMemo(
     () => filterSurfacePolygonsForHoleView(featurePolygons, holeOverlaySelection),
     [featurePolygons, holeOverlaySelection],
@@ -472,31 +468,40 @@ export function TerrainView({
           onFeatureClick={reportClick}
           overlayOpacity={overlayOpacity}
         />
+        <DecisionMap layers={decisions} grid={{ manifest, elevation, mask }} />
         {reviewShots.map((shot, index) => (
-          <RoundTrace key={`review-${shot.hole}-${index}`} manifest={manifest} elevation={elevation} mask={mask} shot={shot} />
+          <RoundTrace
+            key={`review-${shot.hole}-${index}`}
+            manifest={manifest}
+            elevation={elevation}
+            mask={mask}
+            shot={shot}
+          />
         ))}
-        {holeShot && (
+        {(holeShot || holeShotCloud) && (
           <ShotOverlay
             manifest={manifest}
             elevation={elevation}
             mask={mask}
             shot={holeShot}
             cloud={holeShotCloud}
+            showDots={decisions.showDots}
             landingNote={landingNote}
             onPickRest={onPickRest}
           />
         )}
         {storedTeeShot && (
-          <StoredTeeShotMarkers
-            manifest={manifest}
-            elevation={elevation}
-            mask={mask}
-            record={storedTeeShot}
-          />
+          <StoredTeeShotMarkers manifest={manifest} elevation={elevation} mask={mask} record={storedTeeShot} />
         )}
         {!holeShot &&
           roundShots.map((shot, index) => (
-            <RoundTrace key={`${shot.hole}-${index}`} manifest={manifest} elevation={elevation} mask={mask} shot={shot} />
+            <RoundTrace
+              key={`${shot.hole}-${index}`}
+              manifest={manifest}
+              elevation={elevation}
+              mask={mask}
+              shot={shot}
+            />
           ))}
         <RoundMapMarkers
           manifest={manifest}

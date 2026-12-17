@@ -123,12 +123,12 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T14 — Person confirms the Sand Ridge extent
 
-- status: blocked
+- status: done
 - priority: 80
 - depends_on: T09
 - milestone: A
 - acceptance: A person has checked all 18 holes against imagery and only then may set `verified` to true, with a note of the date and the imagery used.
-- test: Do not do this in an agent session. Leave the task blocked.
+- test: Human confirmation received 2026-12-17 for all 18 holes and plausible misses on the viewer's OSIP aerial. See B1. Only a person may change the config flag.
 
 ## T15 — Slope diagnostic on the analysis grid
 
@@ -975,3 +975,196 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 - milestone: C
 - acceptance: Dragging and zooming the orbit camera are not reset by unrelated panel updates. Entering eye height, replay, reset, or a hole frame still moves the camera on purpose. Leaving those modes returns to orbit once, not on every render.
 - test: `npm test` for the camera-command reducer. `npx tsc --noEmit` passes.
+
+## Next course of action · December 2026
+
+The first priority is a usable Ball Finder from a fresh viewer load. Then make the displayed uncertainty auditable, measure and reduce latency, and make shot review match what the golfer played. T109–T123 use the existing local packages. T14, T20 and T61–T64 retain their human gates. No task here establishes field accuracy.
+
+## T109 — Draw Ball Finder regions from the actual ball
+
+- status: done
+- priority: 830
+- depends_on: T55, T108
+- milestone: E
+- acceptance: Preserve the launch in local meters through observation weighting. Build landing and rest bands once from the weighted sample. Ball Finder shows its own rest dots and bands even with Stored selected or no prior simulated shot, without another mode's tracer, markers or results. Keep empty and stale searches distinct from real results.
+- test: Run pytest including a translated launch and a split cloud, viewer tests and build. Check a seeded Sand Ridge search against distances from its tee.
+
+## T110 — Make the search inputs and confirmation point explicit
+
+- status: done
+- priority: 840
+- depends_on: T109
+- milestone: E
+- acceptance: Show the selected club, lie and aim in Finder with controls to change club and aim. Explain missing inputs and offline state. Reject invalid or reversed carry ranges in both clients and API. Give confirmation a separate map pick that leaves the launch and observation intact. Save only after an explicit confirmation, with the original inputs, seed, course and picked point in local storage.
+- test: Exercise a changed club, invalid ranges, no pick, a successful pick and a rejected save in viewer tests and pytest using a temporary finds file. Run the viewer build.
+
+## T111 — Check that viewer and server are on the same course
+
+- status: done
+- priority: 850
+- depends_on: T109
+- milestone: B
+- acceptance: Compare health course ID and grid with the loaded manifest before enabling simulation, pin edits or find saves. Show the mismatch and a way to retry. Keep terrain browsing available offline and on terrain-only Mayfield. Discard responses from a previous course.
+- test: Mock matching, offline, delayed and mismatched health replies in viewer tests. Build and check Mayfield against a Sand Ridge server without writing data.
+
+## T112 — Report observed sample coverage and split search areas
+
+- status: done
+- priority: 860
+- depends_on: T109
+- milestone: E
+- acceptance: Distinguish completed trajectories from weighted resamples. Give each area its share, sample count and actual fraction inside the two-dimensional outline. Handle bearings across ±180°, lateral separation and the existing distance split. Provide nested 50% and 90% sample regions for Finder, retain existing simulation bands, and flag sparse samples. Keep coverage explicitly model-based.
+- test: Pytest counts contained points on test-only skewed, tied, westbound, bimodal, sparse and empty clouds. Check invariance under translation and deterministic seeds.
+
+## T113 — Show where to search first on the terrain
+
+- status: done
+- priority: 870
+- depends_on: T112
+- milestone: E
+- acceptance: Pair each search area on the map with a ranked panel row showing share, distance range, likely surfaces and uncertainty. Highlight the selected area and fit the camera without moving the ball. Keep labels legible on narrow screens. Avoid a single midpoint between disjoint groups.
+- test: Test ranking, ties, empty results and units. Build and inspect a single-area and split-area example at desktop and narrow widths, at 1× and exaggerated height.
+
+## T114 — Measure the local simulation and viewer workload
+
+- status: done
+- priority: 880
+- depends_on: T109
+- milestone: E
+- acceptance: Add a read-only benchmark using configured tee and pin positions. Record machine, versions, seed, completed counts, cold and warm timings, payload bytes and top profile costs for Finder at 200 draws, strategy at 16 per candidate and a winning cloud. Record /api/pins time, initial script bytes, viewer load, frame time and draw calls with and without dots. Report repeat counts and median. Skip missing packages clearly.
+- test: Run on Sand Ridge twice, compare seeded outputs excluding timing fields and verify no round, pin or finds files changed. Unit-test the summary without wall-clock thresholds.
+
+## T115 — Remove redundant work from caddie scoring
+
+- status: done
+- priority: 890
+- depends_on: T122
+- milestone: E
+- acceptance: Resolve the pin once per recommendation and avoid computing unused display paths and percentile polygons for candidates. Respect moved pins on the next request. Preserve sampled rests, scores, exclusions, order, partial wedges and the full winning visualization.
+- test: Compare fixed-seed rankings and cost components before and after on a tee and a short approach. Test pin changes, run pytest and repeat T114 with identical counts.
+
+## T116 — Batch cloud dots and avoid reprojecting unchanged polygons
+
+- status: done
+- priority: 900
+- depends_on: T114
+- milestone: C
+- acceptance: Use one instanced draw for visible rests and preserve the original sample index when picking a subsampled dot. Reuse parsed geometry across unrelated panel changes. Keep grid heights and click coordinates independent of exaggeration.
+- test: Test index mapping above and below the display cap, changing holes and clearing the cloud. Run viewer tests, build and compare draw calls and frame times with T114.
+
+## T117 — Replay the selected rest in caddie and round history
+
+- status: done
+- priority: 910
+- depends_on: T109
+- milestone: E
+- acceptance: Keep the chosen sample identity, carry, surface and endpoint in each history row. When the chosen rest differs from the median, show its own trajectory if available or an explicitly labeled endpoint only. Keep the next start, penalties, review drawer and selected hole consistent. Reviewing an old cloud must never play an index from a different cloud.
+- test: Force a non-highlight pick, a water replay, an unavailable trajectory and an unfinished hole. Check labels, coordinates and scoring in viewer tests, then build.
+
+## T118 — Compare landing and rollout on a terrain profile
+
+- status: done
+- priority: 920
+- depends_on: T117
+- milestone: E
+- acceptance: Add an optional along-shot elevation profile for a selected path, marking first contact, bounce and rest when supplied. Link profile hover to the map. Show nodata breaks, units and the assumed model. Hide unsupported points for endpoint-only history.
+- test: Verify a test-only incline, nodata gap, missing path and unchanged distances at different exaggerations. Run viewer tests and build.
+
+## T119 — Keep full-course regression checks repeatable
+
+- status: done
+- priority: 930
+- depends_on: T114
+- milestone: B
+- acceptance: Use pytest durations to isolate slow course generation. Keep real 18-hole checks while avoiding duplicate generation and writes to the live processed shots during tests. Document the fast fixture command and full local verification command with required assets.
+- test: Run the full suite twice with durations and compare hashes of local course and shot files before and after. Keep existing assertions for both courses.
+
+## T120 — Bring setup and architecture in line with the current package
+
+- status: done
+- priority: 940
+- depends_on: T111
+- milestone: B
+- acceptance: Update README and architecture for publish from existing processed data, the current manifest, the 18-hole hand export, terrain-only Mayfield, the local API, mode controls, and which outputs are assumed. Separate historical grid measurements from current values. Document how to diagnose missing public assets.
+- test: Follow the local setup with no downloads. Check both manifests, hand-map byte equality, health, course switching and the viewer build. Both course configs stay unverified.
+
+## T121 — Add a reproducible browser smoke check
+
+- status: done
+- priority: 950
+- depends_on: T110, T111, T113, T117
+- milestone: E
+- acceptance: Exercise a published course from a fresh load, start and aim, standalone Finder, failed search, mode change, shot review and server mismatch. Include a narrow viewport, assert visible controls and overlay changes, and keep test data out of real course and find files.
+- test: Document and run the smoke command on a local browser. Record browser, viewport sizes and results. Run viewer tests and build.
+
+## T122 — Reuse projected greens for pin requests
+
+- status: done
+- priority: 885
+- depends_on: T114
+- milestone: C
+- acceptance: Measure the cold and warm /api/pins path. Project each configured green once per course load and share that geometry for defaults and override validation. Avoid reprojecting other holes on every lookup. Replace the deprecated Shapely transform call with a supported equivalent, preserving axis order, holes and bounds. Keep pin edits visible immediately.
+- test: Compare all available Sand Ridge pins and the T114 timings before and after. Test multipart geometry, a moved pin, reset and a missing green. Run pytest with deprecation warnings visible.
+
+## T123 — Measure and reduce viewer startup cost
+
+- status: done
+- priority: 905
+- depends_on: T114
+- milestone: B
+- acceptance: Record startup bytes and time until terrain interaction, including texture and mesh costs. Defer optional diagnostics, secondary modes or unused assets where profiling shows a gain. Keep missing-course errors visible. Do not hide Vite's chunk warning by raising its threshold.
+- test: Compare cold load and first use of deferred controls against T114 on the same browser and courses. Run viewer tests and production build. Report initial and deferred bytes separately.
+
+## T124 — Compare two tee strategies through the hole
+
+- status: done
+- priority: 960
+- depends_on: T115, T122
+- milestone: E
+- acceptance: Play paired seeded trials from the mapped tee to the current green. Expose club and shot assumptions. Report completed means, relative gain with its reference, penalties, unfinished holes, score distributions and tail risk.
+- test: Run identical plans, forced water, unfinished trials and a real Sand Ridge comparison. Run pytest.
+
+## T125 — Make decisions and replay accessible on the map
+
+- status: done
+- priority: 970
+- depends_on: T113, T116, T117, T118, T124
+- milestone: E
+- acceptance: Show both colored routes together. Select any trial and each shot from a list or map. Animate its path and display simulated chances, counts and terrain context from that lie. Keep recovery and planning readily accessible.
+- test: Build and run viewer tests and browser checks on both viewport sizes. Compare hole 10 and replay an approach.
+
+## T126 — Offer experimental practice putts
+
+- status: done
+- priority: 980
+- depends_on: T125
+- milestone: E
+- acceptance: Preserve default assumed scoring. Optionally simulate and replay individual putts with the analysis terrain and explicit pace assumptions. Report holed shares and count each stroke once. Avoid field claims.
+- test: Test deterministic rolls, missing terrain, replay continuity and scores. Run the Python and viewer suites and replay a practice putt in Chrome.
+
+## T127 — Choose tee lines by club and penalize unmapped rests
+
+- status: done
+- priority: 990
+- depends_on: T126
+- milestone: E
+- acceptance: Evaluate mapped fairway width and hazards around each club's projected landing and rest locations, give driver more weight on progress, and distinguish the chosen target from an individual trial. Charge one stroke for a final rest on unknown ground and continue at the nearest mapped playable position. Preserve water replay and actual shot history.
+- test: Compare pin and automatic lines for driver, 3-wood and 2-iron on holes 1 and 10. Test nearest playable drops, penalties, next starts and replay. Run pytest, viewer tests, build and Chrome checks.
+
+## T128 — Simulate a hole with club and aim decisions from each lie
+
+- status: done
+- priority: 1000
+- depends_on: T127
+- milestone: E
+- acceptance: Select a hole, evaluate clubs and aim points using player dispersion, hazards and follow-up shots, then replay a simulated route. Replan from each resulting position. Show intended aim, alternative costs, water risk, penalties and scoring separately from the realized shots.
+- test: Check club and direction choices, golfer settings, hazard costs, replay continuity and real Sand Ridge holes. Run pytest, viewer tests, production build and desktop and narrow browser checks.
+
+## T129 — Plan one numbered shot from a picked position
+
+- status: in_progress
+- priority: 1010
+- depends_on: T128
+- milestone: E
+- acceptance: Pick a hole, ball position and stroke number in Auto shot. Use the same club and aim strategy as Auto plan, replay just that shot, account for strokes already taken and clear stale results on edits.
+- test: Check selected starts, shot numbering, penalties and invalid locations. Run pytest, viewer tests, build and desktop and narrow Chrome checks.

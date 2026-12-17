@@ -116,23 +116,24 @@ def wind_vector_m_s(wind_speed_m_s: float, wind_from_deg: float) -> np.ndarray:
 
 
 def aero_acceleration(velocity_m_s: np.ndarray, omega_rad_s: np.ndarray, wind_m_s: np.ndarray, density: float) -> np.ndarray:
-    relative = np.asarray(velocity_m_s, dtype=np.float64) - np.asarray(wind_m_s, dtype=np.float64)
-    speed = float(np.linalg.norm(relative))
-    gravity = np.array([0.0, -GRAVITY_M_S2, 0.0], dtype=np.float64)
+    # Three-component arithmetic avoids allocating multiple small arrays per step.
+    x, y, z = map(float, velocity_m_s - wind_m_s)
+    i, j, k = map(float, omega_rad_s)
+    speed = math.sqrt(x*x + y*y + z*z)
     if speed < 1e-6:
-        return gravity
+        return np.array([0.0, -GRAVITY_M_S2, 0.0])
+    spin = math.sqrt(i*i + j*j + k*k)
+    cx, cy, cz = j*z - k*y, k*x - i*z, i*y - j*x
+    magnitude = math.sqrt(cx*cx + cy*cy + cz*cz)
     area = math.pi * BALL_RADIUS_M * BALL_RADIUS_M
-    spin = float(np.linalg.norm(omega_rad_s))
-    spin_parameter = BALL_RADIUS_M * spin / speed
-    lift_coefficient = min(CL_MAX, CL_PER_SPIN * spin_parameter)
-    drag = -0.5 * density * CD * area * speed * relative
-    lift = np.zeros(3, dtype=np.float64)
-    if spin > 1e-8:
-        direction = np.cross(omega_rad_s, relative)
-        magnitude = float(np.linalg.norm(direction))
-        if magnitude > 1e-8:
-            lift = 0.5 * density * lift_coefficient * area * speed * speed * (direction / magnitude)
-    return (drag + lift) / BALL_MASS_KG + gravity
+    drag = -0.5 * density * CD * area * speed
+    lift = 0.0
+    if spin > 1e-8 and magnitude > 1e-8:
+        cl = min(CL_MAX, CL_PER_SPIN * (BALL_RADIUS_M * spin / speed))
+        lift = 0.5 * density * cl * area * speed * speed / magnitude
+    return np.array([(drag*x + lift*cx) / BALL_MASS_KG,
+                     (drag*y + lift*cy) / BALL_MASS_KG - GRAVITY_M_S2,
+                     (drag*z + lift*cz) / BALL_MASS_KG])
 
 
 def _surface_name(
@@ -192,7 +193,7 @@ def _integrate_flight(
     density: float,
     dt_s: float,
     max_time_s: float,
-    samples: list[dict[str, float]],
+    samples: list[dict[str, float]] | None,
     t0: float,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, float]:
     """Fly until the point mass crosses the analysis-grid surface. Raises on nodata."""
@@ -205,12 +206,12 @@ def _integrate_flight(
     sample_every = max(dt_s, 0.04)
     next_sample = t
     deadline = t0 + max_time_s
+    g0 = ground_height_local(elevation, valid, grid, base_elevation_m, float(p[0]), float(p[2]))
     while t < deadline:
         acceleration = aero_acceleration(v, w, wind, density)
         v_next = v + acceleration * dt_s
         p_next = p + v_next * dt_s
         w_next = w * math.exp(-dt_s / SPIN_DECAY_S)
-        g0 = ground_height_local(elevation, valid, grid, base_elevation_m, float(p[0]), float(p[2]))
         g1 = ground_height_local(elevation, valid, grid, base_elevation_m, float(p_next[0]), float(p_next[2]))
         if g0 is None or g1 is None:
             raise ValueError("trajectory left valid terrain samples; nodata is not treated as height zero")
@@ -226,11 +227,12 @@ def _integrate_flight(
             p_land[1] = g_land
             v_land = v + frac * (v_next - v)
             t_land = t + frac * dt_s
-            samples.append(_sample_record(t_land, p_land))
+            if samples is not None:
+                samples.append(_sample_record(t_land, p_land))
             return p_land, v_land, w_next, t_land
-        p, v, w = p_next, v_next, w_next
+        p, v, w, g0 = p_next, v_next, w_next, g1
         t += dt_s
-        if t + 1e-9 >= next_sample:
+        if samples is not None and t + 1e-9 >= next_sample:
             samples.append(_sample_record(t, p))
             next_sample += sample_every
     raise RuntimeError("ballistic flight exceeded max_time_s without landing")
@@ -261,6 +263,7 @@ def simulate_ballistic_shot(
     surface_class_resolver: Callable[[float, float], str] | None = None,
     dt_s: float = 0.002,
     max_bounces: int = 5,
+    record_path: bool = True,
     max_roll_distance_m: float | None = 150.0,
     max_time_s: float = 20.0,
 ) -> dict[str, Any]:
@@ -303,7 +306,7 @@ def simulate_ballistic_shot(
             density=density,
             dt_s=dt_s,
             max_time_s=max_time_s,
-            samples=samples,
+            samples=samples if record_path else None,
             t0=flight_time,
         )
         apex = max(apex, max(point["y"] for point in samples))
@@ -373,8 +376,8 @@ def simulate_ballistic_shot(
 
     carry = float(np.hypot(first_contact["x"] - launch_x_m, first_contact["z"] - launch_z_m))
     total = float(np.hypot(float(rest_position[0]) - launch_x_m, float(rest_position[2]) - launch_z_m))
-    trajectory = _thin_records(samples, 90)
-    if roll_samples:
+    trajectory = _thin_records(samples, 90) if record_path else []
+    if record_path and roll_samples:
         trajectory = _thin_records(trajectory + roll_samples, 100)
     return {
         "model": MODEL_VERSION,
@@ -409,7 +412,7 @@ def simulate_ballistic_shot(
         },
         "carry_m": carry,
         "total_m": total,
-        "apex_m": float(apex - ground),
+        "apex_m": float(apex - ground) if record_path else None,
         "flight_time_s": float(flight_time),
         "landing_angle_deg": _landing_angle_deg(first_velocity),
         "events": events,

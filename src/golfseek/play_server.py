@@ -85,6 +85,12 @@ class CourseRuntime:
             horizontal_crs=self.config.get("horizontal_crs") or "EPSG:26917",
             geometry_crs="EPSG:4326",
         )
+        from golfseek.features_holes import numbered_green_union
+
+        self.greens = {
+            h: numbered_green_union(self.features, h, horizontal_crs=self.grid.crs)
+            for h in range(1, 19)
+        }
         self.bag = load_bag(root / "courses" / course_id / "bag.json")
 
     def resolve(self, x_east: float, z_south: float) -> str:
@@ -103,6 +109,7 @@ class CourseRuntime:
                 hole,
                 horizontal_crs=crs,
                 geometry_crs="EPSG:4326",
+                lookup=self.lookup,
             )
             if start is not None:
                 easting, northing = start
@@ -134,8 +141,12 @@ def make_handler(runtime: CourseRuntime):
             self.send_header("Content-Type", "application/json")
             self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.end_headers()
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                # A more recent shot selection can cancel this pending response.
+                self.close_connection = True
 
         def do_OPTIONS(self) -> None:  # noqa: N802
             self.send_response(204)
@@ -178,7 +189,7 @@ def make_handler(runtime: CourseRuntime):
                 from golfseek.pins import pins_document
 
                 crs = runtime.config.get("horizontal_crs") or "EPSG:26917"
-                self._send(200, pins_document(runtime.features, root=runtime.root, horizontal_crs=crs))
+                self._send(200, pins_document(runtime.features, root=runtime.root, horizontal_crs=crs, greens=runtime.greens))
                 return
             if path == "/api/scorecard":
                 self._send(200, scorecard_document(runtime))
@@ -203,13 +214,14 @@ def make_handler(runtime: CourseRuntime):
                     crs = runtime.config.get("horizontal_crs") or "EPSG:26917"
                     hole = int(body["hole"])
                     if body.get("reset"):
-                        self._send(200, reset_pin(runtime.features, root=runtime.root, horizontal_crs=crs, hole=hole))
+                        self._send(200, reset_pin(runtime.features, root=runtime.root, horizontal_crs=crs, hole=hole, greens=runtime.greens))
                     else:
                         self._send(
                             200,
                             save_pin(
                                 runtime.features,
                                 root=runtime.root,
+                                greens=runtime.greens,
                                 horizontal_crs=crs,
                                 hole=hole,
                                 easting=float(body["easting"]),
@@ -232,18 +244,33 @@ def make_handler(runtime: CourseRuntime):
                         shot = ballistic_shot(runtime, body)
                     else:
                         shot = _shot(runtime, body)
+                    if shot["rest"]["surface_class"] == "unknown" and "drop" not in shot:
+                        from golfseek.shot_api import playable_drop
+                        shot["drop"] = playable_drop(runtime, shot["rest"]["easting"], shot["rest"]["northing"])
                     if body.get("record"):
                         shot["origin"] = body.get("origin") or "aimed"
                         append_round_shot(runtime.root, runtime.course_id, shot)
                     self._send(200, shot)
                 elif self.path == "/api/cloud":
                     _require_fields(body, "easting", "northing", "aim_azimuth_deg")
-                    if body.get("model") == "ballistic":
+                    if body.get("model") == "practice_putt":
+                        from golfseek.putting import putt_cloud
+                        self._send(200, putt_cloud(runtime,body))
+                    elif body.get("model") == "ballistic":
                         payload = ballistic_cloud(runtime, body)
                         payload.pop("rows", None)
                         self._send(200, payload)
                     else:
                         self._send(200, _cloud(runtime, body))
+                elif self.path == "/api/simulate-shot":
+                    from golfseek.planner import simulate_shot
+                    self._send(200, simulate_shot(runtime, body))
+                elif self.path == "/api/simulate-hole":
+                    from golfseek.planner import simulate_hole
+                    self._send(200, simulate_hole(runtime, body))
+                elif self.path == "/api/compare":
+                    from golfseek.planner import compare
+                    self._send(200, compare(runtime, body))
                 elif self.path == "/api/strategy":
                     _require_fields(body, "easting", "northing")
                     self._send(200, strategy_response(runtime, body))
