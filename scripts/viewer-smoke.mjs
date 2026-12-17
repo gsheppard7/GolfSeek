@@ -30,7 +30,7 @@ class Local(make_handler(CourseRuntime(Path.cwd(), "sand-ridge")), SimpleHTTPReq
         self.directory=str(Path.cwd() / "viewer/dist")
         SimpleHTTPRequestHandler.do_GET(self)
     def do_POST(self):
-        if self.path in ('/api/find','/api/cloud','/api/compare','/api/simulate-hole','/api/find/confirm','/api/strategy'):
+        if self.path in ('/api/find','/api/cloud','/api/compare','/api/simulate-hole','/api/simulate-shot','/api/find/confirm','/api/strategy'):
             return super().do_POST()
         self.send_error(403)
 ThreadingHTTPServer.request_queue_size=64
@@ -268,6 +268,30 @@ window.mode=v=>choose(document.querySelector('option[value=finder]').parentEleme
   await evaluate(
     "Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(speedField,'0'); speedField.dispatchEvent(new Event('input',{bubbles:true}))",
   );
+  await evaluate("clickText('Auto shot')");
+  await until("button('Simulate auto shot')?.disabled && document.querySelector('#shot-number').value==='2'");
+  await evaluate("document.querySelector('[aria-label=\"Next shot number\"]').click()");
+  await wait(400);
+  await pick(0.51, 0.32);
+  await until("button('Simulate auto shot') && !button('Simulate auto shot').disabled");
+  await evaluate("clickText('Simulate auto shot')");
+  await until(
+    "document.querySelector('.auto-pick')?.textContent.includes('Shot 3') && document.querySelector('.drawer-outcomes') && document.querySelector('.next-shot')",
+  );
+  assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.step-marker'),e=>e.textContent)"), ["3"]);
+  await until(
+    "document.querySelector('.results-drawer h2')?.textContent.includes('Shot 3') && document.body.innerText.includes('Projected hole score')",
+  );
+  await snap("autoShot");
+  await resize(390, 844);
+  await snap("autoShotNarrow");
+  await evaluate("document.querySelector('.next-shot').click()");
+  await until("Number(document.querySelector('#shot-number').value)>3 && !document.querySelector('.auto-pick')");
+  await evaluate("clickText('Simulate auto shot')");
+  await until("document.querySelector('.auto-pick') && document.querySelector('.drawer-outcomes')");
+  await evaluate("clickText('Clear ball')");
+  await until("button('Simulate auto shot')?.disabled && !document.querySelector('.median-mark')");
+  await resize(1440, 960);
   await evaluate("clickText('Compare two plans')");
   await until("!document.querySelector('.median-mark') && document.querySelector('.plan-card')");
   await until("document.querySelector('.planner .primary:enabled')");

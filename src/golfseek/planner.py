@@ -11,6 +11,7 @@ from shapely import Point
 
 from golfseek.ballistics import YARD_M
 from golfseek.putting import roll
+from golfseek.sample import sample_height
 from golfseek.lie import lie_spec
 from golfseek.shot_api import (
     flight_club,
@@ -22,7 +23,7 @@ from golfseek.shot_api import (
     _sample_cloud,
     scorecard_document,
 )
-from golfseek.strategy import WATER_SURFACES, WEDGE_IDS, assumed_putts
+from golfseek.strategy import WATER_SURFACES, WEDGE_IDS, assumed_putts, lob_for_distance
 from golfseek.tee_aim import AIM_COUNT, AIM_SEED, choose_tee_line
 
 
@@ -68,6 +69,9 @@ def approach(clubs, distance, surface):
     # Same continuation policy for both plans. Compensate approximately for lie
     # and group partial swings to 5 yd to share flat-reference speed solves.
     target = distance / YARD_M / lie_spec(surface)["speed_scale"]
+    lob = lob_for_distance(clubs, target)
+    if lob is not None:
+        return lob["id"], min(float(lob["max_carry_yd"]), max(5, round(target / 5) * 5))
     wedges = [c for c in clubs if c["id"] in WEDGE_IDS and c["max_carry_yd"] >= target]
     if wedges:
         club = min(wedges, key=lambda c: abs(c["typical_carry_yd"] - target))
@@ -77,7 +81,19 @@ def approach(clubs, distance, surface):
     return club["id"], None
 
 
-def play_trial(runtime, player, hole, pin, start, plan, env, seed, *, strategy=None):
+def play_trial(
+    runtime,
+    player,
+    hole,
+    pin,
+    start,
+    plan,
+    env,
+    seed,
+    *,
+    strategy=None,
+    shot_number=None,
+):
     execution = random.Random(seed)
     last_start = decision = None
     east, north = start
@@ -87,7 +103,7 @@ def play_trial(runtime, player, hole, pin, start, plan, env, seed, *, strategy=N
     green = runtime.greens[hole]
     swing = rolls = 0
     practice = plan.get("practice_putts", False)
-    while True:
+    while shot_number is None or not shots:
         lie = runtime.resolve(*_local(runtime, east, north))
         distance = math.dist((east, north), pin)
         aim = math.degrees(math.atan2(north - pin[1], pin[0] - east))
@@ -152,6 +168,7 @@ def play_trial(runtime, player, hole, pin, start, plan, env, seed, *, strategy=N
             if not raw:
                 break
             shot = _public_shot(runtime, raw, request, club=club, pin=pin)
+            tee_shot = lie == "tee" if shot_number is not None else not swing
             shots.append(
                 dict(
                     shot=shot,
@@ -159,7 +176,7 @@ def play_trial(runtime, player, hole, pin, start, plan, env, seed, *, strategy=N
                     club=club["name"],
                     lie=lie,
                     phase=(
-                        "Tee" if not swing else "Chip" if distance < 35 else "Approach"
+                        "Tee" if tee_shot else "Chip" if distance < 35 else "Approach"
                     ),
                 )
             )
@@ -185,20 +202,19 @@ def play_trial(runtime, player, hole, pin, start, plan, env, seed, *, strategy=N
         ):
             putts = assumed_putts(math.dist(point, pin) / YARD_M)
             break
+    prior = shot_number - 1 if shot_number is not None else 0
     return dict(
         shots=shots,
         penalties=penalties,
         putts=putts,
-        score=None if putts is None else swing + penalties + putts,
+        score=None if putts is None else prior + swing + penalties + putts,
     )
 
 
-def _setup(runtime, body, hole):
-    tee = runtime.tee_points().get(hole)
+def _conditions(runtime, body, hole):
     pin = _pin_xy(runtime, hole)
-    if not tee or not pin:
-        raise ValueError("This hole needs a mapped tee and green.")
-    start = (tee["easting"], tee["northing"])
+    if not pin:
+        raise ValueError("This hole needs a mapped green and pin.")
     player = _player(runtime, {})
     card = scorecard_document(runtime)
     par = next((h["par"] for h in card["holes"] if h["hole"] == hole), None)
@@ -208,7 +224,84 @@ def _setup(runtime, body, hole):
         or not 0 <= env["wind_speed_m_s"] <= 40
     ):
         raise ValueError("Check wind direction and speed.")
-    return player, pin, start, par, env
+    return player, pin, par, env
+
+
+def _setup(runtime, body, hole):
+    tee = runtime.tee_points().get(hole)
+    if not tee:
+        raise ValueError("This hole needs a mapped tee and green.")
+    player, pin, par, env = _conditions(runtime, body, hole)
+    return player, pin, (tee["easting"], tee["northing"]), par, env
+
+
+def simulate_shot(runtime, body):
+    """Plan from the picked lie. Prior strokes affect score, never shot choice."""
+    from golfseek.hole_strategy import HoleStrategy
+
+    number = body.get("shot_number")
+    if type(number) is not int or number < 1:
+        raise ValueError("Enter the shot number as a positive whole number.")
+    hole = int(body["hole"])
+    seed = int(body.get("seed", 7))
+    if not 1 <= seed <= 10**9:
+        raise ValueError("Choose a positive seed up to one billion.")
+    start = float(body["easting"]), float(body["northing"])
+    if (
+        not all(map(math.isfinite, start))
+        or sample_height(runtime.elevation, runtime.valid, runtime.grid, *start) is None
+    ):
+        raise ValueError("Pick a ball position on valid terrain.")
+    lie = runtime.resolve(*_local(runtime, *start))
+    if lie in WATER_SURFACES:
+        raise ValueError("Pick your replay or drop position outside the water.")
+    if lie == "unknown":
+        raise ValueError("Unmapped ground. Pick a mapped lie or drop position.")
+    player, pin, par, env = _conditions(runtime, body, hole)
+    distance = math.dist(start, pin)
+    x, z = _local(runtime, *pin)
+    result = dict(
+        course_id=runtime.course_id,
+        hole=hole,
+        par=par,
+        seed=seed,
+        shot_number=number,
+        pin=dict(x=x, z=z),
+        distance_m=distance,
+        lie=lie,
+        assumptions=True,
+        verified=False,
+    )
+    if lie == "green":
+        if not runtime.greens[hole].covers(Point(start)):
+            raise ValueError("That green belongs to another hole. Pick a playable lie.")
+        putts = assumed_putts(distance / YARD_M)
+        return dict(
+            **result,
+            trial=dict(shots=[], penalties=0, putts=putts, score=number - 1 + putts),
+            projected_score=number - 1 + putts,
+        )
+    strategy = HoleStrategy(runtime, player, hole, pin, env, body)
+    trial = play_trial(
+        runtime,
+        player,
+        hole,
+        pin,
+        start,
+        {},
+        env,
+        seed,
+        strategy=strategy,
+        shot_number=number,
+    )
+    if not trial["shots"]:
+        raise ValueError(
+            "No shot could be simulated from this lie with the current bag."
+        )
+    decision = trial["shots"][0]["decision"]
+    return dict(
+        **result, trial=trial, projected_score=number - 1 + decision["expected_strokes"]
+    )
 
 
 def simulate_hole(runtime, body):

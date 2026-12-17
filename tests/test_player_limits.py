@@ -11,10 +11,11 @@ def test_default_driver_maxima_are_the_stated_limits():
     player = load_player()
     driver = club_by_id(player, "driver")
     assert driver is not None
-    assert driver["max_carry_yd"] == 310
-    assert driver["max_total_yd"] == 330
+    assert driver["typical_carry_yd"] == 280
+    assert driver["max_carry_yd"] == 300
+    assert driver["max_total_yd"] > driver["max_carry_yd"]
     assert driver["max_source"] == "stated"
-    assert driver["typical_carry_yd"] < 310
+    assert driver["typical_carry_yd"] < driver["max_carry_yd"]
     names = [club["id"] for club in player["clubs"]]
     assert "putter" in names
     assert "pitching_wedge" in names
@@ -62,9 +63,9 @@ def test_calm_driver_is_under_the_cap_and_not_the_maximum():
     )
     carry_yd = shot["carry_m"] / YARD_M
     total_yd = shot["total_m"] / YARD_M
-    assert carry_yd < 310
-    assert total_yd < 330
-    assert carry_yd < 310 - 15
+    assert carry_yd < driver["max_carry_yd"]
+    assert total_yd < driver["max_total_yd"]
+    assert carry_yd < driver["max_carry_yd"] - 10
 
 
 def test_player_mode_clamps_an_excessive_requested_speed():

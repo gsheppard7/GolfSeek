@@ -262,6 +262,9 @@ def make_handler(runtime: CourseRuntime):
                         self._send(200, payload)
                     else:
                         self._send(200, _cloud(runtime, body))
+                elif self.path == "/api/simulate-shot":
+                    from golfseek.planner import simulate_shot
+                    self._send(200, simulate_shot(runtime, body))
                 elif self.path == "/api/simulate-hole":
                     from golfseek.planner import simulate_hole
                     self._send(200, simulate_hole(runtime, body))

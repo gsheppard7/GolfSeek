@@ -1159,3 +1159,12 @@ The first priority is a usable Ball Finder from a fresh viewer load. Then make t
 - milestone: E
 - acceptance: Select a hole, evaluate clubs and aim points using player dispersion, hazards and follow-up shots, then replay a simulated route. Replan from each resulting position. Show intended aim, alternative costs, water risk, penalties and scoring separately from the realized shots.
 - test: Check club and direction choices, golfer settings, hazard costs, replay continuity and real Sand Ridge holes. Run pytest, viewer tests, production build and desktop and narrow browser checks.
+
+## T129 — Plan one numbered shot from a picked position
+
+- status: in_progress
+- priority: 1010
+- depends_on: T128
+- milestone: E
+- acceptance: Pick a hole, ball position and stroke number in Auto shot. Use the same club and aim strategy as Auto plan, replay just that shot, account for strokes already taken and clear stale results on edits.
+- test: Check selected starts, shot numbering, penalties and invalid locations. Run pytest, viewer tests, build and desktop and narrow Chrome checks.

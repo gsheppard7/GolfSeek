@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import type { Sample } from "../geo";
 import { fetchJson } from "../api";
 import { requestCloud, type Club, type GolferMiss } from "../round";
 import type { HoleShotCloud, HoleShotResult } from "../shot";
@@ -52,6 +53,7 @@ interface Comparison {
   plans: { name: string; tee_aim: TeeAim; stats: Stats; trials: Trial[]; selected: number }[];
 }
 export interface PlanScene {
+  shotNumber?: number;
   aims: TeeAim[];
   trials: Trial[];
   pin: XY;
@@ -63,8 +65,8 @@ export interface PlanScene {
 const iron: Club = {
   id: "iron2",
   name: "2-iron",
-  typical_carry_yd: 210,
-  max_carry_yd: 225,
+  typical_carry_yd: 230,
+  max_carry_yd: 240,
   lateral_std_yd: 12,
   mishit_probability: 0.1,
   source: "provisional",
@@ -83,7 +85,17 @@ function preset(club: Club) {
     aim_mode: "fairway",
   };
 }
+export type PlanMode = "hole" | "shot" | "compare";
+export interface PlanBall {
+  point: Sample;
+  lie: string;
+}
 export interface PlanProps {
+  mode: PlanMode;
+  onMode: (mode: PlanMode) => void;
+  ball: PlanBall | null;
+  pin: Sample | null;
+  onBall: (point: { easting: number; northing: number; surface_class: string } | null) => void;
   miss: GolferMiss;
   golfer: ReactNode;
   onWind: (value: string) => void;
@@ -98,25 +110,31 @@ export interface PlanProps {
 }
 
 export default function PlanPanel(props: PlanProps) {
-  const [compare, setCompare] = useState(false);
+  const modes = [
+    ["hole", "Auto plan"],
+    ["shot", "Auto shot"],
+    ["compare", "Compare two plans"],
+  ] as const;
   return (
     <>
       <div className="two plan-toggle" role="group" aria-label="Hole planning">
-        {["Auto plan", "Compare two plans"].map((name, i) => (
+        {modes.map(([mode, name]) => (
           <button
-            key={name}
-            aria-pressed={compare === !!i}
+            key={mode}
+            aria-pressed={props.mode === mode}
             onClick={() => {
-              if (compare === !!i) return;
-              props.onScene(null);
-              setCompare(!!i);
+              if (props.mode !== mode) props.onMode(mode);
             }}
           >
             {name}
           </button>
         ))}
       </div>
-      {compare ? <ComparePanel key={props.hole} {...props} /> : <SimulatePanel key={props.hole} {...props} />}
+      {props.mode === "compare" ? (
+        <ComparePanel key={props.hole} {...props} />
+      ) : (
+        <SimulatePanel key={props.mode + props.hole} {...props} />
+      )}
     </>
   );
 }

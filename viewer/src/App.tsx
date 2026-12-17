@@ -10,7 +10,7 @@ import {
   type XY,
 } from "./outcomes";
 import { ShotProfile, SurfaceBar } from "./OutcomePanel";
-import type { PlanScene } from "./modes/PlanPanel";
+import type { PlanBall, PlanMode, PlanScene } from "./modes/PlanPanel";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { RoundPanel } from "./RoundPanel";
@@ -33,6 +33,7 @@ import {
   filterSurfacePolygonsForHoleView,
   formatHoleLabel,
   parseFeatureCollection,
+  pickSurfacePolygon,
   type HoleOverlaySelection,
   type SurfacePick,
 } from "./features";
@@ -244,6 +245,8 @@ export function App() {
   const [healthError, setHealthError] = useState("");
   const [retry, setRetry] = useState(0);
   const [switcher, setSwitcher] = useState(false);
+  const [planMode, setPlanMode] = useState<PlanMode>("hole");
+  const [planBall, setPlanBall] = useState<PlanBall | null>(null);
   const [plan, setPlan] = useState<PlanScene | null>(null);
   const [pick, setPick] = useState<"start" | "aim" | "confirm" | "browse">("start");
   const [found, setFound] = useState<Sample | null>(null);
@@ -423,6 +426,7 @@ export function App() {
     if (next !== selectedHole) {
       if (appMode !== "rounds") stopRequest();
       setPlan(null);
+      setPlanBall(null);
       setRoundReview(null);
       setPlayedCloud(null);
       setPlayedShot(null);
@@ -1201,6 +1205,8 @@ export function App() {
   }, [customAim, pinSample, keepFinderAim]);
 
   const planning = appMode === "plan";
+  const autoShot = planning && planMode === "shot";
+  const showRoundMarkers = !planning && !roundReviewLine && !caddieReviewStep;
   const planStep = planning && plan ? plan.trials[plan.side].shots[plan.index] : null;
   const viewShot = planning
     ? (planStep?.shot ?? null)
@@ -1435,6 +1441,8 @@ export function App() {
           stopRequest();
           setMovePin(false);
           setPlan(null);
+          setPlanBall(null);
+          setPlanMode("hole");
           setAppMode(mode);
           setPick(mode === "finder" ? "browse" : "start");
           fitHole();
@@ -1462,6 +1470,19 @@ export function App() {
           (typeof selectedHole === "number" && playerClubs.length ? (
             <Suspense fallback={<p>Loading hole planner…</p>}>
               <PlanPanel
+                mode={planMode}
+                onMode={(mode) => {
+                  setPlan(null);
+                  setPlanBall(null);
+                  setPlanMode(mode);
+                }}
+                ball={planBall}
+                pin={pinSample}
+                onBall={(value) => {
+                  const point = value && sampleFromEasting(value.easting, value.northing);
+                  setPlan(null);
+                  setPlanBall(point && value ? { point, lie: value.surface_class } : null);
+                }}
                 clubs={playerClubs}
                 miss={golferMiss}
                 golfer={golferFields}
@@ -2293,7 +2314,10 @@ export function App() {
                 </button>
               )}
             </div>
-            {planning && plan && (
+            {autoShot && !plan && (
+              <div className="map-key"><span>{planBall ? "Tap to move the ball" : "Tap the map to place your ball"}</span></div>
+            )}
+            {planning && plan && !autoShot && (
               <div className={planStep?.decision ? "map-key auto-tee-key" : "map-key"}>
                 {plan.trials.map((t, i) => (
                   <button
@@ -2390,7 +2414,7 @@ export function App() {
                 plan: planning ? plan : null,
                 areas: finder || planning ? areas : [],
                 active: zone,
-                onArea: finder && pick !== "browse" ? undefined : selectArea,
+                onArea: autoShot || (finder && pick !== "browse") ? undefined : selectArea,
                 cursor: finder && found ? { x: found.xEast, z: found.zSouth } : hover,
                 replay: replayShot,
                 selectedShot: viewShot,
@@ -2416,8 +2440,8 @@ export function App() {
               }
               orbitNudgeSeq={orbitNudgeSeq}
               orbitNudge={orbitNudge}
-              roundStart={planning || roundReviewLine || caddieReviewStep ? null : startPoint}
-              roundAim={planning || roundReviewLine || caddieReviewStep ? null : aimPoint}
+              roundStart={showRoundMarkers ? startPoint : planBall?.point ?? null}
+              roundAim={showRoundMarkers ? aimPoint : autoShot && planBall && !plan ? pinSample : null}
               roundDistanceM={planning ? null : distanceM}
               overlayOpacity={overlayOpacity}
               compassRef={compassRef}
@@ -2436,6 +2460,13 @@ export function App() {
                 setSample(next);
                 setMeshElevation(mesh);
                 setSurfacePick(surface);
+                if (autoShot) {
+                  // Resolve against the entire course, as the server does for a miss across holes.
+                  const picked = pickSurfacePolygon(featurePolygons, next.xEast, next.zSouth);
+                  setPlan(null);
+                  setPlanBall({ point: next, lie: picked?.canonicalClass ?? "unknown" });
+                  return;
+                }
                 if (planning || roundReviewLine || caddieReviewStep) return;
                 if (finder) {
                   if (next.elevation == null || (pick === "browse" && viewCloud)) return;
@@ -2507,7 +2538,7 @@ export function App() {
         <ResultsDrawer
           label={
             planStep && plan
-              ? `${planStep.decision ? "Shot " : plan.side ? "B" : "A"}${plan.index + 1} · ${planStep.phase} · ${planStep.club} from ${planStep.lie}`
+              ? `${planStep.decision ? "Shot " : plan.side ? "B" : "A"}${plan.shotNumber ?? plan.index + 1} · ${planStep.phase} · ${planStep.club} from ${planStep.lie}`
               : undefined
           }
           shot={viewShot}

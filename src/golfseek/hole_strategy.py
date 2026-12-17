@@ -16,7 +16,7 @@ from golfseek.shot_api import (
     miss_settings,
     playable_drop,
 )
-from golfseek.strategy import WATER_SURFACES, WEDGE_IDS, assumed_putts
+from golfseek.strategy import WATER_SURFACES, WEDGE_IDS, assumed_putts, lob_for_distance
 
 # Common random numbers within a stage. Neither stage uses the execution seed.
 PLAN_SEED = 2_000_000_001
@@ -71,11 +71,15 @@ class HoleStrategy:
         scale = lie_spec(lie)["speed_scale"] ** 2
         target = distance / (scale * YARD_M) - self.miss["distance_bias_yd"]
         options = []
+        covered = lob_for_distance(self.clubs, target) is not None
         for club in self.clubs:
+            if covered and club["id"] != "lob_wedge":
+                continue
             if club["id"] == "driver" and lie != "tee":
                 continue
             typical = club["typical_carry_yd"]
-            if club["id"] in WEDGE_IDS and target <= club["max_carry_yd"] + 8:
+            wedge_room = 0 if club["id"] == "lob_wedge" else 8
+            if club["id"] in WEDGE_IDS and target <= club["max_carry_yd"] + wedge_room:
                 # Offer some room to roll and a slightly shorter landing.
                 lengths = [target - 2] if preview else [target, target - 3, target - 7]
                 for length in dict.fromkeys(

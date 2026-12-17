@@ -1,9 +1,8 @@
-"""Player profiles and the speeds that reproduce provisional club distances.
+"""Player profiles and the speeds that reproduce stated club distances.
 
 Speeds are solved on a calm, flat fairway so a normal shot is not pinned to the
 maximum. They are derived from the distances in the profile, not from a launch
-monitor. Driver maxima on the default profile are the stated 310 yard carry and
-330 yard total.
+monitor. The default driver is a 280-yard carry with a 300-yard maximum.
 """
 
 from __future__ import annotations
@@ -112,9 +111,13 @@ def _cached_speeds(signature: tuple[Any, ...]) -> tuple[float, float]:
     _club_id, launch, spin, typical_carry_m, max_carry_m, max_total_m = signature
     # A few meters of slack so a finer timestep or a mild slope does not sit on the cap.
     typical = _speed_for_carry(float(typical_carry_m), float(launch), float(spin))
-    maximum = _max_speed(float(max_carry_m) - 3.0, float(max_total_m) - 3.0, float(launch), float(spin))
-    if typical > maximum:
-        typical = maximum
+    # Three meters of slack keeps a stored maximum off the cap. Do not use that
+    # slack to shorten a stated typical carry that still lands inside the caps.
+    headroom = _max_speed(float(max_carry_m) - 3.0, float(max_total_m) - 3.0, float(launch), float(spin))
+    fits = _max_speed(float(max_carry_m), float(max_total_m), float(launch), float(spin))
+    if typical > fits:
+        typical = fits
+    maximum = max(headroom, typical)
     return typical, maximum
 
 

@@ -256,9 +256,9 @@ def flight_club(player, club_id):
     club = club_by_id(player, club_id)
     if club is None and club_id == "iron2":
         # Optional comparison preset. Keep the saved bag and caddie candidates intact.
-        return dict(id="iron2", name="2-iron", typical_carry_yd=210, typical_total_yd=222,
-                    max_carry_yd=225, max_total_yd=245, lateral_std_yd=12, carry_std_yd=9,
-                    spin_rpm=3500, launch_angle_deg=12, mishit_probability=0.10, source="provisional")
+        return dict(id="iron2", name="2-iron", typical_carry_yd=230, typical_total_yd=244,
+                    max_carry_yd=240, max_total_yd=255, lateral_std_yd=12, carry_std_yd=9,
+                    spin_rpm=3500, launch_angle_deg=12, mishit_probability=0.10, source="stated")
     return club
 
 

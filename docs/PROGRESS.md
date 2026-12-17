@@ -1,6 +1,10 @@
 # Progress
 
-Updated 2026-12-17. The user confirmed the Sand Ridge extent for T14. The selected-hole simulator is under **Plan hole → Auto plan → Simulate hole**. See [blockers](BLOCKERS.md) for field inputs.
+Updated 2026-12-17. The default bag now uses the golfer's stated carry yards. See D97. The selected-hole simulator is under **Plan hole → Auto plan → Simulate hole**. See [blockers](BLOCKERS.md) for field inputs.
+
+## Stated bag carries
+
+The user replaced the provisional yardages. Driver 280 up to 300, 3-wood 255 up to 265, 2-iron 230 up to 240, then 4-iron 220, 5-iron 205, 6-iron 190, 7-iron 175–180, 8-iron 165–170, 9-iron 155–160, pitching wedge 140–145, 50° 125–139, 54° 115, and 58° 105. Shots through that 58° carry use the 58°. The 5-wood and 4-hybrid are out of the bag. Totals still include calm-flat roll, which was not measured. `courses/sand-ridge/bag.json` was left as the three-club meter assumption.
 
 ## T14 — Sand Ridge extent review
 

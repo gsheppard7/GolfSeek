@@ -346,7 +346,7 @@ This Cursor CLI build rewrites the slug `composer-2` to `composer-2.5`. `cursor-
 
 ## D86 — Player caps and heuristic strategy
 
-`players/default.json` sets the driver maximum at 310 yards carry and 330 yards total. Other club distances are provisional. Ball speed is solved on a calm flat reference and clamped in player mode before integration. If wind or slope still exceeds a maximum, the result sets `limit_exceeded` and keeps the full path. Strategy cost is `1 + expected penalty strokes + expected strokes remaining`, with conservative, balanced, and aggressive penalty weights. It is a heuristic, not strokes gained.
+`players/default.json` stores the golfer's stated carry distances. See D97. Ball speed is solved on a calm flat reference and clamped in player mode before integration. If wind or slope still exceeds a maximum, the result sets `limit_exceeded` and keeps the full path. Strategy cost is `1 + expected penalty strokes + expected strokes remaining`, with conservative, balanced, and aggressive penalty weights. It is a heuristic, not strokes gained.
 
 ## D87 — Scorecard file and Square discrepancy
 
@@ -390,7 +390,7 @@ For the new map, split supported gaps of at least 18 m in range and then across 
 
 ## D93 — Compare completed pairs and keep actual trials (T117, T124–T125)
 
-The mapped tee and current pin anchor both plans. The scorecard tee selector changes printed yards only. The 2-iron is a temporary scenario preset with 210 yd typical carry, editable in Plan hole. Club, carry, lateral spread, mishit probability and aim offset apply to the opening shot. Swing seeds match across plans by trial and swing number. Later shots share a nearest-carry policy, adjusted for the new lie with partial wedges in 5 yd increments. Wind and the saved player influence both. Unknown surfaces retain their own classification. Water or wetland costs a stroke and a replay from the previous position. Stop after eight swings. Only a rest on the chosen green qualifies for putting.
+The mapped tee and current pin anchor both plans. The scorecard tee selector changes printed yards only. The 2-iron is in the default bag at the stated 230-yard carry. See D97. Plan hole can still edit that carry. Club, carry, lateral spread, mishit probability and aim offset apply to the opening shot. Swing seeds match across plans by trial and swing number. Later shots share a nearest-carry policy, adjusted for the new lie with partial wedges in 5 yd increments. Wind and the saved player influence both. Unknown surfaces retain their own classification. Water or wetland costs a stroke and a replay from the previous position. Stop after eight swings. Only a rest on the chosen green qualifies for putting.
 
 The individual mean, nearest-rank 90th percentile, worst score and over-par fraction use finished trials. Penalty frequency uses all trials. Mean paired gain for A is the average of B minus A where both finished. The displayed standard error quantifies sampling variability in those differences. It omits model error. No professional reference player is implied. The default map selects a real trial closest to each plan's mean. Each selected step can request 64 conditional outcomes from its own start, club and seed. These draws answer a different question from the score distribution. Keep endpoint-only picks honest when no path was recorded.
 
@@ -415,3 +415,9 @@ Auto plan minimizes estimated strokes to finish among a bounded set of finalists
 Score green finishes with standard assumed putts. Solve the expected cost of replaying water from the same lie, including the swing and penalty. Apply D95 drops and their penalty before evaluating the next shot. For each remaining lie, compare projected follow-ups with 16 draws per line. These cheaper projections estimate range from club distances, lie scales, bias and wind. They approximate later strokes using remaining distance and lie. Missing integrations incur eight additional strokes in ranking. Discard lines with no usable non-water outcomes. The search cannot guarantee a globally optimal strategy.
 
 Use the full dispersion for planning. Execute separately at the round simulator's execution rate by playing the median carry of nine new draws, otherwise a single random shot. The golfer sees one possible route and can rerun it with a different seed. Replan from each changed position. The gold sight marker uses the intended bearing at the median finish distance capped at pin distance. Keep the median finish, selected shot path and simulated score separate from this aim and the estimated strokes.
+
+## D97 — Stated bag carries
+
+The default bag is the golfer's stated full-swing carry, in yards. Driver 280, up to 300. 3-wood 255, up to 265. 2-iron 230, up to 240. 4-iron 220. 5-iron 205. 6-iron 190. 7-iron 175–180. 8-iron 165–170. 9-iron 155–160. Pitching wedge 140–145. 50° 125–139. 54° 115. 58° 105. The low end of a range is the typical carry and the high end is the max. A single number is both. This replaces the earlier 310-yard driver cap and the provisional 210-yard 2-iron preset.
+
+The 5-wood and 4-hybrid are not in this bag. The 2-iron is. Wedge ids stay `gap_wedge`, `sand_wedge`, and `lob_wedge`; the names are 50°, 54°, and 58°. Any shot from the 5-yard partial floor through the 58° carry uses only the 58°. Total yards add the calm-flat roll so the stated carry is reachable. That roll is not a measured total. `courses/sand-ridge/bag.json` stays the older three-club launch assumption in meters.

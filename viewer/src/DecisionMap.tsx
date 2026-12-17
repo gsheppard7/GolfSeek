@@ -262,7 +262,7 @@ export function DecisionMap({ layers, grid }: { layers: DecisionLayers; grid: Gr
                         onClick={() => plan.choose(i, j)}
                       >
                         {plan.trials.length === 1 ? "" : i ? "B" : "A"}
-                        {j + 1}
+                        {plan.shotNumber ?? j + 1}
                       </button>
                     </Html>
                   )}
