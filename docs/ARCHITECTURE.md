@@ -2,7 +2,7 @@
 
 ## What exists today
 
-GolfSeek is a local monorepo. Python builds a georeferenced terrain package. A Vite app displays it. There is no server, account system, or database.
+GolfSeek is a local monorepo. Python builds a georeferenced terrain package. A Vite app displays it. The local Python HTTP server handles shots, comparisons, pins and observations. It stores small JSON files locally.
 
 ```
 courses/<id>/config.json          AOI, CRS, input paths
@@ -29,7 +29,7 @@ Shared geometry is `GridSpec` in `src/golfseek/grid.py`. Sampling is `sample_hei
 
 ### Rendering
 
-Vite serves `viewer/public`. The app loads `/courses/<id>/manifest.json`, `elevation.bin`, `valid-mask.bin`, `texture.png`, and `hillshade.png`. The default course is `sand-ridge`. `?course=` selects another id.
+Vite serves `viewer/public`. The app loads `/courses/<id>/manifest.json`, `elevation.bin`, `valid-mask.bin`, `texture.png`, and available overlays. Relief loads `hillshade.png` on demand. The default course is `sand-ridge`. `?course=` selects another id.
 
 The mesh stride comes from `render_spacing_m` (3 m). Vertex height is elevation minus `base_elevation_m`. A slider scales Y for display only. Clicks sample the full analysis grid. OrbitControls supplies orbit, wheel zoom, and right-drag pan. Top-down sets camera up so north is screen-up. A cone at the north side of the mesh points north, and the panel shows N.
 
@@ -43,20 +43,16 @@ Origin is the center of the northwest pixel.
 
 Rows increase south. `spacing_y` in the manifest is negative.
 
-## Intended shape
+## Simulation and review
 
-Keep this split as later gates arrive.
+`golfseek.dev` starts Vite and `play_server`. The published manifest and `GET /api/health` must agree on ID, dimensions and spacing before enabling server actions. The viewer aborts pending checks on cleanup. Course changes reload the document. Static terrain still works offline. Sand Ridge uses the 1742 × 1620 package, Mayfield the 3357 × 3349 package. The earlier 3100 × 2838 Sand Ridge grid is obsolete.
 
-| Piece | Where it should live | When |
-| --- | --- | --- |
-| Ingest and grids | `src/golfseek` | Now |
-| Viewer publish | `python -m golfseek.publish --course <id>` from `data/processed/<id>` to `viewer/public/courses/<id>` | Now |
-| Surface classes | `courses/<id>/features.geojson`, copied by prepare, drawn by the viewer | After the publish step. Classes: tee, green, fairway, rough, deep rough, bunker, water, tree canopy, cart path, unknown |
-| Deterministic ball step | `src/golfseek/projectile.py` (vacuum flight; terrain contact; one bounce and roll with assumed surface coefficients) | Gate D |
-| Monte Carlo and search regions | `src/golfseek/monte_carlo.py` calls `simulate_shot_to_rest` with declared launch noise; per-mode 50% and 90% containment disks | Gate E (synthetic tests; viewer overlay later) |
-| Phone and drone | Not in this repository's viewer | Blocked on recordings, permission, and field protocol |
-
-Physics must sample `elevation.bin` / the analysis grid, not the 3 m mesh, and must ignore the exaggeration slider.
+- `publish` and `CourseRuntime` resolve the same configured playing map via `playing.py`. Sand Ridge uses the 18-hole hand export. The runtime caches projected greens and the surface lookup. Pin overrides are read afresh. Mayfield lacks playing features.
+- `shot_api.py` maps course coordinates to local meters, resolves the player and lie and calls `monte_carlo.py`. `ballistics.py` integrates flight with drag, lift and wind. Contact, bounce and roll use the analysis grid and assumed surface coefficients. The legacy vacuum model remains separate. Aim is clockwise in degrees from east. Display bearings use north.
+- `POST /api/strategy` ranks candidates with a heuristic. Full swings from a tee use `tee_aim.py` to compare rotated landing and rest samples against the hole's fairway and course surfaces, then simulate promising directions again. Candidate scoring skips paths and display polygons. `POST /api/cloud` returns rests, surface counts, indexed drops, saved path indexes and a highlight. Caddie and round histories keep the chosen sample and show only its endpoint when the path is unavailable.
+- `POST /api/find` weights raw draws in `localize.py`. `areas.py` splits supported gaps in range or cross-track position. Disjoint sample groups can have overlapping outlines. Counts describe group membership and observed containment within each group. A separate `POST /api/find/confirm` stores the picked position, request and seed. No upload occurs.
+- `POST /api/compare` runs paired hole trials in `planner.py`. Each plan returns a tee direction and median target from a separate planning sample. Both plans continue from the previous rest, nearest playable drop for unmapped ground, or previous lie for water. `surface_lookup.py` measures drops in projected meters and `shot_api.py` checks terrain height. Standard scoring uses assumed putts on the selected green. Optional `putting.py` rolls practice putts and supplies conditional putt samples through `/api/cloud`. See D92–D95 for scoring and limitations.
+- `App.tsx` owns the course and selected scene. The lazy-loaded `PlanPanel` requests a fresh conditional cloud for each selected shot. `DecisionMap` draws instanced dots, nested regions, colored routes, replay and the terrain cursor. `OutcomePanel` displays sample counts, surfaces and the profile. Height scaling applies to the rendered scene only.
 
 ## Data flow
 

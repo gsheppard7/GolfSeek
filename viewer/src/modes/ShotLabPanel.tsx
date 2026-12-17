@@ -191,10 +191,10 @@ export function ShotLabPanel({
         <button type="button" onClick={onCustomAim}>
           {customAim ? "Aiming elsewhere" : "Aim somewhere else"}
         </button>
-        <button type="button" onClick={onMovePin}>
+        <button type="button" disabled={!serverOnline} onClick={onMovePin}>
           {movePin ? "Placing pin" : "Move pin"}
         </button>
-        <button type="button" onClick={onResetPin}>
+        <button type="button" disabled={!serverOnline} onClick={onResetPin}>
           Reset pin
         </button>
         <button type="button" onClick={onSimulate} disabled={!ready || lie === "water" || lie === "wetland" || lie === "wetlands"}>

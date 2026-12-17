@@ -1,11 +1,7 @@
 import type { Sample, Manifest } from "./geo";
 import { projectToWgs84 } from "./geo";
 import type { PlayedShot } from "./round";
-import {
-  playServerOfflineMessage,
-  roundButtonDisabled,
-  type RoundActionState,
-} from "./roundHints";
+import { playServerOfflineMessage, roundButtonDisabled, type RoundActionState } from "./roundHints";
 
 export const PLAY_FROM_REST_MESSAGE = "Next start is the rest. Launch is still an assumption.";
 export const DROP_SUCCESS_MESSAGE = "Drop recorded. The ball moved to the clicked point.";
@@ -20,7 +16,7 @@ export function shouldIgnoreDropClick(state: RoundActionState): boolean {
 
 /** Copies the fired shot rest into the next round start sample (analysis-grid coordinates). */
 export function startSampleFromPlayedRest(shot: PlayedShot, manifest: Manifest): Sample {
-  const rest = shot.rest;
+  const rest = shot.drop ?? shot.rest;
   const [longitude, latitude] = projectToWgs84(manifest.crs_horizontal, rest.easting, rest.northing);
   const spacingX = manifest.spacing_m.x_east;
   const spacingY = manifest.spacing_m.y_north;
@@ -47,15 +43,11 @@ export interface PlayFromRestResult {
 export function applyPlayFromRest(shot: PlayedShot, manifest: Manifest): PlayFromRestResult {
   return {
     start: startSampleFromPlayedRest(shot, manifest),
-    message: PLAY_FROM_REST_MESSAGE,
+    message: shot.drop ? "One penalty stroke. Next start is the nearest playable drop." : PLAY_FROM_REST_MESSAGE,
   };
 }
 
-export function buildDropRequestBody(
-  sample: Sample,
-  aimDeg: number,
-  hole: number | null,
-): Record<string, unknown> {
+export function buildDropRequestBody(sample: Sample, aimDeg: number, hole: number | null): Record<string, unknown> {
   return {
     easting: sample.easting,
     northing: sample.northing,

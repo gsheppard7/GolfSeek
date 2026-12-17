@@ -17,7 +17,6 @@ from golfseek.tee_shot_carry import (
     horizontal_distance_to_green_m,
     summarize_tee_shot_rests,
     validate_tee_shot_record,
-    write_tee_shots_json,
 )
 from tests.test_tee_shot_carry import _flat_grid, _flat_hole_doc
 
@@ -80,8 +79,8 @@ def test_validate_tee_shot_record_on_synthetic_hole():
     not (ROOT / "data" / "processed" / "sand-ridge" / "manifest.json").is_file(),
     reason="Sand Ridge prepared package not present",
 )
-def test_sand_ridge_tee_shots_json():
-    tee_path = write_tee_shots_json(ROOT, "sand-ridge")
+def test_sand_ridge_tee_shots_json(tee_package):
+    tee_path = tee_package
 
     payload = json.loads(tee_path.read_text(encoding="utf-8"))
     assert payload["assumptions"] is True

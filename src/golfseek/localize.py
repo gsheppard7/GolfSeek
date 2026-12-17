@@ -8,7 +8,8 @@ from typing import Any
 
 import numpy as np
 
-from golfseek.monte_carlo import dispersion_payload, percentile_regions
+from golfseek.areas import search_areas
+from golfseek.monte_carlo import dispersion_payload
 
 
 def _sign(name: str | None) -> int | None:
@@ -26,7 +27,6 @@ def sample_weight(sample: dict[str, Any], observation: dict[str, Any]) -> float:
     weight = 1.0
     early = float(sample.get("early_lateral_m") or 0.0)
     curve = float(sample.get("curve_m") or 0.0)
-    lateral = float(sample.get("lateral_m") or 0.0)
     start = _sign(observation.get("observed_start"))
     if start == 1 and early < -8.0:
         weight *= 0.05
@@ -64,7 +64,7 @@ def sample_weight(sample: dict[str, Any], observation: dict[str, Any]) -> float:
         weight = 1.0 + 0.35 * (weight - 1.0)
     elif confidence == "high":
         weight = weight**1.15
-    if observation.get("observed_start") is None and observation.get("observed_curve") is None and carry_min is None:
+    if start is None and bend is None and carry_min is None and carry_max is None and not strike:
         weight = max(weight, 0.85)
     return max(weight, 1e-4)
 
@@ -80,7 +80,7 @@ def condition_cloud(cloud: dict[str, Any], observation: dict[str, Any], aim_azim
     rows = cloud["rows"]
     if not rows:
         payload = dispersion_payload(cloud, aim_azimuth_deg)
-        payload["weights"] = []
+        payload.update(weights=[], areas=[], completed_draws=0, resampled_count=0)
         payload["uncertainty"] = "No completed trajectories. The search area is not useful yet."
         return payload
     raw = np.array([sample_weight(row, observation) for row in rows], dtype=np.float64)
@@ -90,39 +90,22 @@ def condition_cloud(cloud: dict[str, Any], observation: dict[str, Any], aim_azim
     draw = max(len(rows), 80)
     indexes = rng.choice(len(rows), size=draw, replace=True, p=weights)
     chosen = [rows[int(index)] for index in indexes]
-    weighted_cloud = {**cloud, "rows": chosen, "trajectory_count_completed": len(chosen)}
+    weighted_cloud = {**cloud, "rows": chosen}
     payload = dispersion_payload(weighted_cloud, aim_azimuth_deg)
     payload["weights"] = [round(float(value), 6) for value in weights]
     payload["weight_entropy"] = round(float(-np.sum(weights * np.log(weights + 1e-12))), 4)
     payload["observation"] = {key: observation.get(key) for key in ("observed_start", "observed_curve", "carry_min_yd", "carry_max_yd", "strike", "confidence")}
     missing = [name for name in ("observed_start", "observed_curve", "strike") if not observation.get(name)]
-    if len(missing) >= 2 and observation.get("carry_min_yd") is None:
+    if len(missing) >= 2 and observation.get("carry_min_yd") is None and observation.get("carry_max_yd") is None:
         payload["uncertainty"] = "Several observations are missing, so the search area stays broad and may be no sharper than your own estimate."
     else:
         payload["uncertainty"] = "This is a model-weighted search region, not a guaranteed ball location."
-    rest_x = np.array([row["rest_x"] for row in chosen], dtype=np.float64)
-    rest_z = np.array([row["rest_z"] for row in chosen], dtype=np.float64)
-    launch_x = float(cloud.get("launch_x_m") or 0.0)
-    launch_z = float(cloud.get("launch_z_m") or 0.0)
-    payload["regions"] = {
-        "landing": percentile_regions(
-            np.array([row["landing_x"] for row in chosen]),
-            np.array([row["landing_z"] for row in chosen]),
-            aim_azimuth_deg,
-            launch_x=launch_x,
-            launch_z=launch_z,
-        ),
-        "rest": percentile_regions(
-            rest_x,
-            rest_z,
-            aim_azimuth_deg,
-            launch_x=launch_x,
-            launch_z=launch_z,
-            surfaces=[str(row.get("surface") or "unknown") for row in chosen],
-        ),
-    }
-    if rest_x.size:
-        payload["search_center_local"] = {"x": round(float(np.mean(rest_x)), 3), "z": round(float(np.mean(rest_z)), 3)}
+    payload["completed_draws"] = len(rows)
+    payload["resampled_count"] = draw
+    payload["areas"] = search_areas(chosen, cloud.get("launch_x_m", 0), cloud.get("launch_z_m", 0), aim_azimuth_deg)
+    payload["search_center_local"] = payload["areas"][0]["center"]
+    if len(rows) < 30 or any(area["sparse"] for area in payload["areas"]):
+        payload["uncertainty"] += " Sparse sample. Treat percentages cautiously."
     surfaces: dict[str, int] = {}
     for row in chosen:
         surfaces[row["surface"]] = surfaces.get(row["surface"], 0) + 1
@@ -152,6 +135,8 @@ def confirm_find(root: Path, record: dict[str, Any]) -> dict[str, Any]:
         "northing": record.get("northing"),
         "surface": record.get("surface"),
         "observation": record.get("observation"),
+        "request": record.get("request"),
+        "seed": record.get("seed"),
         "model": record.get("model") or "ballistic-1",
         "note": "Confirmed by the golfer. GPS accuracy was not surveyed.",
     }

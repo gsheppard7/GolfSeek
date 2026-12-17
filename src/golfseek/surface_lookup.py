@@ -5,12 +5,14 @@ This is independent of elevation sampling on the analysis grid.
 
 from __future__ import annotations
 
+from functools import cached_property
 from pathlib import Path
 from typing import Any
 
 import json
 
-from shapely import Point
+from shapely import Point, make_valid, union_all
+from shapely.ops import nearest_points
 from shapely.geometry.base import BaseGeometry
 from shapely.strtree import STRtree
 
@@ -101,6 +103,51 @@ class SurfacePolygonLookup:
             horizontal_crs=horizontal_crs,
             geometry_crs=geometry_crs,
         )
+
+    def classify_many(self, east, north):
+        """Vectorized lookup for screening candidate landing footprints."""
+        import numpy as np
+        from shapely import box, intersects_xy
+
+        labels = np.full(east.shape, "unknown", dtype=object)
+        if self._tree is not None:
+            bounds = box(east.min(), north.min(), east.max(), north.max())
+            indexes = self._tree.query(bounds)
+            for i in sorted(indexes, key=lambda i: _overlap_rank(self._classes[i]), reverse=True):
+                labels[intersects_xy(self._geometries[i], east, north)] = self._classes[i]
+        return labels
+
+    @cached_property
+    def _drop_area(self):
+        """Course-wide playable geometry in projected meters, respecting water overlaps."""
+        def merged(names):
+            return union_all([
+                g if g.is_valid else make_valid(g)
+                for g, label in zip(self._geometries, self._classes, strict=True)
+                if label in names
+            ])
+
+        playable = merged({"rough", "deep_rough", "tee", "green", "fairway"})
+        water = merged({"water", "wetlands", "wetland"})
+        # Sand has higher precedence than water in surface_class_at.
+        return playable.difference(water).union(merged({"bunker"}))
+
+    @cached_property
+    def _drop_interior(self):
+        # Floating point transforms can put an exact boundary point just outside.
+        return self._drop_area.buffer(-0.001)
+
+    def nearest_playable(self, easting: float, northing: float):
+        point = Point(easting, northing)
+        for inset in (False, True):
+            area = self._drop_interior if inset else self._drop_area
+            if area.is_empty:
+                return None
+            closest = nearest_points(point, area)[1]
+            surface = self.surface_class_at(closest.x, closest.y)
+            if surface in {"fairway", "green", "tee", "rough", "deep_rough", "bunker"}:
+                return closest.x, closest.y, surface
+        return None
 
     def surface_class_at(self, easting: float, northing: float) -> str:
         """Return the class of the polygon containing the point, or ``unknown``."""

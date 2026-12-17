@@ -76,6 +76,8 @@ def test_http_health_and_malformed_shot():
         assert missing["message"]
     finally:
         server.shutdown()
+        thread.join()
+        server.server_close()
 
 
 def test_dev_command_names_the_course():

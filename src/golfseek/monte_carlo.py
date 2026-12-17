@@ -370,7 +370,8 @@ def _arc_band(
     inner, outer = np.quantile(distance, [tail, 1.0 - tail])
     inner = max(0.0, float(inner))
     outer = max(inner, float(outer))
-    center = float(np.median(bearing))
+    reference = math.atan2(float(np.sin(bearing).mean()), float(np.cos(bearing).mean()))
+    center = reference + float(np.median((bearing - reference + np.pi) % (2*np.pi) - np.pi))
     delta = (bearing - center + np.pi) % (2.0 * np.pi) - np.pi
     left, right = np.quantile(delta, [tail, 1.0 - tail])
     bearing0 = center + float(left)
@@ -486,6 +487,7 @@ def sample_dispersion(
     spin_axis_tilt_deg: float = 0.0,
     intended_carry_yd: float | None = None,
     lateral_bias_yd: float = 0.0,
+    scoring: bool = False,
 ) -> dict[str, Any]:
     """Draw correlated strike, speed, spin, and aim error. Landing and rest are stored separately."""
     from golfseek.ballistics import simulate_ballistic_shot
@@ -496,12 +498,12 @@ def sample_dispersion(
     typical = float(speeds["typical_ball_speed_m_s"])
     maximum = float(speeds["max_ball_speed_m_s"])
     floor = typical * 0.62
-    mishit_p = float(player_club.get("mishit_probability") or 0.08)
+    mishit_p = float(player_club.get("mishit_probability", 0.08))
     launch_angle = float(player_club["launch_angle_deg"])
     spin_rpm = float(player_club["spin_rpm"])
     carry_yd = float(intended_carry_yd if intended_carry_yd is not None else player_club["typical_carry_yd"])
     carry_m = max(carry_yd, 1.0) * 0.9144
-    lateral_m = float(player_club.get("lateral_std_yd") or 8) * 0.9144
+    lateral_m = float(player_club.get("lateral_std_yd", 8)) * 0.9144
     sigma_deg = math.degrees(math.atan(lateral_m / max(carry_m, 1.0)))
     bias_deg = math.degrees(math.atan((float(lateral_bias_yd) * 0.9144) / max(carry_m, 1.0)))
     along_hat, across_hat = _orthonormal_aim(aim_azimuth_deg)
@@ -528,6 +530,7 @@ def sample_dispersion(
         try:
             shot = simulate_ballistic_shot(
                 ball_speed_m_s=speed,
+                record_path=not scoring and len(rows) < 24,
                 launch_angle_deg=angle,
                 aim_azimuth_deg=aim_azimuth_deg + aim_error,
                 spin_rpm=max(200.0, spin),
@@ -570,7 +573,7 @@ def sample_dispersion(
                 "curve_m": rest_lateral - early_lateral,
                 "along_m": float(rel_rest @ along_hat),
                 "mishit": mishit,
-                "trajectory": shot["trajectory"] if len(rows) < 24 else None,
+                "trajectory": shot["trajectory"] if not scoring and len(rows) < 24 else None,
                 "launch": {
                     "ball_speed_m_s": speed,
                     "launch_angle_deg": angle,
@@ -581,12 +584,15 @@ def sample_dispersion(
             }
         )
     highlight_raw = None
-    if rows:
+    highlight_index = None
+    if rows and not scoring:
         median = float(np.median([row["carry_m"] for row in rows]))
-        chosen = min(rows, key=lambda row: abs(float(row["carry_m"]) - median))
+        highlight_index = min(range(len(rows)), key=lambda i: abs(float(rows[i]["carry_m"]) - median))
+        chosen = rows[highlight_index]
         launch = chosen["launch"]
         try:
-            highlight_raw = simulate_ballistic_shot(
+            # A one-swing trial already recorded the only candidate in full.
+            highlight_raw = shot if count == 1 else simulate_ballistic_shot(
                 ball_speed_m_s=float(launch["ball_speed_m_s"]),
                 launch_angle_deg=float(launch["launch_angle_deg"]),
                 aim_azimuth_deg=float(launch["aim_azimuth_deg"]),
@@ -620,6 +626,7 @@ def sample_dispersion(
         "elapsed_s": elapsed,
         "dt_s": dt_s,
         "highlight_raw": highlight_raw,
+        "highlight_index": highlight_index,
         "note": (
             "Sample region from the ballistic model. It is not a calibrated coverage guarantee. "
             "A larger sample stabilizes the estimate; it does not fix a wrong model."

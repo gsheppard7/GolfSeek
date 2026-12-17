@@ -7,7 +7,7 @@ dependencies = [
   "numpy",
   "pyproj",
   "rasterio",
-  "shapely",
+  "shapely>=2.1",
   "pillow",
 ]
 

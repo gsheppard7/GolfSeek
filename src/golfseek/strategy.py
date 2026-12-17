@@ -12,10 +12,11 @@ from golfseek.ballistics import YARD_M
 
 FORMULA = (
     "Shot cost = 1 + expected penalty strokes + expected strokes remaining. "
-    "Green is best, then a closer fairway, then rough. Water adds a penalty. "
+    "Green is best, then a closer fairway, then rough. Water and unmapped rests add one penalty stroke. "
     "Strokes remaining is a distance-and-lie heuristic, not a strokes-gained model."
 )
-PENALTY_SURFACES = frozenset({"water", "wetland", "wetlands"})
+WATER_SURFACES = frozenset({"water", "wetland", "wetlands"})
+PENALTY_SURFACES = WATER_SURFACES | {"unknown"}
 WEDGE_IDS = frozenset({"pitching_wedge", "gap_wedge", "sand_wedge", "lob_wedge"})
 PARTIAL_MIN_YD = 5.0
 # A full swing is not offered when the target sits this far inside its typical carry.
@@ -53,7 +54,7 @@ def strokes_remaining(surface: str, distance_remaining_m: float) -> float:
     distance = max(0.0, float(distance_remaining_m))
     if surface == "green":
         return 1.2 + min(distance, 25.0) / 40.0
-    if surface in PENALTY_SURFACES:
+    if surface in WATER_SURFACES:
         return 3.4
     progress = distance / 150.0
     if surface in {"fairway", "tee"}:
@@ -65,7 +66,7 @@ def strokes_remaining(surface: str, distance_remaining_m: float) -> float:
     if surface == "rough":
         return 2.7 + progress
     if surface == "unknown":
-        return 2.2 + progress
+        return 2.7 + progress
     return 2.2 + progress
 
 
@@ -77,7 +78,12 @@ def outcome_cost(surface: str, distance_remaining_m: float, *, preference: str) 
 def summarize_samples(samples: list[dict[str, Any]], preference: str) -> dict[str, Any]:
     if not samples:
         return {"expected_cost": None, "count": 0}
-    costs = [outcome_cost(str(sample["surface"]), float(sample["distance_remaining_m"]), preference=preference) for sample in samples]
+    costs = []
+    for sample in samples:
+        surface = sample["surface"]
+        lie = sample.get("drop_surface", surface)
+        penalty = penalty_weight(preference) if surface in PENALTY_SURFACES else 0.0
+        costs.append(1.0 + penalty + strokes_remaining(lie, sample["distance_remaining_m"]))
     count = len(samples)
 
     def rate(names: set[str]) -> float:
@@ -91,7 +97,8 @@ def summarize_samples(samples: list[dict[str, Any]], preference: str) -> dict[st
         "rough_rate": rate({"rough", "deep_rough"}),
         "bunker_rate": rate({"bunker"}),
         "green_rate": rate({"green"}),
-        "water_rate": rate(set(PENALTY_SURFACES)),
+        "water_rate": rate(set(WATER_SURFACES)),
+        "unknown_rate": rate({"unknown"}),
     }
 
 

@@ -68,11 +68,13 @@ def _flat_shot(ball_speed_m_s: float, launch_angle_deg: float, spin_rpm: float) 
         launch_x_m=20.0,
         launch_z_m=20.0,
         dt_s=0.01,
+        record_path=False,
         max_roll_distance_m=None,
         max_time_s=15.0,
     )
 
 
+@lru_cache(maxsize=512)
 def _speed_for_carry(
     target_m: float,
     launch_angle_deg: float,

@@ -1,3 +1,4 @@
+import { dropLabel } from "../outcomes";
 import type { ReactNode } from "react";
 import type { HoleShotCloud, HoleShotResult } from "../shot";
 
@@ -51,7 +52,9 @@ export function RoundPanel({
     <section className="mode-panel">
       <h2>Round Simulator</h2>
       <p className="note">
-        Plays holes 1–18 with the same recommendation as the caddie. The execution percent chooses the highlighted rest; otherwise a rest is drawn from that cloud. Putts are assumed: 1 within 6 yards, otherwise 2. They are not a green read.
+        Plays holes 1–18 with the same recommendation as the caddie. The execution percent chooses the highlighted rest;
+        otherwise a rest is drawn from that cloud. Putts are assumed: 1 within 6 yards, otherwise 2. They are not a
+        green read.
       </p>
       {!serverOnline && <p className="error">Shot simulation is offline.</p>}
       {error && <p className="error">{error}</p>}
@@ -89,7 +92,7 @@ export function RoundPanel({
               onClick={() => onSelectShot(hole.hole, index)}
             >
               {index + 1}. {shot.club} from {shot.lie}
-              {shot.carryYd != null ? `, ${shot.carryYd} yd` : ""}, finishes in {shot.result}.
+              {shot.carryYd != null ? `, ${shot.carryYd} yd` : ""}, finishes in {shot.result}. {dropLabel(shot.shot)}
             </button>
           ))}
         </div>

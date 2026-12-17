@@ -7,9 +7,9 @@ from copy import deepcopy
 from typing import Any
 
 from shapely.geometry import Point, shape
-from shapely.ops import transform as shapely_transform, unary_union
+from shapely import transform, unary_union
 
-from golfseek.crsutil import transform_xy
+from golfseek.crsutil import transform_xy, transformer
 from golfseek.grid import GridSpec, point_in_projected_bounds
 
 CORRIDOR_CLASSES = frozenset({"rough", "fairway"})
@@ -124,12 +124,9 @@ def apply_numbered_corridor_fairway_relabel(doc: dict[str, Any]) -> tuple[dict[s
 def _geometry_in_crs(geometry: dict[str, Any], src_crs: str, dst_crs: str):
     geom = shape(geometry)
 
-    def _project(x: float, y: float, z: float | None = None) -> tuple[float, float]:
-        if src_crs == dst_crs:
-            return float(x), float(y)
-        return transform_xy(src_crs, dst_crs, x, y)
-
-    return geom if src_crs == dst_crs else shapely_transform(_project, geom)
+    if src_crs == dst_crs:
+        return geom
+    return transform(geom, transformer(src_crs, dst_crs).transform, interleaved=False)
 
 
 def _numbered_class_geometries(
@@ -346,13 +343,13 @@ def _numbered_surface_union(
     horizontal_crs: str = "EPSG:26917",
     geometry_crs: str = "EPSG:4326",
 ):
-    geoms = [
-        geom
-        for hole_n, geom in _numbered_class_geometries(
-            doc, class_name, horizontal_crs=horizontal_crs, geometry_crs=geometry_crs
-        )
-        if hole_n == hole
-    ]
+    geoms = []
+    for feature in doc.get("features", []):
+        props = feature.get("properties") or {}
+        if props.get("class") != class_name or parse_hole_number(props.get("hole")) != hole:
+            continue
+        if feature.get("geometry"):
+            geoms.append(_geometry_in_crs(feature["geometry"], geometry_crs, horizontal_crs))
     if not geoms:
         return None
     return unary_union(geoms)
@@ -453,6 +450,7 @@ def tee_first_shot_start(
     doc: dict[str, Any],
     hole: int,
     *,
+    lookup=None,
     horizontal_crs: str = "EPSG:26917",
     geometry_crs: str = "EPSG:4326",
 ) -> tuple[float, float] | None:
@@ -465,7 +463,7 @@ def tee_first_shot_start(
     # Late import: surface_lookup already imports this module at load time.
     from golfseek.surface_lookup import SurfacePolygonLookup
 
-    lookup = SurfacePolygonLookup.from_features_doc(
+    lookup = lookup or SurfacePolygonLookup.from_features_doc(
         doc, horizontal_crs=horizontal_crs, geometry_crs=geometry_crs
     )
 

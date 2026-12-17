@@ -1,3 +1,4 @@
+import { dropLabel } from "../outcomes";
 import type { ReactNode } from "react";
 import type { HoleShotCloud, HoleShotResult } from "../shot";
 
@@ -12,6 +13,7 @@ export interface CaddieRecommendation {
   green_rate?: number;
   rough_rate?: number;
   water_rate?: number;
+  unknown_rate?: number;
 }
 
 export interface CaddieStep {
@@ -83,7 +85,8 @@ export function CaddiePanel({
     <section className="mode-panel">
       <h2>AI Caddie</h2>
       <p className="note">
-        Pick a hole, start from the tee, and take each recommended shot. The score is a practice estimate from simulated lies, not a rules decision and not strokes gained.
+        Pick a hole, start from the tee, and take each recommended shot. The score is a practice estimate from simulated
+        lies, not a rules decision and not strokes gained.
       </p>
       {!serverOnline && <p className="error">Shot simulation is offline.</p>}
       {error && <p className="error">{error}</p>}
@@ -110,19 +113,23 @@ export function CaddiePanel({
           Cancel
         </button>
       </div>
-      <p className="note">Click any rest in the cloud to play that shot. The highlighted rest is the one nearest the median carry.</p>
+      <p className="note">
+        Click any rest in the cloud to play that shot. The highlighted rest is the one nearest the median carry.
+      </p>
       {result?.formula && <p className="note">{result.formula}</p>}
       {result?.note && <p className="note">{result.note}</p>}
       {recommendation && (
         <p>
           Play {recommendation.club_name} toward {recommendation.target_label}
-          {medianCarryYd != null ? ` · ${medianCarryYd} yd median` : ""}. Fairway {percent(recommendation.fairway_rate)}. Green{" "}
-          {percent(recommendation.green_rate)}. Rough {percent(recommendation.rough_rate)}. Water {percent(recommendation.water_rate)}.
+          {medianCarryYd != null ? ` · ${medianCarryYd} yd median` : ""}. Fairway {percent(recommendation.fairway_rate)}
+          . Green {percent(recommendation.green_rate)}. Rough {percent(recommendation.rough_rate)}. Water{" "}
+          {percent(recommendation.water_rate)}. Unmapped {percent(recommendation.unknown_rate)}.
         </p>
       )}
       {result?.alternatives?.map((item) => (
         <p key={`${item.club_name}-${item.target_label}-${item.aim_azimuth_deg}`} className="note">
-          {item.club_name} · {item.target_label} · fairway {percent(item.fairway_rate)} · water {percent(item.water_rate)}
+          {item.club_name} · {item.target_label} · fairway {percent(item.fairway_rate)} · water{" "}
+          {percent(item.water_rate)}
         </p>
       ))}
       {steps.length > 0 && (
@@ -130,7 +137,11 @@ export function CaddiePanel({
           <h3>Hole summary</h3>
           <p className="note">Every shot stays on the hole. Click one to bring its path and dispersion back.</p>
           <div className="controls">
-            <button type="button" onClick={() => onSelectStep(Math.max(0, (selectedStep ?? steps.length) - 1))} disabled={selectedStep === 0}>
+            <button
+              type="button"
+              onClick={() => onSelectStep(Math.max(0, (selectedStep ?? steps.length) - 1))}
+              disabled={selectedStep === 0}
+            >
               Previous shot
             </button>
             <button
@@ -147,9 +158,15 @@ export function CaddiePanel({
           <ol className="caddie-steps">
             {steps.map((step, index) => (
               <li key={`${step.club}-${index}`}>
-                <button type="button" className="shot-jump" aria-pressed={selectedStep === index} onClick={() => onSelectStep(index)}>
+                <button
+                  type="button"
+                  className="shot-jump"
+                  aria-pressed={selectedStep === index}
+                  onClick={() => onSelectStep(index)}
+                >
                   {shotRole(step, index)}: {step.club} from {step.fromLie}
-                  {step.carryYd != null ? `, ${step.carryYd} yd` : ""}, finishes in {step.resultLie}
+                  {step.carryYd != null ? `, ${step.carryYd} yd` : ""}, finishes in {step.resultLie}{" "}
+                  {dropLabel(step.shot)}
                   {step.remainingYd != null ? `, ${step.remainingYd} yd left` : ""}.
                 </button>
               </li>

@@ -107,7 +107,7 @@ def apply_lie(club: dict[str, Any], speeds: dict[str, Any] | None, surface: str 
     spec = lie_spec(surface)
     updated = dict(club)
     updated["launch_angle_deg"] = float(club["launch_angle_deg"]) + float(spec["launch_add_deg"])
-    updated["lateral_std_yd"] = float(club.get("lateral_std_yd") or 8.0) * float(spec["lateral_scale"])
+    updated["lateral_std_yd"] = float(club.get("lateral_std_yd", 8.0)) * float(spec["lateral_scale"])
     scaled = None
     if speeds is not None:
         scaled = dict(speeds)

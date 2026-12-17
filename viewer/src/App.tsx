@@ -1,4 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { checkCourse } from "./courseHealth";
+import {
+  rangeError,
+  playOutcome,
+  selectedRest,
+  areaShares,
+  areaColors,
+  percent,
+  planColors,
+  type XY,
+} from "./outcomes";
+import { ShotProfile, SurfaceBar } from "./OutcomePanel";
+import type { PlanScene } from "./modes/PlanPanel";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { RoundPanel } from "./RoundPanel";
 import {
@@ -38,25 +51,14 @@ import {
   loadTeeShots,
   STORED_TEE_SHOT_PANEL_NOTE,
   eastingNorthingToLocal,
-  localToEastingNorthing,
   teeShotForHole,
   teeShotsForHole,
   teeShotToHoleShotResult,
   type StoredTeeShotRecord,
   type TeeShotsFile,
 } from "./teeShot";
-import {
-  metersToFeet,
-  metersToYards,
-  sampleGrid,
-  type Manifest,
-  type Sample,
-} from "./geo";
-import {
-  reduceRoundClickSetAim,
-  reduceRoundClickSetStart,
-  reduceRoundTerrainClick,
-} from "./roundClick";
+import { metersToFeet, metersToYards, sampleGrid, type Manifest, type Sample } from "./geo";
+import { reduceRoundClickSetAim, reduceRoundClickSetStart, reduceRoundTerrainClick } from "./roundClick";
 import { slopeAtCell } from "./lie";
 import {
   clearHole,
@@ -92,6 +94,7 @@ import { CaddiePanel, type CaddieStep } from "./modes/CaddiePanel";
 import { ExplorePanel } from "./modes/ExplorePanel";
 import { GolferFields } from "./modes/GolferFields";
 import { RoundPanel as RoundSimulatorPanel, type RoundHoleResult } from "./modes/RoundPanel";
+import { finderView, type FinderResult } from "./finder";
 import { FinderPanel } from "./modes/FinderPanel";
 import { ShotLabPanel } from "./modes/ShotLabPanel";
 import {
@@ -123,18 +126,11 @@ import {
   shouldIgnoreGreenReadClick,
   shouldIgnoreHoleBookClick,
 } from "./roundGreenBook";
-import {
-  panelAsideClassName,
-  togglePanelCollapsed,
-} from "./layoutPanel";
+import { panelAsideClassName, togglePanelCollapsed } from "./layoutPanel";
 import { MapHoleSwitcher } from "./holeMapSwitcherLayer";
 import { playServerOfflineMessage, type RoundActionState } from "./roundHints";
 import { formatRoundLastActionLine, type RoundLastAction } from "./roundLastAction";
-import {
-  loadStoredTeeShotAttempt,
-  storedTeeOverrideFromRoundState,
-  type StoredTeeRoundAnchor,
-} from "./roundTeeShot";
+import { loadStoredTeeShotAttempt, storedTeeOverrideFromRoundState, type StoredTeeRoundAnchor } from "./roundTeeShot";
 
 const HOLE_NUMBERS = Array.from({ length: 18 }, (_, index) => index + 1);
 
@@ -143,7 +139,7 @@ type Loaded = {
   elevation: Float32Array;
   mask: Uint8Array;
   ortho: THREE.Texture;
-  hillshade: THREE.Texture;
+
   featuresGeoJson: unknown | null;
   featuresSource: string | null;
   courseShots: CourseShotsFile | null;
@@ -157,16 +153,13 @@ async function loadCourse(courseId: string): Promise<Loaded> {
   const manifestResponse = await fetch(`${base}/manifest.json`);
   const manifestText = await manifestResponse.text();
   if (!manifestResponse.ok || !manifestText.trim().startsWith("{")) {
-    throw new Error(
-      `Terrain for ${courseId} is not available.`,
-    );
+    throw new Error(`Terrain for ${courseId} is not available.`);
   }
   const manifest = JSON.parse(manifestText) as Manifest;
   const [
     elevationBuffer,
     maskBuffer,
     ortho,
-    hillshade,
     featuresGeoJson,
     featuresSource,
     courseShots,
@@ -183,7 +176,6 @@ async function loadCourse(courseId: string): Promise<Loaded> {
       return response.arrayBuffer();
     }),
     loadTexture(`${base}/texture.png`),
-    loadTexture(`${base}/hillshade.png`),
     fetch(`${base}/features.geojson`)
       .then(async (response) => {
         if (response.status === 404) return null;
@@ -218,7 +210,6 @@ async function loadCourse(courseId: string): Promise<Loaded> {
     elevation,
     mask,
     ortho,
-    hillshade,
     featuresGeoJson,
     featuresSource,
     courseShots,
@@ -243,15 +234,28 @@ function loadTexture(url: string): Promise<THREE.Texture> {
   });
 }
 
+const PlanPanel = lazy(() => import("./modes/PlanPanel"));
+
 export function App() {
   const params = new URLSearchParams(window.location.search);
   const initialCourse = params.get("course") || "sand-ridge";
-  const [courseId, setCourseId] = useState(initialCourse);
+  const courseId = initialCourse;
+  const [hillshade, setHillshade] = useState<THREE.Texture | null>(null);
+  const [healthError, setHealthError] = useState("");
+  const [retry, setRetry] = useState(0);
+  const [switcher, setSwitcher] = useState(false);
+  const [plan, setPlan] = useState<PlanScene | null>(null);
+  const [pick, setPick] = useState<"start" | "aim" | "confirm" | "browse">("start");
+  const [found, setFound] = useState<Sample | null>(null);
+  const [zone, setZone] = useState(0);
+  const [hover, setHover] = useState<XY | null>(null);
+  const [replayShot, setReplayShot] = useState<HoleShotResult | null>(null);
+  const [showDots, setShowDots] = useState(true);
   const [draft, setDraft] = useState(initialCourse);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [exaggeration, setExaggeration] = useState(1);
-  const [topDown, setTopDown] = useState(false);
+  const [topDown, setTopDown] = useState(true);
   const [layer, setLayer] = useState<"ortho" | "hillshade">("ortho");
   const [sample, setSample] = useState<Sample | null>(null);
   const [surfacePick, setSurfacePick] = useState<SurfacePick | null>(null);
@@ -285,7 +289,9 @@ export function App() {
   const [mapView, setMapView] = useState<"simulated" | "stored" | "both">("stored");
   const [storedShotNumber, setStoredShotNumber] = useState(1);
   const [rangeNote, setRangeNote] = useState<string | null>(null);
-  const [pins, setPins] = useState<{ hole: number; easting: number | null; northing: number | null; source: string | null }[]>([]);
+  const [pins, setPins] = useState<
+    { hole: number; easting: number | null; northing: number | null; source: string | null }[]
+  >([]);
   const [customAim, setCustomAim] = useState(false);
   const [movePin, setMovePin] = useState(false);
   const [clubTouched, setClubTouched] = useState(false);
@@ -300,7 +306,7 @@ export function App() {
   const [orbitNudge, setOrbitNudge] = useState<OrbitKeyboardCommand | null>(null);
   const [lastAction, setLastAction] = useState<RoundLastAction | null>(null);
   const [storedTeeRoundAnchor, setStoredTeeRoundAnchor] = useState<StoredTeeRoundAnchor | null>(null);
-  const [appMode, setAppMode] = useState<AppMode>("shotlab");
+  const [appMode, setAppMode] = useState<AppMode>("finder");
   const [developerMode, setDeveloperMode] = useState(() => new URLSearchParams(window.location.search).has("dev"));
   const [teeSetId, setTeeSetId] = useState("double_diamond");
   const [scorecard, setScorecard] = useState<{
@@ -310,7 +316,11 @@ export function App() {
   } | null>(null);
   const [playerName, setPlayerName] = useState("Default golfer");
   const [playerClubs, setPlayerClubs] = useState<Club[]>([]);
-  const [golferMiss, setGolferMiss] = useState<GolferMiss>({ lateral_bias_yd: 0, distance_bias_yd: 0, execution_rate: 0.7 });
+  const [golferMiss, setGolferMiss] = useState<GolferMiss>({
+    lateral_bias_yd: 0,
+    distance_bias_yd: 0,
+    execution_rate: 0.7,
+  });
   const [editClubId, setEditClubId] = useState("driver");
   const [roundHoles, setRoundHoles] = useState<RoundHoleResult[]>([]);
   const [roundStatus, setRoundStatus] = useState<string | null>(null);
@@ -351,9 +361,7 @@ export function App() {
   const [caddieNotice, setCaddieNotice] = useState<string | null>(null);
   const [caddieReview, setCaddieReview] = useState<number | null>(null);
   const [roundReview, setRoundReview] = useState<{ hole: number; index: number } | null>(null);
-  const [finderNote, setFinderNote] = useState<string | null>(null);
-  const [finderSurface, setFinderSurface] = useState<string | null>(null);
-  const [finderDistance, setFinderDistance] = useState<number | null>(null);
+  const [finderResult, setFinderResult] = useState<FinderResult | null>(null);
   const [preference, setPreference] = useState("balanced");
   const [startDir, setStartDir] = useState("");
   const [curve, setCurve] = useState("");
@@ -386,7 +394,7 @@ export function App() {
     if (!loaded || typeof selectedHole !== "number") return;
     const attempt = loadStoredTeeShotAttempt(
       selectedHole,
-      storedTeeShot,
+      appMode === "finder" ? teeShotForHole(loaded.teeShots, selectedHole, 1) : storedTeeShot,
       loaded.manifest,
       loaded.elevation,
       loaded.mask,
@@ -396,7 +404,7 @@ export function App() {
       return;
     }
     setStartPoint(attempt.start);
-    setAimPoint(customAim ? attempt.aim : pinSample ?? attempt.aim);
+    setAimPoint(customAim && appMode !== "finder" ? attempt.aim : (pinSample ?? attempt.aim));
     setBallLie("tee");
     setClubTouched(false);
     setStoredTeeRoundAnchor(attempt.anchor);
@@ -412,15 +420,29 @@ export function App() {
   }
 
   function applyHoleOverlaySelection(next: HoleOverlaySelection) {
+    if (next !== selectedHole) {
+      if (appMode !== "rounds") stopRequest();
+      setPlan(null);
+      setRoundReview(null);
+      setPlayedCloud(null);
+      setPlayedShot(null);
+      setFinderResult(null);
+      setFound(null);
+      setPick("start");
+      setBallLie(null);
+      setStartPoint(null);
+      setAimPoint(null);
+      setCustomAim(false);
+      setStrategyResult(null);
+    }
+    setSwitcher(false);
     setSelectedHole(next);
     setStoredTeeRoundAnchor(null);
     setCaddieSteps([]);
     setCaddieNotice(null);
     setCaddieReview(null);
     if (!loaded) return;
-    const allPolygons = loaded.featuresGeoJson
-      ? parseFeatureCollection(loaded.manifest, loaded.featuresGeoJson)
-      : [];
+    const allPolygons = featurePolygons;
     if (next === "all") {
       setOrbitHoleBounds(null);
       setCameraView({ mode: "orbit" });
@@ -463,43 +485,76 @@ export function App() {
   }, [courseId]);
 
   useEffect(() => {
-    setPlayServerOk(null);
-    loadBag(courseId)
-      .then((payload) => {
-        setBag(payload);
-        setPlayServerOk(true);
+    if (layer !== "hillshade" || hillshade) return;
+    let stale = false;
+    loadTexture(`/courses/${courseId}/hillshade.png`)
+      .then((tex) => {
+        if (stale) tex.dispose();
+        else setHillshade(tex);
       })
       .catch(() => {
-        setBag(null);
-        setPlayServerOk(false);
-        setLastAction({ kind: "server_unavailable" });
-      });
-    loadPlayer()
-      .then((payload) => {
-        setPlayerName(payload.name || "Default golfer");
-        setPlayerClubs(payload.clubs || []);
-        setClubId((current) => current || payload.clubs?.[0]?.id || "driver");
-        if (payload.miss) {
-          setGolferMiss({
-            lateral_bias_yd: payload.miss.lateral_bias_yd || 0,
-            distance_bias_yd: payload.miss.distance_bias_yd || 0,
-            execution_rate: payload.miss.execution_rate ?? 0.7,
-          });
+        if (!stale) {
+          setLayer("ortho");
+          setError("Hillshade is unavailable.");
         }
-      })
-      .catch(() => {
-        setPlayerClubs([]);
       });
+    return () => {
+      stale = true;
+    };
+  }, [layer, courseId, hillshade]);
+
+  useEffect(() => {
+    let stale = false;
     fetch(`/scorecards/${courseId}.json`)
-      .then(async (response) => (response.ok ? response.json() : null))
-      .then((payload) => setScorecard(payload))
-      .catch(() => setScorecard(null));
-    loadRound().then((payload) => setRoundShots(payload.shots || [])).catch(() => setRoundShots([]));
-    loadPins().then((payload) => setPins(payload.pins || [])).catch(() => setPins([]));
+      .then((r) => r.json())
+      .then((v) => {
+        if (!stale) setScorecard(v);
+      })
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
   }, [courseId]);
 
   useEffect(() => {
-    if (playServerOk === false) {
+    if (!loaded) return;
+    const ctl = new AbortController();
+    setPlayServerOk(null);
+    setHealthError("");
+    checkCourse(loaded.manifest, ctl.signal)
+      .then(async () => {
+        const [bag, player, pins, round] = await Promise.all([
+          loadBag(courseId),
+          loadPlayer(),
+          loadPins(),
+          loadRound(),
+        ]);
+        if (ctl.signal.aborted) return;
+        setBag(bag);
+        setPlayerName(player.name || "Default golfer");
+        setPlayerClubs(player.clubs || []);
+        setClubId((id) => id || player.clubs?.[0]?.id || "driver");
+        if (player.miss)
+          setGolferMiss({
+            lateral_bias_yd: player.miss.lateral_bias_yd ?? 0,
+            distance_bias_yd: player.miss.distance_bias_yd ?? 0,
+            execution_rate: player.miss.execution_rate ?? 0.7,
+          });
+        setPins(pins.pins || []);
+        setRoundShots(round.shots || []);
+        setPlayServerOk(true);
+      })
+      .catch((err) => {
+        if (ctl.signal.aborted) return;
+        setPlayServerOk(false);
+        setHealthError(err.message || "Shot simulation is offline.");
+        setLastAction({ kind: "server_unavailable" });
+      });
+    return () => ctl.abort();
+  }, [courseId, loaded, retry]);
+
+  useEffect(() => {
+    if (!playServerOk) {
       setBookNote(null);
       setGreenNote(null);
       setGreenReadError(null);
@@ -557,11 +612,6 @@ export function App() {
   }, [loaded, pinRecord]);
 
   useEffect(() => {
-    if (customAim || !pinSample) return;
-    setAimPoint(pinSample);
-  }, [customAim, pinSample]);
-
-  useEffect(() => {
     if (clubTouched || distanceM == null) return;
     const yards = metersToYards(distanceM);
     const flight = playerClubs.filter((club) => club.flight !== "not_modeled" && club.typical_carry_yd);
@@ -573,26 +623,24 @@ export function App() {
   }, [clubTouched, distanceM, playerClubs]);
 
   const manifest = loaded?.manifest;
-  const featureSummary = loaded
-    ? summarizeFeatures(loaded.manifest, loaded.featuresGeoJson)
-    : null;
-  const storedShotsOnHole =
-    loaded && selectedHole !== "all" ? teeShotsForHole(loaded.teeShots, selectedHole) : [];
+
+  const storedShotsOnHole = loaded && selectedHole !== "all" ? teeShotsForHole(loaded.teeShots, selectedHole) : [];
   const storedTeeShot: StoredTeeShotRecord | null =
     loaded && selectedHole !== "all"
-      ? teeShotForHole(loaded.teeShots, selectedHole, storedShotNumber) ?? storedShotsOnHole[0] ?? null
+      ? (teeShotForHole(loaded.teeShots, selectedHole, storedShotNumber) ?? storedShotsOnHole[0] ?? null)
       : null;
-  const activeShot: HoleShotResult | null =
-    loaded && selectedHole !== "all"
-      ? storedTeeShot
-        ? teeShotToHoleShotResult(storedTeeShot, loaded.manifest)
-        : shotForHole(loaded.courseShots, selectedHole) ??
-          (selectedHole === 1 ? loaded.hole1ShotFallback : null)
-      : null;
+  const activeShot = useMemo<HoleShotResult | null>(
+    () =>
+      loaded && selectedHole !== "all"
+        ? storedTeeShot
+          ? teeShotToHoleShotResult(storedTeeShot, loaded.manifest)
+          : (shotForHole(loaded.courseShots, selectedHole) ?? (selectedHole === 1 ? loaded.hole1ShotFallback : null))
+        : null,
+    [loaded, storedTeeShot, selectedHole],
+  );
   const activeShotCloud: HoleShotCloud | null =
     loaded && selectedHole === 1 && !storedTeeShot ? loaded.hole1ShotCloud : null;
-  const missingHoles =
-    loaded?.teeShots?.missing_holes ?? loaded?.courseShots?.missing_holes ?? [];
+  const missingHoles = loaded?.teeShots?.missing_holes ?? loaded?.courseShots?.missing_holes ?? [];
   const showSimulated = mapView !== "stored";
   const showStored = mapView !== "simulated";
   const caddieReviewStep = appMode === "caddie" && caddieReview != null ? caddieSteps[caddieReview] : null;
@@ -600,25 +648,29 @@ export function App() {
   const roundReviewLine = roundReviewHole && roundReview ? roundReviewHole.shots[roundReview.index] : null;
   const focusedShot = caddieReviewStep?.shot || roundReviewLine?.shot || playedShot;
   const focusedCloud = caddieReviewStep?.cloud || roundReviewLine?.cloud || playedCloud;
-  const drawnShot = (appMode === "caddie" || appMode === "rounds") && focusedShot
-    ? focusedShot
-    : showSimulated && playedShot
-      ? playedShot
-      : showStored
-        ? activeShot
-        : null;
-  const drawnCloud = (appMode === "caddie" || appMode === "rounds") && focusedCloud
-    ? focusedCloud
-    : showSimulated && playedCloud
-      ? playedCloud
-      : showStored
-        ? activeShotCloud
-        : null;
+  const drawnShot =
+    (appMode === "caddie" || appMode === "rounds") && focusedShot
+      ? focusedShot
+      : showSimulated && playedShot
+        ? playedShot
+        : showStored
+          ? activeShot
+          : null;
+  const drawnCloud =
+    (appMode === "caddie" || appMode === "rounds") && focusedCloud
+      ? focusedCloud
+      : showSimulated && playedCloud
+        ? playedCloud
+        : showStored
+          ? activeShotCloud
+          : null;
   const reviewShots: HoleShotResult[] =
     appMode === "caddie"
       ? caddieSteps.flatMap((step) => (step.shot ? [step.shot] : []))
       : appMode === "rounds"
-        ? (roundReviewHole ?? roundHoles[roundHoles.length - 1])?.shots.flatMap((step) => (step.shot ? [step.shot] : [])) ?? []
+        ? ((roundReviewHole ?? roundHoles.find((h) => h.hole === selectedHole))?.shots.flatMap((step) =>
+            step.shot ? [step.shot] : [],
+          ) ?? [])
         : [];
   const holeTraces = reviewShots.filter((shot) => shot !== focusedShot);
   const clickSlope = useMemo(() => {
@@ -638,6 +690,39 @@ export function App() {
     return parseFeatureCollection(loaded.manifest, loaded.featuresGeoJson);
   }, [loaded]);
 
+  const featureSummary = useMemo(() => summarizeFeatures(featurePolygons), [featurePolygons]);
+  function fitHole() {
+    if (!loaded || typeof selectedHole !== "number") return;
+    const bounds = boundsFromSurfacePolygons(filterSurfacePolygonsForHoleView(featurePolygons, selectedHole));
+    if (bounds) {
+      setOrbitHoleBounds(bounds);
+      setCameraView({ mode: "orbit" });
+      setOrbitFrameSeq((n) => n + 1);
+    }
+  }
+  useEffect(() => {
+    if (loaded) fitHole();
+  }, [loaded]);
+
+  function focusPoints(points: XY[], pad = 6) {
+    if (!loaded || !points.length) return;
+    const xs = points.map((p) => p.x),
+      zs = points.map((p) => p.z);
+    const groundY = Math.max(
+      ...points.map((p) => localGroundYOffset(loaded.manifest, loaded.elevation, loaded.mask, p.x, p.z)),
+    );
+    setOrbitHoleBounds({
+      minX: Math.min(...xs) - pad,
+      maxX: Math.max(...xs) + pad,
+      minZ: Math.min(...zs) - pad,
+      maxZ: Math.max(...zs) + pad,
+      groundY,
+    });
+    setTopDown(true);
+    setCameraView({ mode: "orbit" });
+    setOrbitFrameSeq((n) => n + 1);
+  }
+
   function shotBody() {
     return {
       easting: startPoint!.easting,
@@ -654,17 +739,18 @@ export function App() {
     hasStart: startPoint != null,
     hasAim: aimDeg != null,
     hasFiredShot: playedShot != null,
-    playServerOk,
+    playServerOk: playServerOk === true,
     busy,
   };
-  const playServerErrorMessage =
-    playServerOk === false ? playServerOfflineMessage(courseId) : null;
-  const railHoles =
-    scorecard?.holes?.length
-      ? scorecard.holes
-      : HOLE_NUMBERS.map((hole) => ({ hole, name: `Hole ${hole}`, par: 0, yards: {} as Record<string, number> }));
-  const mappedHoles = new Set(featurePolygons.map((polygon) => polygon.hole).filter((hole): hole is number => hole != null));
-  const selectedScorecard = typeof selectedHole === "number" ? railHoles.find((hole) => hole.hole === selectedHole) : undefined;
+  const playServerErrorMessage = playServerOk === false ? playServerOfflineMessage(courseId) : null;
+  const railHoles = scorecard?.holes?.length
+    ? scorecard.holes
+    : HOLE_NUMBERS.map((hole) => ({ hole, name: `Hole ${hole}`, par: 0, yards: {} as Record<string, number> }));
+  const mappedHoles = new Set(
+    featurePolygons.map((polygon) => polygon.hole).filter((hole): hole is number => hole != null),
+  );
+  const selectedScorecard =
+    typeof selectedHole === "number" ? railHoles.find((hole) => hole.hole === selectedHole) : undefined;
   const holeLabel = selectedScorecard
     ? `Hole ${selectedScorecard.hole}${selectedScorecard.name ? ` · ${selectedScorecard.name}` : ""}${selectedScorecard.par ? ` · par ${selectedScorecard.par}` : ""}`
     : "Course";
@@ -718,8 +804,10 @@ export function App() {
       setFireShotError("The ball is in the water. That is a penalty, not a playable lie.");
       return;
     }
-    if (!startPoint || aimDeg == null || playServerOk === false) {
-      setFireShotError(playServerOk === false ? playServerOfflineMessage(courseId) : "Set the ball and a target on the course.");
+    if (!startPoint || aimDeg == null || !playServerOk) {
+      setFireShotError(
+        playServerOk === false ? playServerOfflineMessage(courseId) : "Set the ball and a target on the course.",
+      );
       return;
     }
     const signal = armRequest();
@@ -751,7 +839,15 @@ export function App() {
 
   function rangeEntry(club: Club) {
     const entry: Record<string, number> = {};
-    const keys = ["typical_carry_yd", "typical_total_yd", "max_carry_yd", "max_total_yd", "carry_std_yd", "lateral_std_yd", "mishit_probability"] as const;
+    const keys = [
+      "typical_carry_yd",
+      "typical_total_yd",
+      "max_carry_yd",
+      "max_total_yd",
+      "carry_std_yd",
+      "lateral_std_yd",
+      "mishit_probability",
+    ] as const;
     for (const key of keys) {
       const value = club[key];
       if (typeof value === "number") entry[key] = value;
@@ -768,15 +864,16 @@ export function App() {
   async function recommendStrategy(origin?: { easting: number; northing: number }) {
     const easting = origin?.easting ?? startPoint?.easting;
     const northing = origin?.northing ?? startPoint?.northing;
-    if (easting == null || northing == null || playServerOk === false) return;
+    if (easting == null || northing == null || !playServerOk) return;
     const aim = pinSample
       ? (Math.atan2(-(pinSample.northing - northing), pinSample.easting - easting) * 180) / Math.PI
-      : aimDeg ?? 0;
+      : (aimDeg ?? 0);
     const signal = armRequest();
     setBusyAction("cloud");
     setFireShotError(null);
     setCaddieNotice(null);
     setCaddieReview(null);
+    setStrategyResult(null);
     const shared = {
       easting,
       northing,
@@ -797,6 +894,7 @@ export function App() {
         signal,
         count: Number(sampleCount) || 200,
       });
+      if (signal.aborted) return;
       const result = fetched.result;
       const cloud = fetched.cloud;
       setStrategyResult(result);
@@ -864,76 +962,70 @@ export function App() {
     return metersToYards(Math.hypot(easting - otherEasting, northing - otherNorthing));
   }
 
-  async function playChosenRest(rest: { easting: number; northing: number; surface: string; carryM: number }) {
-    const recommendation = strategyResult?.recommendation;
-    const remaining = pinSample ? Math.round(yardsApart(rest.easting, rest.northing, pinSample.easting, pinSample.northing)) : null;
+  async function playChosenRest(selected: PlayedShot) {
+    if (caddieReview != null || busy || !strategyResult?.recommendation) return;
+    const outcome = playOutcome(selected);
+    const point = outcome.next ?? selected.rest;
+    const remaining = pinSample
+      ? yardsApart(point.easting, point.northing, pinSample.easting, pinSample.northing)
+      : null;
     const steps = [
       ...caddieSteps,
       {
-        club: recommendation?.club_name || "Shot",
+        club: strategyResult.recommendation.club_name || "Shot",
         fromLie: ballLie || "unknown",
-        carryYd: Math.round(metersToYards(rest.carryM)),
-        resultLie: rest.surface,
-        remainingYd: remaining,
-        shot: playedShot,
+        carryYd: Math.round(metersToYards(selected.carry_m)),
+        resultLie: selected.rest.surface_class,
+        remainingYd: remaining == null ? null : Math.round(remaining),
+        shot: selected,
         cloud: playedCloud,
       },
     ];
     setCaddieReview(null);
     setCaddieSteps(steps);
-    const next = sampleFromEasting(rest.easting, rest.northing);
-    if (next) {
-      setStartPoint(next);
-      setBallLie(rest.surface);
-      setClubTouched(false);
-    }
-    if (rest.surface === "green") {
-      const putts = remaining == null ? 2 : remaining <= 6 ? 1 : 2;
+    setStrategyResult(null);
+    setPlayedShot(selected);
+    if (!outcome.next) {
       setCaddieNotice(
-        `On the green in ${steps.length}. Assumed putts: ${putts}${remaining == null ? "" : ` (${remaining} yd from the pin)`}. Hole score ${steps.length + putts}. Putts are an assumption, not a green read.`,
+        outcome.replay
+          ? "Water penalty. Start again from the previous lie."
+          : "One stroke penalty. No mapped drop is available on valid terrain.",
       );
       return;
     }
-    if (rest.surface === "water" || rest.surface === "wetland" || rest.surface === "wetlands") {
-      setCaddieNotice("The ball is in the water. That is a penalty, not a playable lie.");
+    const next = sampleFromEasting(point.easting, point.northing);
+    if (!next) {
+      setCaddieNotice("No valid terrain at the next position.");
+      return;
+    }
+    setStartPoint(next);
+    setBallLie(point.surface_class);
+    setClubTouched(false);
+    if (point.surface_class === "green") {
+      const putts = remaining != null && remaining <= 6 ? 1 : 2;
+      const penalties = steps.reduce((sum, step) => sum + (step.shot ? playOutcome(step.shot).penalty : 0), 0);
+      setCaddieNotice(
+        `On the green after ${steps.length} swings and ${penalties} penalty strokes. Assumed putts ${putts}. Hole score ${steps.length + penalties + putts}.`,
+      );
       return;
     }
     setCustomAim(false);
     if (pinSample) setAimPoint(pinSample);
-    await recommendStrategy({ easting: rest.easting, northing: rest.northing });
+    await recommendStrategy({ easting: point.easting, northing: point.northing });
   }
 
   function playHighlightedRest() {
-    const rest = playedShot?.rest;
-    if (!rest) return;
-    void playChosenRest({
-      easting: rest.easting,
-      northing: rest.northing,
-      surface: rest.surface_class,
-      carryM: playedShot?.carry_m || 0,
-    });
+    if (playedShot) void playChosenRest(playedShot);
   }
 
   function playRestIndex(index: number) {
-    if (!loaded || !playedCloud) return;
-    const x = playedCloud.resting_local_x_m[index];
-    const z = playedCloud.resting_local_z_m[index];
-    if (x == null || z == null) return;
-    const projected = localToEastingNorthing(loaded.manifest, x, z);
-    void playChosenRest({
-      easting: projected.easting,
-      northing: projected.northing,
-      surface: playedCloud.resting_surface?.[index] || "unknown",
-      carryM: playedCloud.resting_carry_m?.[index] ?? playedShot?.carry_m ?? 0,
-    });
-  }
-
-  function penaltySurface(surface: string) {
-    return surface === "water" || surface === "wetland" || surface === "wetlands";
+    if (!loaded || !playedCloud || !playedShot || caddieReview != null) return;
+    if (playedCloud.resting_local_x_m[index] == null || playedCloud.resting_local_z_m[index] == null) return;
+    void playChosenRest(selectedRest(playedShot, playedCloud, index, loaded.manifest, pinSample));
   }
 
   async function playRound() {
-    if (!loaded || playServerOk === false) return;
+    if (!loaded || !playServerOk) return;
     const signal = armRequest();
     setBusyAction("cloud");
     setFireShotError(null);
@@ -999,43 +1091,42 @@ export function App() {
           if (!recommendation || !cloud?.highlight?.rest) break;
           setStrategyResult(fetched.result);
           setPlayedCloud(cloud);
-          setPlayedShot(cloud.highlight);
+          let actual: PlayedShot = cloud.highlight;
           setClubId(recommendation.club_id || "");
           const useHighlight = Math.random() < golferMiss.execution_rate;
-          let surface = cloud.highlight.rest.surface_class;
-          let carryM = cloud.highlight.carry_m;
-          let restEasting = cloud.highlight.rest.easting;
-          let restNorthing = cloud.highlight.rest.northing;
           if (!useHighlight && cloud.resting_local_x_m.length) {
             const index = Math.floor(Math.random() * cloud.resting_local_x_m.length);
-            const projected = localToEastingNorthing(loaded.manifest, cloud.resting_local_x_m[index], cloud.resting_local_z_m[index]);
-            surface = cloud.resting_surface?.[index] || surface;
-            carryM = cloud.resting_carry_m?.[index] ?? carryM;
-            restEasting = projected.easting;
-            restNorthing = projected.northing;
+            actual = selectedRest(cloud.highlight, cloud, index, loaded.manifest, {
+              easting: pin.easting,
+              northing: pin.northing,
+            });
           }
-          const remaining = Math.round(yardsApart(restEasting, restNorthing, pin.easting, pin.northing));
+          setPlayedShot(actual);
           shots.push({
             club: recommendation.club_name || "Shot",
             lie,
-            carryYd: Math.round(metersToYards(carryM)),
-            result: surface,
-            shot: cloud.highlight ?? null,
+            carryYd: Math.round(metersToYards(actual.carry_m)),
+            result: actual.rest.surface_class,
+            shot: actual,
             cloud,
           });
           setRoundReview(null);
-          const landed = sampleFromEasting(restEasting, restNorthing);
-          if (landed) setStartPoint(landed);
-          setBallLie(surface);
-          if (surface === "green") {
-            putts = remaining <= 6 ? 1 : 2;
-            finished = true;
-          } else if (penaltySurface(surface)) {
-            penalties += 1;
-          } else {
-            easting = restEasting;
-            northing = restNorthing;
-            lie = surface;
+          const { next, replay, penalty } = playOutcome(actual);
+          penalties += penalty;
+          if (!next && !replay) break;
+          if (next) {
+            easting = next.easting;
+            northing = next.northing;
+            lie = next.surface_class;
+            const landed = sampleFromEasting(easting, northing);
+            if (landed) {
+              setStartPoint(landed);
+              setBallLie(lie);
+            }
+            if (lie === "green") {
+              putts = yardsApart(easting, northing, pin.easting, pin.northing) <= 6 ? 1 : 2;
+              finished = true;
+            }
           }
           const row: RoundHoleResult = {
             hole,
@@ -1086,51 +1177,118 @@ export function App() {
     }
   }
 
-  async function findBall() {
-    if (!startPoint || aimDeg == null || playServerOk === false) return;
-    const signal = armRequest();
-    setFireShotError(null);
-    try {
-      const cloud = await requestFind(
-        {
+  const finderRequest =
+    appMode === "finder" && startPoint && aimDeg != null
+      ? {
           ...ballisticBody(200),
           observed_start: startDir || null,
           observed_curve: curve || null,
           strike: strike || null,
           confidence,
-          carry_min_yd: carryMin ? Number(carryMin) : null,
-          carry_max_yd: carryMax ? Number(carryMax) : null,
-        },
-        signal,
-      );
-      setPlayedCloud(cloud);
-      setFinderNote(cloud.uncertainty || cloud.note);
-      setFinderSurface(cloud.most_likely_surface || null);
-      setFinderDistance(cloud.distance_to_search_m ?? null);
-      setIsolateRound(true);
+          carry_min_yd: carryMin.trim() ? Number(carryMin) : null,
+          carry_max_yd: carryMax.trim() ? Number(carryMax) : null,
+        }
+      : null;
+  const finderKey = JSON.stringify([courseId, finderRequest, carryMin, carryMax]);
+  const finder = appMode === "finder" ? finderView(finderKey, finderResult) : null;
+
+  // Pins may arrive after a search from a stored tee. Keep its submitted aim
+  // until the inputs change or the golfer leaves Finder.
+  const keepFinderAim = finder?.keepAim ?? false;
+  useEffect(() => {
+    if (customAim || !pinSample || keepFinderAim) return;
+    setAimPoint(pinSample);
+  }, [customAim, pinSample, keepFinderAim]);
+
+  const planning = appMode === "plan";
+  const planStep = planning && plan ? plan.trials[plan.side].shots[plan.index] : null;
+  const viewShot = planning
+    ? (planStep?.shot ?? null)
+    : finder
+      ? null
+      : appMode === "shotlab"
+        ? drawnShot
+        : focusedShot;
+  const viewCloud = planning
+    ? (plan?.cloud ?? null)
+    : finder
+      ? finder.layers.holeShotCloud
+      : appMode === "shotlab"
+        ? drawnCloud
+        : focusedCloud;
+  const areas = viewCloud?.areas ?? [];
+  const [pendingKey, setPendingKey] = useState("");
+  const finderKeyRef = useRef(finderKey);
+  finderKeyRef.current = finderKey;
+  useEffect(() => {
+    setFound(null);
+    setZone(0);
+    setPick((p) => (p === "confirm" ? "start" : p));
+  }, [finderKey]);
+  useEffect(() => {
+    setZone(0);
+  }, [viewCloud]);
+  useEffect(() => {
+    setReplayShot(null);
+    setHover(null);
+  }, [viewShot, appMode]);
+  function selectArea(i: number) {
+    setZone(i);
+    const pts = areas[i]?.bands[1]?.points ?? [];
+    if (planStep?.phase === "Putt" && plan) {
+      const start = planStep.shot.start;
+      focusPoints([...pts, plan.pin, { x: start.local_x_m, z: start.local_z_m }], 1.5);
+    } else focusPoints(pts);
+  }
+
+  async function findBall() {
+    if (!finderRequest || !playServerOk || busy || rangeError(carryMin, carryMax)) return;
+    const signal = armRequest();
+    setFinderResult({ key: finderKey });
+    setFound(null);
+    setPick("browse");
+    setZone(0);
+    setShowDots(true);
+    try {
+      const cloud = await requestFind(finderRequest, signal);
+      if (!signal.aborted && finderKeyRef.current === finderKey) {
+        setFinderResult({ key: finderKey, cloud });
+        focusPoints(cloud.areas?.flatMap((a) => a.bands[1].points) ?? []);
+      }
     } catch (reason) {
-      if (reason instanceof DOMException && reason.name === "AbortError") return;
-      setFireShotError(reason instanceof Error ? reason.message : String(reason));
+      if (signal.aborted) return;
+      setFinderResult({ key: finderKey, error: reason instanceof Error ? reason.message : String(reason) });
     } finally {
-      setBusy(false);
+      if (!signal.aborted) setBusy(false);
     }
   }
 
   async function confirmBallHere() {
-    const point = sample || startPoint;
-    if (!point) return;
+    if (!found || busy || !playServerOk || !finderRequest || !viewCloud || pendingKey) return;
+    const current = { key: finderKey, cloud: viewCloud };
+    setPendingKey(finderKey);
     try {
-      await confirmFind({
-        hole: typeof selectedHole === "number" ? selectedHole : null,
-        club_id: clubId || null,
-        easting: point.easting,
-        northing: point.northing,
-        surface: surfacePick?.displayClass || null,
+      const result = await confirmFind({
+        course_id: courseId,
+        hole: finderRequest.hole,
+        club_id: finderRequest.club_id,
+        easting: found.easting,
+        northing: found.northing,
+        request: finderRequest,
+        seed: viewCloud.seed,
         observation: { observed_start: startDir, observed_curve: curve, strike, confidence },
       });
-      setFinderNote("Saved the confirmed spot on this computer.");
+      if (!result.saved) throw new Error("The find was not saved.");
+      if (finderKeyRef.current === finderKey) {
+        setFound(null);
+        setPick("browse");
+        setFinderResult({ ...current, note: "Find saved on this computer." });
+      }
     } catch (reason) {
-      setFireShotError(reason instanceof Error ? reason.message : String(reason));
+      if (finderKeyRef.current === finderKey)
+        setFinderResult({ ...current, error: reason instanceof Error ? reason.message : String(reason) });
+    } finally {
+      setPendingKey("");
     }
   }
 
@@ -1139,15 +1297,21 @@ export function App() {
     setTopDown(false);
     setCameraView({
       mode: "isometric",
-      x: bounds ? (bounds.minX + bounds.maxX) / 2 : startPoint?.xEast ?? 0,
-      z: bounds ? (bounds.minZ + bounds.maxZ) / 2 : startPoint?.zSouth ?? 0,
+      x: bounds ? (bounds.minX + bounds.maxX) / 2 : (startPoint?.xEast ?? 0),
+      z: bounds ? (bounds.minZ + bounds.maxZ) / 2 : (startPoint?.zSouth ?? 0),
     });
     setLastAction({ kind: "camera_changed", detail: "orbit" });
   }
 
   function showBehindBall() {
     if (!loaded || !startPoint || aimDeg == null) return;
-    const groundY = localGroundYOffset(loaded.manifest, loaded.elevation, loaded.mask, startPoint.xEast, startPoint.zSouth);
+    const groundY = localGroundYOffset(
+      loaded.manifest,
+      loaded.elevation,
+      loaded.mask,
+      startPoint.xEast,
+      startPoint.zSouth,
+    );
     setCameraView({
       mode: "eye",
       x: startPoint.xEast,
@@ -1160,7 +1324,7 @@ export function App() {
 
   async function fire() {
     if (shouldIgnoreFireShotClick(roundActionState)) {
-      if (playServerOk === false) {
+      if (!playServerOk) {
         setFireShotError(playServerOfflineMessage(courseId));
         setLastAction({ kind: "server_unavailable" });
       }
@@ -1193,17 +1357,21 @@ export function App() {
       miss={golferMiss}
       onMiss={setGolferMiss}
       onClub={(id, key, value) => {
-        setPlayerClubs((clubs) => clubs.map((club) => (club.id === id ? { ...club, [key]: value, source: "entered_in_viewer" } : club)));
+        setPlayerClubs((clubs) =>
+          clubs.map((club) => (club.id === id ? { ...club, [key]: value, source: "entered_in_viewer" } : club)),
+        );
       }}
       onSave={() => {
+        if (!playServerOk) return;
         void savePlayerRanges(playerClubs, golferMiss)
           .then((payload) => {
             setPlayerClubs(payload.clubs || playerClubs);
-            if (payload.miss) setGolferMiss({
-              lateral_bias_yd: payload.miss.lateral_bias_yd || 0,
-              distance_bias_yd: payload.miss.distance_bias_yd || 0,
-              execution_rate: payload.miss.execution_rate ?? 0.7,
-            });
+            if (payload.miss)
+              setGolferMiss({
+                lateral_bias_yd: payload.miss.lateral_bias_yd || 0,
+                distance_bias_yd: payload.miss.distance_bias_yd || 0,
+                execution_rate: payload.miss.execution_rate ?? 0.7,
+              });
             setRangeNote("Golfer saved.");
           })
           .catch((reason) => setRangeNote(reason instanceof Error ? reason.message : String(reason)));
@@ -1217,7 +1385,9 @@ export function App() {
     (appMode === "caddie" || appMode === "rounds") && focusedShot
       ? `${caddieReviewStep?.club || roundReviewLine?.club || strategyResult?.recommendation?.club_name || "Shot"} · ${Math.round(metersToYards(focusedShot.carry_m))} yd · ${
           pinSample
-            ? Math.round(yardsApart(focusedShot.rest.easting, focusedShot.rest.northing, pinSample.easting, pinSample.northing))
+            ? Math.round(
+                yardsApart(focusedShot.rest.easting, focusedShot.rest.northing, pinSample.easting, pinSample.northing),
+              )
             : "—"
         } yd to the pin`
       : null;
@@ -1233,22 +1403,76 @@ export function App() {
           if (!next) return;
           const url = new URL(window.location.href);
           url.searchParams.set("course", next);
-          window.history.replaceState(null, "", url);
-          setCourseId(next);
+          window.location.assign(url);
         }}
         holeLabel={holeLabel}
         teeSetId={teeSetId}
-        teeSets={scorecard?.tee_sets?.length ? scorecard.tee_sets : [{ id: "double_diamond", name: "Double Diamond" }, { id: "diamond", name: "Diamond" }, { id: "fazio", name: "Fazio" }, { id: "square", name: "Square" }, { id: "circle", name: "Circle - Ladies" }]}
+        teeSets={
+          scorecard?.tee_sets?.length
+            ? scorecard.tee_sets
+            : [
+                { id: "double_diamond", name: "Double Diamond" },
+                { id: "diamond", name: "Diamond" },
+                { id: "fazio", name: "Fazio" },
+                { id: "square", name: "Square" },
+                { id: "circle", name: "Circle - Ladies" },
+              ]
+        }
         onTeeSet={setTeeSetId}
         mode={appMode}
-        onMode={setAppMode}
+        onMode={(mode) => {
+          if (mode === appMode) return;
+          setZone(0);
+          setShowDots(true);
+          setFound(null);
+          setStrategyResult(null);
+          setRoundReview(null);
+          setCaddieReview(null);
+          setPlayedShot(null);
+          setPlayedCloud(null);
+          stopRequest();
+          setMovePin(false);
+          setPlan(null);
+          setAppMode(mode);
+          setPick(mode === "finder" ? "browse" : "start");
+          fitHole();
+        }}
         playerName={playerName}
         status={busy ? "busy" : playServerOk == null ? "checking" : playServerOk ? "online" : "offline"}
         developer={developerMode}
         onDeveloper={() => setDeveloperMode((value) => !value)}
       />
-      <HoleRail holes={railHoles} teeSetId={teeSetId} selected={selectedHole === "all" ? 1 : selectedHole} mapped={mappedHoles} onSelect={(hole) => applyHoleOverlaySelection(hole)} />
+      <HoleRail
+        holes={railHoles}
+        teeSetId={teeSetId}
+        selected={selectedHole === "all" ? 1 : selectedHole}
+        mapped={mappedHoles}
+        onSelect={(hole) => applyHoleOverlaySelection(hole)}
+      />
       <aside className="mode-column">
+        {healthError && (
+          <div className="server-note" role="alert">
+            {healthError} <button onClick={() => setRetry((n) => n + 1)}>Retry</button>
+          </div>
+        )}
+        {error && <p className="error">{error}</p>}
+        {planning &&
+          (typeof selectedHole === "number" && playerClubs.length ? (
+            <Suspense fallback={<p>Loading comparison…</p>}>
+              <PlanPanel
+                key={selectedHole}
+                clubs={playerClubs}
+                hole={selectedHole}
+                online={!!playServerOk}
+                onScene={setPlan}
+                onFit={fitHole}
+                wind={windSpeed}
+                windFrom={windFrom}
+              />
+            </Suspense>
+          ) : (
+            <p>Choose a mapped hole and connect its shot server to compare plans.</p>
+          ))}
         {appMode === "explore" && (
           <ExplorePanel
             topDown={topDown}
@@ -1338,10 +1562,13 @@ export function App() {
             storedShot={storedTeeShot?.shot ?? storedShotNumber}
             onStoredShot={setStoredShotNumber}
             onRange={(id, key, value) => {
-              setPlayerClubs((clubs) => clubs.map((club) => (club.id === id ? { ...club, [key]: value, source: "entered_in_viewer" } : club)));
+              setPlayerClubs((clubs) =>
+                clubs.map((club) => (club.id === id ? { ...club, [key]: value, source: "entered_in_viewer" } : club)),
+              );
               setRangeNote(null);
             }}
             onSaveRanges={() => {
+              if (!playServerOk) return;
               void savePlayerRanges(playerClubs)
                 .then(() => setRangeNote("Ranges saved for this player."))
                 .catch((reason) => setRangeNote(reason instanceof Error ? reason.message : String(reason)));
@@ -1359,9 +1586,9 @@ export function App() {
               setCustomAim(true);
               setMovePin(false);
             }}
-            onMovePin={() => setMovePin((value) => !value)}
+            onMovePin={() => playServerOk && setMovePin((value) => !value)}
             onResetPin={() => {
-              if (typeof selectedHole !== "number") return;
+              if (!playServerOk || typeof selectedHole !== "number") return;
               void resetPin(selectedHole)
                 .then((payload) => setPins(payload.pins || []))
                 .catch((reason) => setFireShotError(reason instanceof Error ? reason.message : String(reason)));
@@ -1375,9 +1602,17 @@ export function App() {
             busy={busy}
             serverOnline={playServerOk === true}
             ready={playServerOk === true && startPoint != null}
-            canTake={playedShot?.rest != null && caddieNotice == null}
+            canTake={
+              playedShot?.rest != null &&
+              caddieNotice == null &&
+              caddieReview == null &&
+              !!strategyResult?.recommendation
+            }
             onStartTee={() => {
               setCaddieSteps([]);
+              setStrategyResult(null);
+              setPlayedShot(null);
+              setPlayedCloud(null);
               setCaddieNotice(null);
               setCaddieReview(null);
               setCustomAim(false);
@@ -1412,18 +1647,50 @@ export function App() {
             onPlay={() => void playRound()}
             onCancel={stopRequest}
             onSelectShot={(hole, index) => {
+              if (selectedHole !== hole) applyHoleOverlaySelection(hole);
               setRoundReview({ hole, index });
               setMapView("simulated");
               setIsolateRound(true);
-              if (selectedHole !== hole) applyHoleOverlaySelection(hole);
             }}
             selected={roundReview}
             error={fireShotError}
             golfer={golferFields}
           />
         )}
-        {appMode === "finder" && (
+        {finder && (
           <FinderPanel
+            tools={{
+              clubs: clubsForLab,
+              club: clubId,
+              onClub: (id) => {
+                setClubTouched(true);
+                setClubId(id);
+              },
+              lie: startPoint ? (ballLie ?? "unknown") : "No ball",
+              aim: aimDeg,
+              distance: distanceM,
+              pick,
+              onPick: (v) => {
+                setPick(v);
+                setFound(null);
+                if (v !== "confirm") fitHole();
+              },
+              onTee: () => {
+                setPick("start");
+                setCustomAim(false);
+                useStoredTeeShotForRound();
+                fitHole();
+              },
+              onPin: () => {
+                setCustomAim(false);
+                setAimPoint(pinSample);
+                setPick("start");
+              },
+              online: !!playServerOk,
+              canSave: !!found && !pendingKey,
+              active: zone,
+              onArea: selectArea,
+            }}
             startDir={startDir}
             curve={curve}
             strike={strike}
@@ -1436,638 +1703,821 @@ export function App() {
             onConfidence={setConfidence}
             onCarryMin={setCarryMin}
             onCarryMax={setCarryMax}
-            busy={busy}
-            ready={playServerOk === true && startPoint != null && aimDeg != null}
+            busy={busy || !!pendingKey}
+            ready={playServerOk === true && finderRequest != null}
             onFind={() => void findBall()}
             onConfirm={() => void confirmBallHere()}
-            note={finderNote}
-            surface={finderSurface}
-            distanceM={finderDistance}
-            error={fireShotError}
+            note={finder.note}
+            cloud={finder.layers.holeShotCloud}
+            error={finder.error}
           />
         )}
+        {!finder && !planning && viewCloud && viewCloud.surface_mix && (
+          <section className="section">
+            <h3>Shot outcomes · {viewCloud.trajectory_count_completed} draws</h3>
+            <SurfaceBar counts={viewCloud.surface_mix.counts} />
+            <small>Model sample from the selected lie. Unknown means outside classified polygons.</small>
+          </section>
+        )}
+        {viewShot && loaded && <ShotProfile shot={viewShot} grid={loaded} onHover={setHover} />}
       </aside>
       {developerMode && (
-      <div className="dev-column">
-      <DevPanel courseId={courseId} manifest={manifest} sample={sample} featuresSource={loaded?.featuresSource ?? null} modelNote={playedShot?.model || null} />
-      <aside className={panelAsideClassName(panelCollapsed)}>
-        <button
-          type="button"
-          className="panel-collapse"
-          aria-expanded={!panelCollapsed}
-          onClick={() => setPanelCollapsed(togglePanelCollapsed(panelCollapsed))}
-        >
-          {panelCollapsed ? "Controls" : "Hide controls"}
-        </button>
-        <div className="panel-body">
-        <header>
-          <p className="eyebrow">GolfSeek</p>
-          <h1>{manifest?.course_name || courseId}</h1>
-        </header>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            const next = draft.trim();
-            if (!next) return;
-            const url = new URL(window.location.href);
-            url.searchParams.set("course", next);
-            window.history.replaceState(null, "", url);
-            setCourseId(next);
-          }}
-        >
-          <label>
-            Course
-            <input value={draft} onChange={(event) => setDraft(event.target.value)} />
-          </label>
-          <button type="submit">Load</button>
-        </form>
-        {error && <p className="error">{error}</p>}
-        {!error && !loaded && <p>Loading terrain…</p>}
-        {manifest && (
-          <>
-            <p className={manifest.verified_extent ? "ok" : "warn"}>
-              {manifest.verified_extent
-                ? "Extent is marked verified in the course config."
-                : "Extent is not a verified course boundary."}
-            </p>
-            {manifest.verification_note && <p className="note">{manifest.verification_note}</p>}
-            <div className="controls">
-              <button type="button" onClick={() => setLayer(layer === "ortho" ? "hillshade" : "ortho")}>
-                {layer === "ortho" ? "Show hillshade" : "Show orthophoto"}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const nextTopDown = !topDown;
-                  setLastAction({ kind: "camera_changed", detail: nextTopDown ? "top_down" : "oblique" });
-                  setTopDown(nextTopDown);
-                  setCameraView({ mode: "orbit" });
-                  setOrbitFrameSeq((seq) => seq + 1);
+        <div className="dev-column">
+          <DevPanel
+            courseId={courseId}
+            manifest={manifest}
+            sample={sample}
+            featuresSource={loaded?.featuresSource ?? null}
+            modelNote={playedShot?.model || null}
+          />
+          <aside className={panelAsideClassName(panelCollapsed)}>
+            <button
+              type="button"
+              className="panel-collapse"
+              aria-expanded={!panelCollapsed}
+              onClick={() => setPanelCollapsed(togglePanelCollapsed(panelCollapsed))}
+            >
+              {panelCollapsed ? "Controls" : "Hide controls"}
+            </button>
+            <div className="panel-body">
+              <header>
+                <p className="eyebrow">GolfSeek</p>
+                <h1>{manifest?.course_name || courseId}</h1>
+              </header>
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const next = draft.trim();
+                  if (!next) return;
+                  const url = new URL(window.location.href);
+                  url.searchParams.set("course", next);
+                  window.location.assign(url);
                 }}
               >
-                {topDown ? "Oblique view" : "Top down"}
-              </button>
-              <label>
-                Visual exaggeration {exaggeration.toFixed(1)}×
-                <input
-                  type="range"
-                  min={1}
-                  max={4}
-                  step={0.5}
-                  value={exaggeration}
-                  onChange={(event) => setExaggeration(Number(event.target.value))}
-                />
-              </label>
-            </div>
-            <p className="note">
-              Drawing is {manifest.render_spacing_m} m. Elevations below are the {manifest.output_resolution_m} m
-              grid. Exaggeration changes only the picture.
-            </p>
-            {featureSummary && (
-              <p className="note">
-                Surface overlay: {featureSummary.count} polygon
-                {featureSummary.count === 1 ? "" : "s"} ({featureSummary.labels}). Classes are visual only and do
-                not change elevation.
-              </p>
-            )}
-            <p className="note" id="features-source">
-              Playing surfaces: {loaded.featuresSource || "features.geojson"}. The computer map stays on disk. Verified stays false.
-            </p>
-            <dl>
-              <dt>Horizontal</dt>
-              <dd>{manifest.crs_horizontal}</dd>
-              <dt>Vertical</dt>
-              <dd>
-                {manifest.vertical_datum} ({manifest.vertical_units})
-              </dd>
-              <dt>Relief</dt>
-              <dd>
-                {manifest.elevation_min_m.toFixed(1)}–{manifest.elevation_max_m.toFixed(1)} m
-              </dd>
-              <dt>Grid</dt>
-              <dd>
-                {manifest.width}×{manifest.height}, valid {(manifest.valid_fraction * 100).toFixed(2)}%
-              </dd>
-              <dt>Texture</dt>
-              <dd>{(manifest.texture_coverage_fraction * 100).toFixed(1)}% of cells</dd>
-            </dl>
-            {(loaded.courseShots || loaded.teeShots || loaded.hole1ShotFallback) && (
-              <section className="inspect shot-panel">
-                <h2>{storedTeeShot ? "Stored tee shot" : "Assumed shot"}</h2>
                 <label>
-                  Hole
-                  <select
-                    id="hole-shot-select"
-                    value={selectedHole === "all" ? "all" : selectedHole}
-                    onChange={(event) => {
-                      const raw = event.target.value;
-                      applyHoleOverlaySelection(raw === "all" ? "all" : Number(raw));
-                    }}
-                  >
-                    <option value="all">All holes (surface overlay)</option>
-                    {HOLE_NUMBERS.map((hole) => (
-                      <option key={hole} value={hole}>
-                        {hole}
-                        {missingHoles.includes(hole)
-                          ? loaded.teeShots
-                            ? " (not on hand map)"
-                            : " (no fairway / no shot)"
-                          : ""}
-                      </option>
-                    ))}
-                  </select>
+                  Course
+                  <input value={draft} onChange={(event) => setDraft(event.target.value)} />
                 </label>
-                {missingHoles.length > 0 && (
-                  <p className="warn">
-                    No stored tee shot for hole{missingHoles.length === 1 ? "" : "s"}:{" "}
-                    {missingHoles.join(", ")}
-                    {loaded.teeShots ? " (hand map ends at hole 9)." : " (numbered fairway missing)."}
+                <button type="submit">Load</button>
+              </form>
+              {error && <p className="error">{error}</p>}
+              {!error && !loaded && <p>Loading terrain…</p>}
+              {manifest && (
+                <>
+                  <p className={manifest.verified_extent ? "ok" : "warn"}>
+                    {manifest.verified_extent
+                      ? "Extent is marked verified in the course config."
+                      : "Extent is not a verified course boundary."}
                   </p>
-                )}
-                {selectedHole !== "all" &&
-                  loaded.featuresGeoJson != null &&
-                  boundsFromSurfacePolygons(filterSurfacePolygonsForHoleView(featurePolygons, selectedHole)) ==
-                    null && (
-                    <p className="warn" id="hole-not-on-map">
-                      {formatHoleNotOnMapNote(selectedHole)}
+                  {manifest.verification_note && <p className="note">{manifest.verification_note}</p>}
+                  <div className="controls">
+                    <button type="button" onClick={() => setLayer(layer === "ortho" ? "hillshade" : "ortho")}>
+                      {layer === "ortho" ? "Show hillshade" : "Show orthophoto"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextTopDown = !topDown;
+                        setLastAction({ kind: "camera_changed", detail: nextTopDown ? "top_down" : "oblique" });
+                        setTopDown(nextTopDown);
+                        setCameraView({ mode: "orbit" });
+                        setOrbitFrameSeq((seq) => seq + 1);
+                      }}
+                    >
+                      {topDown ? "Oblique view" : "Top down"}
+                    </button>
+                    <label>
+                      Visual exaggeration {exaggeration.toFixed(1)}×
+                      <input
+                        type="range"
+                        min={1}
+                        max={4}
+                        step={0.5}
+                        value={exaggeration}
+                        onChange={(event) => setExaggeration(Number(event.target.value))}
+                      />
+                    </label>
+                  </div>
+                  <p className="note">
+                    Drawing is {manifest.render_spacing_m} m. Elevations below are the {manifest.output_resolution_m} m
+                    grid. Exaggeration changes only the picture.
+                  </p>
+                  {featureSummary && (
+                    <p className="note">
+                      Surface overlay: {featureSummary.count} polygon
+                      {featureSummary.count === 1 ? "" : "s"} ({featureSummary.labels}). Classes are visual only and do
+                      not change elevation.
                     </p>
                   )}
-                {selectedHole !== "all" &&
-                  !activeShot &&
-                  (loaded.courseShots != null || loaded.hole1ShotFallback != null) && (
-                    <p className="warn">Hole {selectedHole} has no shot path to draw.</p>
-                  )}
-                {selectedHole === "all" && (
-                  <p className="note">All surface polygons are shown. Pick a single hole to draw an assumed shot.</p>
-                )}
-                {activeShot && (
-                  <>
-                    <h3>Hole {activeShot.hole}</h3>
-                    <p className="warn">{storedTeeShot ? STORED_TEE_SHOT_PANEL_NOTE : SHOT_ASSUMPTION_WARNING}</p>
-                    <p className="note">{activeShot.note}</p>
-                    <dl>
-                      {storedTeeShot && (
+                  <p className="note" id="features-source">
+                    Playing surfaces: {loaded.featuresSource || "features.geojson"}. The computer map stays on disk.
+                    Verified stays false.
+                  </p>
+                  <dl>
+                    <dt>Horizontal</dt>
+                    <dd>{manifest.crs_horizontal}</dd>
+                    <dt>Vertical</dt>
+                    <dd>
+                      {manifest.vertical_datum} ({manifest.vertical_units})
+                    </dd>
+                    <dt>Relief</dt>
+                    <dd>
+                      {manifest.elevation_min_m.toFixed(1)}–{manifest.elevation_max_m.toFixed(1)} m
+                    </dd>
+                    <dt>Grid</dt>
+                    <dd>
+                      {manifest.width}×{manifest.height}, valid {(manifest.valid_fraction * 100).toFixed(2)}%
+                    </dd>
+                    <dt>Texture</dt>
+                    <dd>{(manifest.texture_coverage_fraction * 100).toFixed(1)}% of cells</dd>
+                  </dl>
+                  {(loaded.courseShots || loaded.teeShots || loaded.hole1ShotFallback) && (
+                    <section className="inspect shot-panel">
+                      <h2>{storedTeeShot ? "Stored tee shot" : "Assumed shot"}</h2>
+                      <label>
+                        Hole
+                        <select
+                          id="hole-shot-select"
+                          value={selectedHole === "all" ? "all" : selectedHole}
+                          onChange={(event) => {
+                            const raw = event.target.value;
+                            applyHoleOverlaySelection(raw === "all" ? "all" : Number(raw));
+                          }}
+                        >
+                          <option value="all">All holes (surface overlay)</option>
+                          {HOLE_NUMBERS.map((hole) => (
+                            <option key={hole} value={hole}>
+                              {hole}
+                              {missingHoles.includes(hole)
+                                ? loaded.teeShots
+                                  ? " (not on hand map)"
+                                  : " (no fairway / no shot)"
+                                : ""}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      {missingHoles.length > 0 && (
+                        <p className="warn">
+                          No stored tee shot for hole{missingHoles.length === 1 ? "" : "s"}: {missingHoles.join(", ")}
+                          {loaded.teeShots ? " (no stored tee shot)." : " (numbered fairway missing)."}
+                        </p>
+                      )}
+                      {selectedHole !== "all" &&
+                        loaded.featuresGeoJson != null &&
+                        boundsFromSurfacePolygons(filterSurfacePolygonsForHoleView(featurePolygons, selectedHole)) ==
+                          null && (
+                          <p className="warn" id="hole-not-on-map">
+                            {formatHoleNotOnMapNote(selectedHole)}
+                          </p>
+                        )}
+                      {selectedHole !== "all" &&
+                        !activeShot &&
+                        (loaded.courseShots != null || loaded.hole1ShotFallback != null) && (
+                          <p className="warn">Hole {selectedHole} has no shot path to draw.</p>
+                        )}
+                      {selectedHole === "all" && (
+                        <p className="note">
+                          All surface polygons are shown. Pick a single hole to draw an assumed shot.
+                        </p>
+                      )}
+                      {activeShot && (
                         <>
-                          <dt>Tee easting, northing</dt>
-                          <dd>
-                            {storedTeeShot.start.easting.toFixed(2)}, {storedTeeShot.start.northing.toFixed(2)} m
-                          </dd>
-                          <dt>Aim azimuth</dt>
-                          <dd>
-                            {activeShot.launch_assumptions.aim_azimuth_deg_from_east.toFixed(1)}° from east
-                            (assumption)
-                          </dd>
+                          <h3>Hole {activeShot.hole}</h3>
+                          <p className="warn">{storedTeeShot ? STORED_TEE_SHOT_PANEL_NOTE : SHOT_ASSUMPTION_WARNING}</p>
+                          <p className="note">{activeShot.note}</p>
+                          <dl>
+                            {storedTeeShot && (
+                              <>
+                                <dt>Tee easting, northing</dt>
+                                <dd>
+                                  {storedTeeShot.start.easting.toFixed(2)}, {storedTeeShot.start.northing.toFixed(2)} m
+                                </dd>
+                                <dt>Aim azimuth</dt>
+                                <dd>
+                                  {activeShot.launch_assumptions.aim_azimuth_deg_from_east.toFixed(1)}° from east
+                                  (assumption)
+                                </dd>
+                              </>
+                            )}
+                            <dt>Launch speed</dt>
+                            <dd>{activeShot.launch_assumptions.speed_m_s.toFixed(1)} m/s (assumption)</dd>
+                            <dt>Launch angle</dt>
+                            <dd>{activeShot.launch_assumptions.launch_angle_deg.toFixed(1)}° (assumption)</dd>
+                            <dt>Carry</dt>
+                            <dd>{activeShot.carry_m.toFixed(1)} m</dd>
+                            <dt>Rest easting, northing</dt>
+                            <dd>
+                              {activeShot.rest.easting.toFixed(2)}, {activeShot.rest.northing.toFixed(2)} m
+                            </dd>
+                            <dt>Rest surface</dt>
+                            <dd>{activeShot.rest.surface_class}</dd>
+                          </dl>
+                          {activeShotCloud && (
+                            <p className="note">
+                              Monte Carlo resting cloud: {activeShotCloud.trajectory_count_completed} draws,{" "}
+                              {activeShotCloud.modes.length} mode
+                              {activeShotCloud.modes.length === 1 ? "" : "s"} (50% / 90% disks per mode).
+                            </p>
+                          )}
                         </>
                       )}
-                      <dt>Launch speed</dt>
-                      <dd>{activeShot.launch_assumptions.speed_m_s.toFixed(1)} m/s (assumption)</dd>
-                      <dt>Launch angle</dt>
-                      <dd>{activeShot.launch_assumptions.launch_angle_deg.toFixed(1)}° (assumption)</dd>
-                      <dt>Carry</dt>
-                      <dd>{activeShot.carry_m.toFixed(1)} m</dd>
-                      <dt>Rest easting, northing</dt>
-                      <dd>
-                        {activeShot.rest.easting.toFixed(2)}, {activeShot.rest.northing.toFixed(2)} m
-                      </dd>
-                      <dt>Rest surface</dt>
-                      <dd>{activeShot.rest.surface_class}</dd>
-                    </dl>
-                    {activeShotCloud && (
-                      <p className="note">
-                        Monte Carlo resting cloud: {activeShotCloud.trajectory_count_completed} draws,{" "}
-                        {activeShotCloud.modes.length} mode
-                        {activeShotCloud.modes.length === 1 ? "" : "s"} (50% / 90% disks per mode).
-                      </p>
-                    )}
-                  </>
-                )}
-              </section>
-            )}
-            <RoundPanel
-              actionState={roundActionState}
-              playServerErrorMessage={playServerErrorMessage}
-              bag={bag}
-              start={startPoint}
-              aim={aimPoint}
-              distanceM={distanceM}
-              aimDeg={aimDeg}
-              clubId={clubId}
-              speed={speed}
-              angle={angle}
-              message={roundMessage}
-              shotError={fireShotError}
-              dropError={dropError}
-              cloudError={cloudError}
-              guideError={guideError}
-              busyAction={busyAction}
-              shot={playedShot}
-              cloud={playedCloud}
-              mix={
-                playedCloud?.surface_mix &&
-                "note" in playedCloud.surface_mix &&
-                "higher_search_uncertainty" in playedCloud.surface_mix
-                  ? (playedCloud.surface_mix as SurfaceMix)
-                  : null
-              }
-              guide={guide}
-              greenNote={greenNote}
-              greenReadError={greenReadError}
-              bookNote={bookNote}
-              holeBookError={holeBookError}
-              shots={roundShots}
-              onClub={(id) => {
-                setClubId(id);
-                const club = bag?.clubs.find((entry) => entry.id === id);
-                if (club) {
-                  setSpeed(String(club.speed_m_s));
-                  setAngle(String(club.launch_angle_deg));
-                } else {
-                  setSpeed("45");
-                  setAngle("12");
-                }
-              }}
-              onSpeed={setSpeed}
-              onAngle={setAngle}
-              onFire={() => void fire()}
-              onPlayFromRest={() => {
-                if (shouldIgnorePlayFromRestClick(roundActionState) || !playedShot || !loaded) return;
-                const { start, message } = applyPlayFromRest(playedShot, loaded.manifest);
-                setStartPoint(start);
-                setRoundMessage(message);
-              }}
-              onDrop={() => {
-                if (shouldIgnoreDropClick(roundActionState)) {
-                  if (playServerOk === false) {
-                    const offline = dropServerOfflineOutcome(courseId);
-                    setDropError(offline.dropError);
-                    setLastAction({ kind: "server_unavailable" });
-                  }
-                  return;
-                }
-                if (!sample || aimDeg == null) return;
-                setDropError(null);
-                const { body, priorStart } = planDropAttempt(
-                  sample,
-                  aimDeg,
-                  typeof selectedHole === "number" ? selectedHole : null,
-                  startPoint,
-                );
-                void recordDrop(body)
-                  .then(() => {
-                    const outcome = dropSucceededOutcome(sample);
-                    setStartPoint(outcome.nextStart);
-                    setRoundMessage(outcome.successMessage);
-                    setLastAction({ kind: "dropped" });
-                    return loadRound();
-                  })
-                  .then((payload) => setRoundShots(payload.shots || []))
-                  .catch((reason: unknown) => {
-                    const outcome = dropFailedOutcome(reason);
-                    setDropError(outcome.dropError);
-                    setStartPoint(priorStart);
-                  });
-              }}
-              onCloud={() => {
-                if (shouldIgnoreCloudClick(roundActionState)) {
-                  if (playServerOk === false) {
-                    setCloudError(cloudServerOfflineOutcome(courseId).cloudError);
-                  }
-                  return;
-                }
-                setCloudError(null);
-                setBusy(true);
-                setBusyAction("cloud");
-                requestCloud({ ...shotBody(), count: 80 })
-                  .then((cloud) => {
-                    setPlayedCloud(cloud);
-                    setGuide(null);
-                    setIsolateRound(true);
-                  })
-                  .catch((reason: unknown) => setCloudError(cloudFailedOutcome(reason).cloudError))
-                  .finally(() => {
-                    setBusy(false);
-                    setBusyAction(null);
-                  });
-              }}
-              onGuide={() => {
-                if (shouldIgnoreGuideClick(roundActionState)) {
-                  if (playServerOk === false) {
-                    setGuideError(guideServerOfflineOutcome(courseId).guideError);
-                  }
-                  return;
-                }
-                setGuideError(null);
-                setBusy(true);
-                setBusyAction("guide");
-                requestGuide({ ...shotBody(), count: 8 })
-                  .then((payload) => {
-                    setGuide(payload);
-                    setPlayedCloud(null);
-                  })
-                  .catch((reason: unknown) => setGuideError(guideFailedOutcome(reason).guideError))
-                  .finally(() => {
-                    setBusy(false);
-                    setBusyAction(null);
-                  });
-              }}
-              onGreen={() => {
-                if (shouldIgnoreGreenReadClick(roundActionState)) {
-                  if (playServerOk === false) {
-                    setGreenReadError(greenReadServerOfflineOutcome(courseId).greenReadError);
-                  }
-                  return;
-                }
-                const point = aimPoint || sample;
-                if (!point) return;
-                setGreenReadError(null);
-                requestGreen(point.easting, point.northing)
-                  .then((payload) => {
-                    setGreenNote(formatGreenReadNote(payload));
-                  })
-                  .catch((reason: unknown) => setGreenReadError(greenReadFailedOutcome(reason).greenReadError));
-              }}
-              onBook={() => {
-                if (shouldIgnoreHoleBookClick(roundActionState)) {
-                  if (playServerOk === false) {
-                    setHoleBookError(holeBookServerOfflineOutcome(courseId).holeBookError);
-                  }
-                  return;
-                }
-                setHoleBookError(null);
-                requestHoleBook(courseId)
-                  .then((payload) => {
-                    setBookNote(formatHoleBookNote(payload));
-                  })
-                  .catch((reason: unknown) => {
-                    setBookNote(null);
-                    setHoleBookError(holeBookFailedOutcome(reason).holeBookError);
-                  });
-              }}
-              onClearHole={(hole) => {
-                clearHole(hole)
-                  .then((payload) => setRoundShots(payload.shots))
-                  .catch((reason: unknown) => setRoundMessage(reason instanceof Error ? reason.message : String(reason)));
-              }}
-              onSelectShot={(index) => {
-                const shot = roundShots[index];
-                if (!shot) return;
-                setPlayedShot(shot);
-                setIsolateRound(true);
-                setCameraView((view) => reduceCameraCommand(view, { type: "orbit" }).view);
-              }}
-              onNextTee={() => {
-                const tee = playedShot?.next_tee?.tee;
-                if (!tee || !sample) {
-                  setRoundMessage(playedShot?.next_tee?.note || "Click a start. No tee polygon.");
-                  return;
-                }
-                setStartPoint({ ...sample, easting: tee.easting, northing: tee.northing });
-                if (playedShot?.next_tee?.hole) applyHoleOverlaySelection(playedShot.next_tee.hole);
-              }}
-              cameraModeNote={formatCameraModeNote(cameraView)}
-              lastActionLine={formatRoundLastActionLine(lastAction)}
-              onOrbit={() => {
-                setCameraView((view) => reduceCameraCommand(view, { type: "orbit" }).view);
-                setLastAction({ kind: "camera_changed", detail: "orbit" });
-              }}
-              onResetView={resetMapView}
-              onEye={() => {
-                if (shouldIgnoreEyeClick(roundActionState) || !loaded || !startPoint || aimDeg == null) return;
-                const groundY = localGroundYOffset(
-                  loaded.manifest,
-                  loaded.elevation,
-                  loaded.mask,
-                  startPoint.xEast,
-                  startPoint.zSouth,
-                );
-                setCameraView((view) =>
-                  reduceCameraView(view, {
-                    type: "eye",
-                    x: startPoint.xEast,
-                    z: startPoint.zSouth,
-                    groundY,
-                    aimDegFromEast: aimDeg,
-                  }),
-                );
-                setLastAction({ kind: "camera_changed", detail: "eye" });
-              }}
-              onReplay={() => {
-                if (shouldIgnoreReplayClick(roundActionState) || !loaded || !playedShot) return;
-                const points = buildReplayCameraPoints(loaded.manifest, loaded.elevation, loaded.mask, playedShot);
-                setCameraView((view) => reduceCameraView(view, { type: "replay", points }));
-                setLastAction({ kind: "camera_changed", detail: "replay" });
-              }}
-              onUseTeeShot={useStoredTeeShotForRound}
-            />
-            <section className="inspect">
-              <h2>Clicked point</h2>
-              {!sample && <p>Click the terrain.</p>}
-              {loaded && sample && (
-                <>
-                  <dl>
-                    <dt>Longitude</dt>
-                    <dd>{sample.longitude.toFixed(6)}</dd>
-                    <dt>Latitude</dt>
-                    <dd>{sample.latitude.toFixed(6)}</dd>
-                    <dt>Easting, northing</dt>
-                    <dd>
-                      {sample.easting.toFixed(2)}, {sample.northing.toFixed(2)} m
-                    </dd>
-                    <dt>Elevation</dt>
-                    <dd>
-                      {sample.elevation == null
-                        ? "nodata"
-                        : `${sample.elevation.toFixed(2)} m · ${metersToFeet(sample.elevation).toFixed(1)} ft · ${metersToYards(sample.elevation).toFixed(1)} yd`}
-                    </dd>
-                    <dt>Local X east, Z south</dt>
-                    <dd>
-                      {sample.xEast.toFixed(1)}, {sample.zSouth.toFixed(1)} m
-                    </dd>
-                    {surfacePick && (
+                    </section>
+                  )}
+                  <RoundPanel
+                    actionState={roundActionState}
+                    playServerErrorMessage={playServerErrorMessage}
+                    bag={bag}
+                    start={startPoint}
+                    aim={aimPoint}
+                    distanceM={distanceM}
+                    aimDeg={aimDeg}
+                    clubId={clubId}
+                    speed={speed}
+                    angle={angle}
+                    message={roundMessage}
+                    shotError={fireShotError}
+                    dropError={dropError}
+                    cloudError={cloudError}
+                    guideError={guideError}
+                    busyAction={busyAction}
+                    shot={playedShot}
+                    cloud={playedCloud}
+                    mix={
+                      playedCloud?.surface_mix &&
+                      "note" in playedCloud.surface_mix &&
+                      "higher_search_uncertainty" in playedCloud.surface_mix
+                        ? (playedCloud.surface_mix as SurfaceMix)
+                        : null
+                    }
+                    guide={guide}
+                    greenNote={greenNote}
+                    greenReadError={greenReadError}
+                    bookNote={bookNote}
+                    holeBookError={holeBookError}
+                    shots={roundShots}
+                    onClub={(id) => {
+                      setClubId(id);
+                      const club = bag?.clubs.find((entry) => entry.id === id);
+                      if (club) {
+                        setSpeed(String(club.speed_m_s));
+                        setAngle(String(club.launch_angle_deg));
+                      } else {
+                        setSpeed("45");
+                        setAngle("12");
+                      }
+                    }}
+                    onSpeed={setSpeed}
+                    onAngle={setAngle}
+                    onFire={() => void fire()}
+                    onPlayFromRest={() => {
+                      if (shouldIgnorePlayFromRestClick(roundActionState) || !playedShot || !loaded) return;
+                      if (playedShot.rest.surface_class === "unknown" && !playedShot.drop) {
+                        setRoundMessage("No playable drop available.");
+                        return;
+                      }
+                      setBallLie((playedShot.drop ?? playedShot.rest).surface_class);
+                      const { start, message } = applyPlayFromRest(playedShot, loaded.manifest);
+                      setStartPoint(start);
+                      setRoundMessage(message);
+                    }}
+                    onDrop={() => {
+                      if (shouldIgnoreDropClick(roundActionState)) {
+                        if (!playServerOk) {
+                          const offline = dropServerOfflineOutcome(courseId);
+                          setDropError(offline.dropError);
+                          setLastAction({ kind: "server_unavailable" });
+                        }
+                        return;
+                      }
+                      if (!sample || aimDeg == null) return;
+                      setDropError(null);
+                      const { body, priorStart } = planDropAttempt(
+                        sample,
+                        aimDeg,
+                        typeof selectedHole === "number" ? selectedHole : null,
+                        startPoint,
+                      );
+                      void recordDrop(body)
+                        .then(() => {
+                          const outcome = dropSucceededOutcome(sample);
+                          setStartPoint(outcome.nextStart);
+                          setRoundMessage(outcome.successMessage);
+                          setLastAction({ kind: "dropped" });
+                          return loadRound();
+                        })
+                        .then((payload) => setRoundShots(payload.shots || []))
+                        .catch((reason: unknown) => {
+                          const outcome = dropFailedOutcome(reason);
+                          setDropError(outcome.dropError);
+                          setStartPoint(priorStart);
+                        });
+                    }}
+                    onCloud={() => {
+                      if (shouldIgnoreCloudClick(roundActionState)) {
+                        if (!playServerOk) {
+                          setCloudError(cloudServerOfflineOutcome(courseId).cloudError);
+                        }
+                        return;
+                      }
+                      setCloudError(null);
+                      setBusy(true);
+                      setBusyAction("cloud");
+                      requestCloud({ ...shotBody(), count: 80 })
+                        .then((cloud) => {
+                          setPlayedCloud(cloud);
+                          setGuide(null);
+                          setIsolateRound(true);
+                        })
+                        .catch((reason: unknown) => setCloudError(cloudFailedOutcome(reason).cloudError))
+                        .finally(() => {
+                          setBusy(false);
+                          setBusyAction(null);
+                        });
+                    }}
+                    onGuide={() => {
+                      if (shouldIgnoreGuideClick(roundActionState)) {
+                        if (!playServerOk) {
+                          setGuideError(guideServerOfflineOutcome(courseId).guideError);
+                        }
+                        return;
+                      }
+                      setGuideError(null);
+                      setBusy(true);
+                      setBusyAction("guide");
+                      requestGuide({ ...shotBody(), count: 8 })
+                        .then((payload) => {
+                          setGuide(payload);
+                          setPlayedCloud(null);
+                        })
+                        .catch((reason: unknown) => setGuideError(guideFailedOutcome(reason).guideError))
+                        .finally(() => {
+                          setBusy(false);
+                          setBusyAction(null);
+                        });
+                    }}
+                    onGreen={() => {
+                      if (shouldIgnoreGreenReadClick(roundActionState)) {
+                        if (!playServerOk) {
+                          setGreenReadError(greenReadServerOfflineOutcome(courseId).greenReadError);
+                        }
+                        return;
+                      }
+                      const point = aimPoint || sample;
+                      if (!point) return;
+                      setGreenReadError(null);
+                      requestGreen(point.easting, point.northing)
+                        .then((payload) => {
+                          setGreenNote(formatGreenReadNote(payload));
+                        })
+                        .catch((reason: unknown) => setGreenReadError(greenReadFailedOutcome(reason).greenReadError));
+                    }}
+                    onBook={() => {
+                      if (shouldIgnoreHoleBookClick(roundActionState)) {
+                        if (!playServerOk) {
+                          setHoleBookError(holeBookServerOfflineOutcome(courseId).holeBookError);
+                        }
+                        return;
+                      }
+                      setHoleBookError(null);
+                      requestHoleBook(courseId)
+                        .then((payload) => {
+                          setBookNote(formatHoleBookNote(payload));
+                        })
+                        .catch((reason: unknown) => {
+                          setBookNote(null);
+                          setHoleBookError(holeBookFailedOutcome(reason).holeBookError);
+                        });
+                    }}
+                    onClearHole={(hole) => {
+                      if (!playServerOk) return;
+                      clearHole(hole)
+                        .then((payload) => setRoundShots(payload.shots))
+                        .catch((reason: unknown) =>
+                          setRoundMessage(reason instanceof Error ? reason.message : String(reason)),
+                        );
+                    }}
+                    onSelectShot={(index) => {
+                      const shot = roundShots[index];
+                      if (!shot) return;
+                      setPlayedShot(shot);
+                      setIsolateRound(true);
+                      setCameraView((view) => reduceCameraCommand(view, { type: "orbit" }).view);
+                    }}
+                    onNextTee={() => {
+                      const tee = playedShot?.next_tee?.tee;
+                      if (!tee || !sample) {
+                        setRoundMessage(playedShot?.next_tee?.note || "Click a start. No tee polygon.");
+                        return;
+                      }
+                      setStartPoint({ ...sample, easting: tee.easting, northing: tee.northing });
+                      if (playedShot?.next_tee?.hole) applyHoleOverlaySelection(playedShot.next_tee.hole);
+                    }}
+                    cameraModeNote={formatCameraModeNote(cameraView)}
+                    lastActionLine={formatRoundLastActionLine(lastAction)}
+                    onOrbit={() => {
+                      setCameraView((view) => reduceCameraCommand(view, { type: "orbit" }).view);
+                      setLastAction({ kind: "camera_changed", detail: "orbit" });
+                    }}
+                    onResetView={resetMapView}
+                    onEye={() => {
+                      if (shouldIgnoreEyeClick(roundActionState) || !loaded || !startPoint || aimDeg == null) return;
+                      const groundY = localGroundYOffset(
+                        loaded.manifest,
+                        loaded.elevation,
+                        loaded.mask,
+                        startPoint.xEast,
+                        startPoint.zSouth,
+                      );
+                      setCameraView((view) =>
+                        reduceCameraView(view, {
+                          type: "eye",
+                          x: startPoint.xEast,
+                          z: startPoint.zSouth,
+                          groundY,
+                          aimDegFromEast: aimDeg,
+                        }),
+                      );
+                      setLastAction({ kind: "camera_changed", detail: "eye" });
+                    }}
+                    onReplay={() => {
+                      if (shouldIgnoreReplayClick(roundActionState) || !loaded || !playedShot) return;
+                      const points = buildReplayCameraPoints(
+                        loaded.manifest,
+                        loaded.elevation,
+                        loaded.mask,
+                        playedShot,
+                      );
+                      setCameraView((view) => reduceCameraView(view, { type: "replay", points }));
+                      setLastAction({ kind: "camera_changed", detail: "replay" });
+                    }}
+                    onUseTeeShot={useStoredTeeShotForRound}
+                  />
+                  <section className="inspect">
+                    <h2>Clicked point</h2>
+                    {!sample && <p>Click the terrain.</p>}
+                    {loaded && sample && (
                       <>
-                        <dt>Surface class</dt>
-                        <dd>{surfacePick.displayClass}</dd>
-                        <dt>Hole</dt>
-                        <dd>{formatHoleLabel(surfacePick.hole)}</dd>
+                        <dl>
+                          <dt>Longitude</dt>
+                          <dd>{sample.longitude.toFixed(6)}</dd>
+                          <dt>Latitude</dt>
+                          <dd>{sample.latitude.toFixed(6)}</dd>
+                          <dt>Easting, northing</dt>
+                          <dd>
+                            {sample.easting.toFixed(2)}, {sample.northing.toFixed(2)} m
+                          </dd>
+                          <dt>Elevation</dt>
+                          <dd>
+                            {sample.elevation == null
+                              ? "nodata"
+                              : `${sample.elevation.toFixed(2)} m · ${metersToFeet(sample.elevation).toFixed(1)} ft · ${metersToYards(sample.elevation).toFixed(1)} yd`}
+                          </dd>
+                          <dt>Local X east, Z south</dt>
+                          <dd>
+                            {sample.xEast.toFixed(1)}, {sample.zSouth.toFixed(1)} m
+                          </dd>
+                          {surfacePick && (
+                            <>
+                              <dt>Surface class</dt>
+                              <dd>{surfacePick.displayClass}</dd>
+                              <dt>Hole</dt>
+                              <dd>{formatHoleLabel(surfacePick.hole)}</dd>
+                            </>
+                          )}
+                          <dt>Slope</dt>
+                          <dd id="lie-slope">
+                            {clickSlope
+                              ? `${clickSlope.slopeDeg.toFixed(2)}° · ${clickSlope.slopePercent.toFixed(2)}% · downhill ${clickSlope.downhillAzimuthDegFromNorth.toFixed(1)}° from north`
+                              : "unavailable at the grid edge"}
+                          </dd>
+                          <dt>Vertical datum</dt>
+                          <dd>{manifest.vertical_datum}</dd>
+                        </dl>
+                        <p className="note">
+                          Slope is the 1 m analysis grid. The exaggeration slider does not change it.
+                        </p>
+                        <div className="controls">
+                          <button
+                            type="button"
+                            id="set-start"
+                            onClick={() => {
+                              const result = reduceRoundClickSetStart(
+                                { start: startPoint, aim: aimPoint },
+                                sample,
+                                manifest,
+                              );
+                              applyRoundClickState(result.state, { outsideGrid: result.outsideGrid });
+                            }}
+                          >
+                            Use click as start
+                          </button>
+                          <button
+                            type="button"
+                            id="set-aim"
+                            onClick={() => {
+                              const result = reduceRoundClickSetAim(
+                                { start: startPoint, aim: aimPoint },
+                                sample,
+                                manifest,
+                              );
+                              applyRoundClickState(result.state, { outsideGrid: result.outsideGrid });
+                            }}
+                          >
+                            Use click as aim
+                          </button>
+                        </div>
+                        {sample.elevation != null &&
+                          meshElevation != null &&
+                          Math.abs(sample.elevation - meshElevation) > 0.3 && (
+                            <p className="note">
+                              The drawn mesh differs from the analysis grid by{" "}
+                              {Math.abs(sample.elevation - meshElevation).toFixed(2)} m here. The number above is the
+                              analysis grid.
+                            </p>
+                          )}
+                        <Profile manifest={manifest} elevation={loaded.elevation} mask={loaded.mask} sample={sample} />
                       </>
                     )}
-                    <dt>Slope</dt>
-                    <dd id="lie-slope">
-                      {clickSlope
-                        ? `${clickSlope.slopeDeg.toFixed(2)}° · ${clickSlope.slopePercent.toFixed(2)}% · downhill ${clickSlope.downhillAzimuthDegFromNorth.toFixed(1)}° from north`
-                        : "unavailable at the grid edge"}
-                    </dd>
-                    <dt>Vertical datum</dt>
-                    <dd>{manifest.vertical_datum}</dd>
-                  </dl>
-                  <p className="note">Slope is the 1 m analysis grid. The exaggeration slider does not change it.</p>
-                  <div className="controls">
-                    <button
-                      type="button"
-                      id="set-start"
-                      onClick={() => {
-                        const result = reduceRoundClickSetStart(
-                          { start: startPoint, aim: aimPoint },
-                          sample,
-                          manifest,
-                        );
-                        applyRoundClickState(result.state, { outsideGrid: result.outsideGrid });
-                      }}
-                    >
-                      Use click as start
-                    </button>
-                    <button
-                      type="button"
-                      id="set-aim"
-                      onClick={() => {
-                        const result = reduceRoundClickSetAim(
-                          { start: startPoint, aim: aimPoint },
-                          sample,
-                          manifest,
-                        );
-                        applyRoundClickState(result.state, { outsideGrid: result.outsideGrid });
-                      }}
-                    >
-                      Use click as aim
-                    </button>
-                  </div>
-                  {sample.elevation != null && meshElevation != null && Math.abs(sample.elevation - meshElevation) > 0.3 && (
-                    <p className="note">
-                      The drawn mesh differs from the analysis grid by {Math.abs(sample.elevation - meshElevation).toFixed(2)} m
-                      here. The number above is the analysis grid.
-                    </p>
-                  )}
-                  <Profile manifest={manifest} elevation={loaded.elevation} mask={loaded.mask} sample={sample} />
+                  </section>
+                  <p className="note">{manifest.wgs84_transform_note}</p>
                 </>
               )}
-            </section>
-            <p className="note">{manifest.wgs84_transform_note}</p>
-          </>
-        )}
+            </div>
+          </aside>
         </div>
-      </aside>
-      </div>
       )}
       <main className="map-stage">
         {loaded && (
           <div className="map-pane">
-          <MapHoleSwitcher
-            polygons={featurePolygons}
-            selectedHole={selectedHole}
-            onSelectHole={(hole) => applyHoleOverlaySelection(hole)}
-          />
-          <button
-            type="button"
-            className="map-compass"
-            id="map-compass"
-            ref={compassRef}
-            title="Reset to north up"
-            aria-label="Map heading. Reset to north up."
-            onClick={() => {
-              setCameraView((view) => reduceCameraCommand(view, { type: "orbit" }).view);
-              setNorthResetSeq((seq) => seq + 1);
-              setLastAction({ kind: "camera_changed", detail: "north_up" });
-            }}
-          >
-            N
-          </button>
-          <MapNav
-            onNudge={(command) => {
-              setCameraView((view) => reduceCameraCommand(view, { type: "orbit" }).view);
-              setOrbitNudge(command);
-              setOrbitNudgeSeq((seq) => seq + 1);
-              setLastAction({ kind: "camera_changed", detail: "keyboard" });
-            }}
-          />
-          <TerrainView
-            manifest={loaded.manifest}
-            elevation={loaded.elevation}
-            mask={loaded.mask}
-            texture={layer === "ortho" ? loaded.ortho : loaded.hillshade}
-            exaggeration={exaggeration}
-            topDown={topDown}
-            featuresGeoJson={loaded.featuresGeoJson}
-            holeOverlaySelection={selectedHole}
-            holeShot={drawnShot}
-            holeShotCloud={drawnCloud}
-            storedTeeShot={showStored && appMode !== "caddie" && appMode !== "rounds" ? storedTeeShot : null}
-            roundShots={isolateRound ? [] : roundShots}
-            reviewShots={holeTraces}
-            cameraView={cameraView}
-            orbitFrameSeq={orbitFrameSeq}
-            northResetSeq={northResetSeq}
-            orbitHoleBounds={orbitHoleBounds}
-            orbitNudgeSeq={orbitNudgeSeq}
-            orbitNudge={orbitNudge}
-            roundStart={startPoint}
-            roundAim={aimPoint}
-            roundDistanceM={distanceM}
-            overlayOpacity={overlayOpacity}
-            compassRef={compassRef}
-            pin={pinSample}
-            landingNote={landingNote}
-            onPickRest={appMode === "caddie" && !busy && caddieNotice == null ? playRestIndex : undefined}
-            onSample={(next, mesh, surface) => {
-              setSample(next);
-              setMeshElevation(mesh);
-              setSurfacePick(surface);
-              if (movePin && typeof selectedHole === "number") {
-                if (surface?.canonicalClass === "green" && surface.hole === selectedHole) {
-                  void savePin(selectedHole, next.easting, next.northing)
-                    .then((payload) => {
-                      setPins(payload.pins || []);
-                      setMovePin(false);
-                      setFireShotError(null);
-                    })
-                    .catch((reason) => setFireShotError(reason instanceof Error ? reason.message : String(reason)));
-                } else {
-                  setFireShotError("Place the pin on this hole's green.");
-                }
-                return;
+            <div className="map-toolbar">
+              <button aria-expanded={switcher} aria-controls="map-hole-switcher" onClick={() => setSwitcher(!switcher)}>
+                #{selectedHole} ▾
+              </button>
+              <button onClick={fitHole}>Fit hole</button>
+              <button
+                onClick={() => {
+                  setTopDown(!topDown);
+                  setCameraView({ mode: "orbit" });
+                  setOrbitFrameSeq((n) => n + 1);
+                }}
+              >
+                {topDown ? "3D view" : "Top down"}
+              </button>
+              <button onClick={() => setLayer(layer === "ortho" ? "hillshade" : "ortho")}>
+                {layer === "ortho" ? "Relief" : "Aerial"}
+              </button>
+              <button
+                title="Terrain height multiplier"
+                onClick={() => {
+                  setExaggeration(exaggeration === 1 ? 2 : 1);
+                  setOrbitFrameSeq((n) => n + 1);
+                }}
+              >
+                {exaggeration}×
+              </button>
+              {planning && areas.length > 0 && <button onClick={() => selectArea(zone)}>Zoom rests</button>}
+              {viewCloud && (
+                <button aria-pressed={showDots} onClick={() => setShowDots(!showDots)}>
+                  Dots
+                </button>
+              )}
+              {!!viewShot?.trajectory?.length && (
+                <button aria-pressed={!!replayShot} onClick={() => setReplayShot(replayShot ? null : viewShot)}>
+                  {replayShot ? "Stop" : "▶ Replay"}
+                </button>
+              )}
+            </div>
+            {planning && plan && (
+              <div className="map-key">
+                {plan.trials.map((t, i) => (
+                  <button
+                    key={i}
+                    style={{ color: planColors[i] }}
+                    aria-pressed={plan.side === i}
+                    onClick={() => plan.choose(i, 0)}
+                  >
+                    {i ? "B" : "A"} · {t.shots[0]?.club ?? "No draw"} · {t.score ?? "—"}
+                  </button>
+                ))}
+              </div>
+            )}
+            {finder && !areas.length && (
+              <div className="map-key">
+                <span>
+                  {pick === "aim"
+                    ? "Click your target"
+                    : startPoint
+                      ? "Pick aim or search toward the pin"
+                      : "Click the ball or choose Use tee"}
+                </span>
+              </div>
+            )}
+            {(finder || planning) && areas[zone] && (
+              <div className={"map-key region-key" + (planning ? " above" : "")}>
+                {areas.length > 1 && (
+                  <div>
+                    {areas.map((a, i) => (
+                      <button
+                        key={i}
+                        style={{ color: areaColors[i] }}
+                        aria-pressed={zone === i}
+                        onClick={() => selectArea(i)}
+                      >
+                        Area {i + 1} · {percent(a.share)}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <button title="Zoom to this area" onClick={() => selectArea(zone)}>
+                  {areaShares(areas[zone]).map((share, i) => (
+                    <span key={i}>
+                      <i style={{ borderColor: areaColors[zone] }} />
+                      {["Core", "Ring", "Outside"][i]} <b>{percent(share)}</b>
+                    </span>
+                  ))}
+                </button>
+                <small>
+                  {areas.length > 1 ? "Within area " + (zone + 1) : "Model estimates"} ·{" "}
+                  {finder ? "○ start looking here" : "dots show simulated rests"}
+                </small>
+              </div>
+            )}
+            {switcher && (
+              <MapHoleSwitcher
+                polygons={featurePolygons}
+                selectedHole={selectedHole}
+                onSelectHole={(hole) => applyHoleOverlaySelection(hole)}
+              />
+            )}
+            <button
+              type="button"
+              className="map-compass"
+              id="map-compass"
+              ref={compassRef}
+              title="Reset to north up"
+              aria-label="Map heading. Reset to north up."
+              onClick={() => {
+                setCameraView((view) => reduceCameraCommand(view, { type: "orbit" }).view);
+                setNorthResetSeq((seq) => seq + 1);
+                setLastAction({ kind: "camera_changed", detail: "north_up" });
+              }}
+            >
+              N
+            </button>
+            <MapNav
+              onNudge={(command) => {
+                setCameraView((view) => reduceCameraCommand(view, { type: "orbit" }).view);
+                setOrbitNudge(command);
+                setOrbitNudgeSeq((seq) => seq + 1);
+                setLastAction({ kind: "camera_changed", detail: "keyboard" });
+              }}
+            />
+            <TerrainView
+              manifest={loaded.manifest}
+              elevation={loaded.elevation}
+              mask={loaded.mask}
+              texture={layer === "ortho" ? loaded.ortho : (hillshade ?? loaded.ortho)}
+              exaggeration={exaggeration}
+              topDown={topDown}
+              featurePolygons={featurePolygons}
+              decisions={{
+                plan: planning ? plan : null,
+                areas: finder || planning ? areas : [],
+                active: zone,
+                onArea: finder && pick !== "browse" ? undefined : selectArea,
+                cursor: finder && found ? { x: found.xEast, z: found.zSouth } : hover,
+                replay: replayShot,
+                selectedShot: viewShot,
+                showDots,
+              }}
+              holeOverlaySelection={selectedHole}
+              {...(planning
+                ? { holeShot: null, holeShotCloud: viewCloud, storedTeeShot: null, roundShots: [] }
+                : (finder?.layers ?? {
+                    holeShot: drawnShot,
+                    holeShotCloud: drawnCloud,
+                    storedTeeShot: showStored && appMode !== "caddie" && appMode !== "rounds" ? storedTeeShot : null,
+                    roundShots: isolateRound ? [] : roundShots,
+                  }))}
+              reviewShots={holeTraces}
+              cameraView={cameraView}
+              orbitFrameSeq={orbitFrameSeq}
+              northResetSeq={northResetSeq}
+              orbitHoleBounds={
+                orbitHoleBounds?.groundY != null
+                  ? { ...orbitHoleBounds, groundY: orbitHoleBounds.groundY * exaggeration }
+                  : orbitHoleBounds
               }
-              if (typeof selectedHole === "number" && !customAim && pinSample) {
-                setBallLie(surface?.canonicalClass || null);
-                setClubTouched(false);
-                const { state, outsideGrid } = reduceRoundClickSetStart(
-                  { start: startPoint, aim: pinSample },
+              orbitNudgeSeq={orbitNudgeSeq}
+              orbitNudge={orbitNudge}
+              roundStart={planning || roundReviewLine || caddieReviewStep ? null : startPoint}
+              roundAim={planning || roundReviewLine || caddieReviewStep ? null : aimPoint}
+              roundDistanceM={planning ? null : distanceM}
+              overlayOpacity={overlayOpacity}
+              compassRef={compassRef}
+              pin={planStep?.phase === "Putt" ? null : pinSample}
+              landingNote={landingNote}
+              onPickRest={
+                appMode === "caddie" &&
+                caddieReview == null &&
+                !!strategyResult?.recommendation &&
+                !busy &&
+                caddieNotice == null
+                  ? playRestIndex
+                  : undefined
+              }
+              onSample={(next, mesh, surface) => {
+                setSample(next);
+                setMeshElevation(mesh);
+                setSurfacePick(surface);
+                if (planning || roundReviewLine || caddieReviewStep) return;
+                if (finder) {
+                  if (next.elevation == null || (pick === "browse" && viewCloud)) return;
+                  if (pick === "confirm") {
+                    setFound(next);
+                    return;
+                  }
+                  if (pick === "aim" && startPoint) {
+                    setCustomAim(true);
+                    setAimPoint(next);
+                    return;
+                  }
+                  setStartPoint(next);
+                  setBallLie(surface?.canonicalClass ?? "unknown");
+                  if (!customAim) setAimPoint(pinSample);
+                  setPick("aim");
+                  return;
+                }
+                if (movePin && playServerOk && typeof selectedHole === "number") {
+                  if (surface?.canonicalClass === "green" && surface.hole === selectedHole) {
+                    void savePin(selectedHole, next.easting, next.northing)
+                      .then((payload) => {
+                        setPins(payload.pins || []);
+                        setMovePin(false);
+                        setFireShotError(null);
+                      })
+                      .catch((reason) => setFireShotError(reason instanceof Error ? reason.message : String(reason)));
+                  } else {
+                    setFireShotError("Place the pin on this hole's green.");
+                  }
+                  return;
+                }
+                if (typeof selectedHole === "number" && !customAim && pinSample) {
+                  setBallLie(surface?.canonicalClass || null);
+                  setClubTouched(false);
+                  const { state, outsideGrid } = reduceRoundClickSetStart(
+                    { start: startPoint, aim: pinSample },
+                    next,
+                    loaded.manifest,
+                  );
+                  applyRoundClickState(state, { outsideGrid });
+                  return;
+                }
+                if (typeof selectedHole === "number" && customAim) {
+                  if (startPoint == null) {
+                    setBallLie(surface?.canonicalClass || null);
+                    setClubTouched(false);
+                    const placed = reduceRoundClickSetStart({ start: null, aim: null }, next, loaded.manifest);
+                    applyRoundClickState(placed.state, { outsideGrid: placed.outsideGrid });
+                    return;
+                  }
+                  const aimed = reduceRoundClickSetAim({ start: startPoint, aim: aimPoint }, next, loaded.manifest);
+                  applyRoundClickState(aimed.state, { outsideGrid: aimed.outsideGrid });
+                  return;
+                }
+                const { state, outsideGrid } = reduceRoundTerrainClick(
+                  { start: startPoint, aim: aimPoint },
                   next,
                   loaded.manifest,
                 );
                 applyRoundClickState(state, { outsideGrid });
-                return;
-              }
-              if (typeof selectedHole === "number" && customAim) {
-                if (startPoint == null) {
-                  setBallLie(surface?.canonicalClass || null);
-                  setClubTouched(false);
-                  const placed = reduceRoundClickSetStart({ start: null, aim: null }, next, loaded.manifest);
-                  applyRoundClickState(placed.state, { outsideGrid: placed.outsideGrid });
-                  return;
-                }
-                const aimed = reduceRoundClickSetAim({ start: startPoint, aim: aimPoint }, next, loaded.manifest);
-                applyRoundClickState(aimed.state, { outsideGrid: aimed.outsideGrid });
-                return;
-              }
-              const { state, outsideGrid } = reduceRoundTerrainClick(
-                { start: startPoint, aim: aimPoint },
-                next,
-                loaded.manifest,
-              );
-              applyRoundClickState(state, { outsideGrid });
-            }}
-          />
+              }}
+            />
           </div>
         )}
         {!loaded && <div className="stage-message">{error ? "Terrain is not available." : "Loading…"}</div>}
       </main>
-      <ResultsDrawer shot={playedShot} cloud={playedCloud} comparisons={comparisons} busy={busy} />
+      {!finder && (
+        <ResultsDrawer
+          label={
+            planStep && plan
+              ? `${plan.side ? "B" : "A"}${plan.index + 1} · ${planStep.phase} · ${planStep.club} from ${planStep.lie}`
+              : undefined
+          }
+          shot={viewShot}
+          cloud={viewCloud}
+          comparisons={appMode === "shotlab" ? comparisons : []}
+          busy={busy}
+        />
+      )}
     </div>
   );
 }
 
-function summarizeFeatures(manifest: Manifest, featuresGeoJson: unknown | null): { count: number; labels: string } | null {
-  if (!featuresGeoJson) return null;
-  const polygons = parseFeatureCollection(manifest, featuresGeoJson);
+function summarizeFeatures(
+  polygons: ReturnType<typeof parseFeatureCollection>,
+): { count: number; labels: string } | null {
   if (!polygons.length) return null;
   const labels = [...new Set(polygons.map((feature) => feature.displayClass))].sort().join(", ");
   return { count: polygons.length, labels };
@@ -2106,7 +2556,9 @@ function Profile({
   const mark = (Math.round(sample.col) / (values.length - 1)) * (width - 8) + 4;
   return (
     <div className="profile">
-      <p>East–west profile on this row. {min.toFixed(1)}–{max.toFixed(1)} m.</p>
+      <p>
+        East–west profile on this row. {min.toFixed(1)}–{max.toFixed(1)} m.
+      </p>
       <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Elevation cross section">
         <path d={path} fill="none" stroke="#f0d48a" strokeWidth="2" />
         <line x1={mark} x2={mark} y1={8} y2={height - 12} stroke="#f26b5b" strokeWidth="1.5" />

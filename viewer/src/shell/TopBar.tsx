@@ -46,6 +46,13 @@ export function TopBar({
         <span className="eyebrow">GolfSeek</span>
         <strong>{courseName}</strong>
       </div>
+      <nav className="main-tabs" aria-label="Tools">
+        {(["finder", "plan", "shotlab"] as const).map((id, i) => (
+          <button key={id} aria-pressed={mode === id} onClick={() => onMode(id)}>
+            {["Find ball", "Plan hole", "Shot Lab"][i]}
+          </button>
+        ))}
+      </nav>
       <form
         className="topbar__course"
         onSubmit={(event) => {
@@ -61,7 +68,7 @@ export function TopBar({
       </form>
       <p className="topbar__hole">{holeLabel}</p>
       <label>
-        Tees
+        Card tees
         <select value={teeSetId} onChange={(event) => onTeeSet(event.target.value)}>
           {teeSets.map((tee) => (
             <option key={tee.id} value={tee.id}>
@@ -71,7 +78,7 @@ export function TopBar({
         </select>
       </label>
       <label>
-        Mode
+        All tools
         <select value={mode} onChange={(event) => onMode(event.target.value as AppMode)}>
           {APP_MODES.map((item) => (
             <option key={item.id} value={item.id}>

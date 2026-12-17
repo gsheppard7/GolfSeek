@@ -13,6 +13,7 @@ export interface OrbitCourseFrame {
 
 /** Axis-aligned extent in the local east–south plane (meters). */
 export interface LocalBoundsXZ {
+  groundY?:number;
   minX: number;
   maxX: number;
   minZ: number;

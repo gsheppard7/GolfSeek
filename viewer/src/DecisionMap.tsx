@@ -1,0 +1,293 @@
+import { Html, Line } from "@react-three/drei";
+import { useFrame } from "@react-three/fiber";
+import { useLayoutEffect, useMemo, useRef } from "react";
+import * as THREE from "three";
+import type { Manifest } from "./geo";
+import { areaColors, dotIndexes, planColors, type XY, type Area } from "./outcomes";
+import { localGroundYOffset, type HoleShotCloud, type HoleShotResult } from "./shot";
+import type { PlanScene } from "./modes/PlanPanel";
+
+export interface DecisionLayers {
+  showDots: boolean;
+  plan: PlanScene | null;
+  areas: Area[];
+  active: number;
+  onArea?: (index: number) => void;
+  cursor: XY | null;
+  replay: HoleShotResult | null;
+  selectedShot: HoleShotResult | null;
+}
+
+type Grid = { manifest: Manifest; elevation: Float32Array; mask: Uint8Array };
+function ground(g: Grid, p: XY) {
+  return localGroundYOffset(g.manifest, g.elevation, g.mask, p.x, p.z);
+}
+export function Dots({ cloud, grid, onPick }: { cloud: HoleShotCloud; grid: Grid; onPick?: (i: number) => void }) {
+  const mesh = useRef<THREE.InstancedMesh>(null);
+  const indexes = useMemo(() => dotIndexes(cloud.resting_local_x_m.length), [cloud]);
+  const { manifest, elevation, mask } = grid;
+  useLayoutEffect(() => {
+    const obj = mesh.current;
+    if (!obj) return;
+    const transform = new THREE.Matrix4();
+    indexes.forEach((i, j) => {
+      const x = cloud.resting_local_x_m[i],
+        z = cloud.resting_local_z_m[i];
+      obj.setMatrixAt(j, transform.makeTranslation(x, localGroundYOffset(manifest, elevation, mask, x, z) + 0.5, z));
+    });
+    obj.instanceMatrix.needsUpdate = true;
+    obj.computeBoundingSphere();
+  }, [indexes, cloud, manifest, elevation, mask]);
+  if (!indexes.length) return null;
+  return (
+    <instancedMesh
+      ref={mesh}
+      args={[undefined, undefined, indexes.length]}
+      renderOrder={15}
+      onClick={
+        onPick
+          ? (e) => {
+              if (e.instanceId != null) {
+                e.stopPropagation();
+                onPick(indexes[e.instanceId]);
+              }
+            }
+          : undefined
+      }
+    >
+      <sphereGeometry args={[cloud.model === "practice_putt" ? 0.045 : onPick ? 1.35 : 0.65, 8, 6]} />
+      <meshBasicMaterial color="#f5fff5" transparent opacity={0.78} depthTest={false} depthWrite={false} />
+    </instancedMesh>
+  );
+}
+
+function Replay({ shot }: { shot: HoleShotResult }) {
+  const ball = useRef<THREE.Mesh>(null);
+  const elapsed = useRef(0);
+  const path = shot.trajectory!;
+  useFrame((_, dt) => {
+    if (!ball.current) return;
+    elapsed.current = (elapsed.current + dt) % 5;
+    const t = Math.min(elapsed.current / 4, 1) * (path.length - 1);
+    const a = path[Math.floor(t)],
+      b = path[Math.ceil(t)],
+      r = t % 1;
+    ball.current.position.set(a.x + (b.x - a.x) * r, a.y + (b.y - a.y) * r + 1, a.z + (b.z - a.z) * r);
+  });
+  return (
+    <mesh ref={ball} renderOrder={28}>
+      <sphereGeometry args={[shot.model === "practice_putt" ? 0.12 : 2, 16, 16]} />
+      <meshBasicMaterial color="white" transparent depthTest={false} />
+    </mesh>
+  );
+}
+
+function DropLine({ shot, grid, active }: { shot: HoleShotResult; grid: Grid; active: boolean }) {
+  if (!shot.drop) return null;
+  const pts = [shot.rest, shot.drop].map(
+    (p) =>
+      [p.local_x_m, ground(grid, { x: p.local_x_m, z: p.local_z_m }) + 0.65, p.local_z_m] as [number, number, number],
+  );
+  return (
+    <>
+      <Line
+        points={pts}
+        color="#ff8ead"
+        dashed
+        dashSize={0.8}
+        gapSize={0.4}
+        transparent
+        lineWidth={2.5}
+        depthTest={false}
+        renderOrder={24}
+      />
+      <Html position={pts[1]} center zIndexRange={[26, 23]} style={{ pointerEvents: "none" }}>
+        <span className={active ? "drop-label active" : "drop-label"}>{active ? "+1 drop" : "+1"}</span>
+      </Html>
+    </>
+  );
+}
+
+export function DecisionMap({ layers, grid }: { layers: DecisionLayers; grid: Grid }) {
+  const { areas, active, plan, cursor, replay } = layers;
+  const putting = plan?.trials[plan.side].shots[plan.index]?.phase === "Putt";
+  return (
+    <>
+      {areas.map((area, i) =>
+        area.bands.map((band, j) => {
+          const pts = band.points.map((p) => [p.x, ground(grid, p) + 0.45, p.z] as [number, number, number]);
+          if (pts.length < 3) return null;
+          const color = areaColors[i],
+            selected = active === i;
+          // Buffered convex hulls have a consistent winding, so a fan fills each band.
+          const vertices = new Float32Array(pts.slice(2).flatMap((p, k) => [...pts[0], ...pts[k + 1], ...p]));
+          return (
+            <group key={i + "." + j}>
+              <mesh
+                renderOrder={11 - j}
+                onClick={
+                  layers.onArea
+                    ? (e) => {
+                        e.stopPropagation();
+                        layers.onArea?.(i);
+                      }
+                    : undefined
+                }
+              >
+                <bufferGeometry>
+                  <bufferAttribute attach="attributes-position" args={[vertices, 3]} />
+                </bufferGeometry>
+                <meshBasicMaterial
+                  color={color}
+                  side={THREE.DoubleSide}
+                  transparent
+                  opacity={(selected ? 0.34 : 0.16) / (j + 1)}
+                  depthTest={false}
+                  depthWrite={false}
+                />
+              </mesh>
+              <Line
+                points={[...pts, pts[0]]}
+                color={color}
+                transparent
+                opacity={selected ? 1 : 0.7}
+                lineWidth={selected ? 2.6 : 1.4}
+                dashed={j === 1}
+                dashSize={2}
+                gapSize={1}
+                depthTest={false}
+                renderOrder={14}
+              />
+            </group>
+          );
+        }),
+      )}
+      {!plan && areas[active] && (
+        <mesh
+          position={[areas[active].center.x, ground(grid, areas[active].center) + 1, areas[active].center.z]}
+          rotation={[-Math.PI / 2, 0, 0]}
+          renderOrder={24}
+        >
+          <ringGeometry args={[1.3, 1.9, 32]} />
+          <meshBasicMaterial color="#fff" side={THREE.DoubleSide} transparent depthTest={false} />
+        </mesh>
+      )}
+      {!plan && layers.selectedShot?.drop && <DropLine shot={layers.selectedShot} grid={grid} active />}
+      {plan?.trials.map((trial, i) => {
+        const finalShot = trial.shots[trial.shots.length - 1]?.shot;
+        const last = finalShot?.drop ?? finalShot?.rest;
+        const target = plan.aims[i].target;
+        const start = trial.shots[0]?.shot.start;
+        return (
+          <group key={i}>
+            {target && start && plan.side === i && plan.index === 0 && (
+              <>
+                <Line
+                  points={[
+                    [start.local_x_m, ground(grid, { x: start.local_x_m, z: start.local_z_m }) + 0.55, start.local_z_m],
+                    [target.x, ground(grid, target) + 0.55, target.z],
+                  ]}
+                  dashed
+                  dashSize={3}
+                  gapSize={2}
+                  color={planColors[i]}
+                  lineWidth={2}
+                  depthTest={false}
+                  transparent
+                  renderOrder={20}
+                />
+                <Html
+                  position={[target.x, ground(grid, target) + 0.55, target.z]}
+                  center
+                  zIndexRange={[29, 27]}
+                  style={{ pointerEvents: "none" }}
+                >
+                  <span className="aim-target" style={{ color: planColors[i] }}>
+                    <b>
+                      {i ? "B" : "A"} target · {target.surface}
+                    </b>
+                  </span>
+                </Html>
+              </>
+            )}
+            {trial.shots.map(({ shot }, j) => {
+              const pts = shot.trajectory?.map((p) => [p.x, p.y + 0.5, p.z] as [number, number, number]);
+              if (!pts?.length) return null;
+              const selected = i === plan.side && j === plan.index;
+              return (
+                <group key={j}>
+                  {shot.drop && <DropLine shot={shot} active={selected} grid={grid} />}
+                  <Line
+                    points={pts}
+                    color={planColors[i]}
+                    transparent
+                    opacity={selected ? 1 : 0.82}
+                    lineWidth={selected ? 4 : 2.5}
+                    depthTest={false}
+                    renderOrder={selected ? 22 : 19}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      plan.choose(i, j);
+                    }}
+                  />
+                  {((!putting && shot.model !== "practice_putt") || selected) && (
+                    <Html position={pts[pts.length - 1]} center zIndexRange={[22, 10]}>
+                      <button
+                        className="step-marker"
+                        style={{
+                          borderColor: planColors[i],
+                          color: planColors[i],
+                          transform: putting ? "translateY(-28px)" : "translateX(" + (i ? 15 : -15) + "px)",
+                        }}
+                        aria-pressed={selected}
+                        onClick={() => plan.choose(i, j)}
+                      >
+                        {i ? "B" : "A"}
+                        {j + 1}
+                      </button>
+                    </Html>
+                  )}
+                </group>
+              );
+            })}
+            {trial.putts && last && last.surface_class !== "holed" && (
+              <Line
+                points={[
+                  [last.local_x_m, ground(grid, { x: last.local_x_m, z: last.local_z_m }) + 0.6, last.local_z_m],
+                  [plan.pin.x, ground(grid, plan.pin) + 0.6, plan.pin.z],
+                ]}
+                color={planColors[i]}
+                transparent
+                depthTest={false}
+                dashed
+                dashSize={0.6}
+                gapSize={0.45}
+                lineWidth={plan.side === i && plan.index === trial.shots.length ? 5 : 2}
+                renderOrder={23}
+              />
+            )}
+          </group>
+        );
+      })}
+      {plan && putting && (
+        <Html
+          position={[plan.pin.x, ground(grid, plan.pin) + 0.5, plan.pin.z]}
+          center
+          zIndexRange={[9, 8]}
+          style={{ pointerEvents: "none" }}
+        >
+          <span className="cup-marker" title="Pin">
+            ⊕
+          </span>
+        </Html>
+      )}
+      {cursor && (
+        <mesh position={[cursor.x, ground(grid, cursor) + 1, cursor.z]} renderOrder={26}>
+          <sphereGeometry args={[putting ? 0.09 : 1.8, 12, 12]} />
+          <meshBasicMaterial transparent color="#ff6882" depthTest={false} />
+        </mesh>
+      )}
+      {replay?.trajectory?.length && <Replay shot={replay} />}
+    </>
+  );
+}
