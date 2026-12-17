@@ -123,12 +123,12 @@ The overnight orchestrator parses every `## T… — …` heading and the `- sta
 
 ## T14 — Person confirms the Sand Ridge extent
 
-- status: blocked
+- status: done
 - priority: 80
 - depends_on: T09
 - milestone: A
 - acceptance: A person has checked all 18 holes against imagery and only then may set `verified` to true, with a note of the date and the imagery used.
-- test: Do not do this in an agent session. Leave the task blocked.
+- test: Human confirmation received 2026-12-17 for all 18 holes and plausible misses on the viewer's OSIP aerial. See B1. Only a person may change the config flag.
 
 ## T15 — Slope diagnostic on the analysis grid
 
@@ -1150,3 +1150,12 @@ The first priority is a usable Ball Finder from a fresh viewer load. Then make t
 - milestone: E
 - acceptance: Evaluate mapped fairway width and hazards around each club's projected landing and rest locations, give driver more weight on progress, and distinguish the chosen target from an individual trial. Charge one stroke for a final rest on unknown ground and continue at the nearest mapped playable position. Preserve water replay and actual shot history.
 - test: Compare pin and automatic lines for driver, 3-wood and 2-iron on holes 1 and 10. Test nearest playable drops, penalties, next starts and replay. Run pytest, viewer tests, build and Chrome checks.
+
+## T128 — Simulate a hole with club and aim decisions from each lie
+
+- status: done
+- priority: 1000
+- depends_on: T127
+- milestone: E
+- acceptance: Select a hole, evaluate clubs and aim points using player dispersion, hazards and follow-up shots, then replay a simulated route. Replan from each resulting position. Show intended aim, alternative costs, water risk, penalties and scoring separately from the realized shots.
+- test: Check club and direction choices, golfer settings, hazard costs, replay continuity and real Sand Ridge holes. Run pytest, viewer tests, production build and desktop and narrow browser checks.

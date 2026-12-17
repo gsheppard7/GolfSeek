@@ -2,9 +2,9 @@
 
 Items here need a person. Agents record new ones; they do not delete an entry because it is inconvenient.
 
-## B1 — Sand Ridge extent is not verified
+## B1 — Sand Ridge extent review completed 2026-12-17
 
-`courses/sand-ridge/config.json` has `verified: false`. Task `T14` stays blocked until a person has looked at all 18 holes on the imagery and agreed the working rectangle contains them, including plausible misses off the fairway. An agent must not set `verified` to true.
+The user confirmed all 18 holes and room for plausible misses on the current viewer's OSIP aerial imagery (`osip-export.tif`). This closes T14 for the current working rectangle. The separate `verified` flag in `courses/sand-ridge/config.json` remains false and is reserved for a person to edit. This review covers extent only.
 
 The 2006 tile `N2320680` does not cover the whole course. The OSIP export used for the texture is coarser than the native frame. Either source can be older than a renovation.
 

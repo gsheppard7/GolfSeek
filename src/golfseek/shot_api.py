@@ -178,15 +178,15 @@ def _apply_range_entry(club: dict[str, Any], entry: dict[str, Any]) -> dict[str,
         if entry.get(key) is None:
             continue
         value = float(entry[key])
-        if value <= 0:
+        if not math.isfinite(value) or value <= 0:
             raise ValueError(f"{key} must be positive")
         updated[key] = value
     for key in _PATTERN_KEYS:
         if entry.get(key) is None:
             continue
         value = float(entry[key])
-        if value < 0:
-            raise ValueError(f"{key} must be zero or positive")
+        if not math.isfinite(value) or value < 0 or (key == "mishit_probability" and value > 1):
+            raise ValueError(f"{key} is out of range")
         updated[key] = value
     if float(updated.get("max_carry_yd") or 0) < float(updated.get("typical_carry_yd") or 0):
         raise ValueError("max carry must be at least the typical carry")
@@ -334,6 +334,19 @@ def _swing_speeds(player: dict[str, Any], club: dict[str, Any], body: dict[str, 
     return apply_distance_tendency(club, speeds, float(miss.get("distance_bias_yd") or 0.0), intended, club_max)
 
 
+def miss_settings(player, body):
+    """Resolve transient golfer edits, including replay of the original settings."""
+    saved = player.get("miss") or {}
+    edits = body.get("miss", {})
+    if not isinstance(edits, dict):
+        raise ValueError("Check golfer miss settings.")
+    defaults = dict(lateral_bias_yd=0, distance_bias_yd=0, execution_rate=0.7)
+    values = {k: float(edits.get(k, saved.get(k, v))) for k, v in defaults.items()}
+    if not all(map(math.isfinite, values.values())) or not 0 <= values["execution_rate"] <= 1:
+        raise ValueError("Check golfer miss settings.")
+    return values
+
+
 def _sample_cloud(
     runtime: Any, body: dict[str, Any], *, scoring=False, player=None
 ) -> tuple[dict[str, Any], dict[str, Any], list[str]]:
@@ -343,6 +356,8 @@ def _sample_cloud(
     if club is None or club.get("flight") == "not_modeled":
         raise ValueError("dispersion needs a full-swing club")
     club = apply_club_ranges(club, body)
+    if "miss" in body:
+        player = {**player, "miss": miss_settings(player, body)}
     speeds = _swing_speeds(player, club, body)
     if speeds is None:
         raise ValueError("this club has no reference speed")
@@ -362,6 +377,7 @@ def _sample_cloud(
     env = _environment(body)
     cloud = sample_dispersion(
         player_club=club,
+        profile_spread=body.get("profile_spread") is True,
         scoring=scoring,
         speeds=speeds,
         aim_azimuth_deg=float(body["aim_azimuth_deg"]),

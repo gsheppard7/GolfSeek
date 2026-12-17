@@ -1314,3 +1314,59 @@ summary {
   transform: translate(-50%, 10px);
 }
 .drop-label.active {background:#521833}
+
+.plan-toggle {
+  margin-bottom: 16px;
+}
+.plan-toggle button {
+  font-size: 13px;
+  padding-inline: 4px;
+}
+.simulator .auto-pick {
+  margin-top: 14px;
+  gap: 6px;
+}
+.plan-rates {
+  display: flex;
+  justify-content: space-between;
+  padding-block: 8px;
+  border-block: 1px solid #ffffff20;
+  color: var(--muted);
+  font-size: 11px;
+}
+.plan-rates b {
+  display: block;
+  font-size: 16px;
+  color: #f5fff5;
+}
+.simulator .comparison small {
+  margin: 1px 0;
+  font-weight: 400;
+  font-size: 11px;
+}
+.simulator .comparison tbody tr:first-child {
+  color: var(--lime);
+  font-size: 13px;
+}
+.median-mark {
+  display: block;
+  width: 10px;
+  height: 10px;
+  background: white;
+  border: 2px solid #142821;
+  transform: rotate(45deg);
+  box-shadow: 0 0 0 1px white;
+}
+.aim-target.auto-aim b {
+  transform: translate(calc(50% + 14px), -19px);
+}
+@media (max-width: 800px) {
+  .auto-tee-key,
+  .auto-key small {
+    display: none;
+  }
+  .region-key.above.auto-key {
+    bottom: 8px;
+    padding: 3px;
+  }
+}

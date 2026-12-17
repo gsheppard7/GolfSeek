@@ -5,7 +5,7 @@ export const APP_MODES: { id: AppMode; label: string; ready: boolean }[] = [
   { id: "shotlab", label: "Shot Lab", ready: true },
   { id: "caddie", label: "AI Caddie", ready: true },
   { id: "rounds", label: "Round Simulator", ready: true },
-  { id: "plan", label: "Compare plans", ready: true },
+  { id: "plan", label: "Plan hole", ready: true },
   { id: "finder", label: "Ball Finder", ready: true },
 ];
 

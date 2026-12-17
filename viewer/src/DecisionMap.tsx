@@ -176,11 +176,13 @@ export function DecisionMap({ layers, grid }: { layers: DecisionLayers; grid: Gr
       {plan?.trials.map((trial, i) => {
         const finalShot = trial.shots[trial.shots.length - 1]?.shot;
         const last = finalShot?.drop ?? finalShot?.rest;
-        const target = plan.aims[i].target;
-        const start = trial.shots[0]?.shot.start;
+        const selectedStep = trial.shots[plan.index];
+        const decision = selectedStep?.decision;
+        const target = decision?.aim ?? plan.aims[i].target;
+        const start = selectedStep?.shot.start;
         return (
           <group key={i}>
-            {target && start && plan.side === i && plan.index === 0 && (
+            {target && start && plan.side === i && (decision || plan.index === 0) && (
               <>
                 <Line
                   points={[
@@ -190,7 +192,7 @@ export function DecisionMap({ layers, grid }: { layers: DecisionLayers; grid: Gr
                   dashed
                   dashSize={3}
                   gapSize={2}
-                  color={planColors[i]}
+                  color={decision ? "#ffe28b" : planColors[i]}
                   lineWidth={2}
                   depthTest={false}
                   transparent
@@ -202,12 +204,27 @@ export function DecisionMap({ layers, grid }: { layers: DecisionLayers; grid: Gr
                   zIndexRange={[29, 27]}
                   style={{ pointerEvents: "none" }}
                 >
-                  <span className="aim-target" style={{ color: planColors[i] }}>
+                  <span
+                    className={decision ? "aim-target auto-aim" : "aim-target"}
+                    style={{ color: decision ? "#ffe28b" : planColors[i] }}
+                  >
                     <b>
-                      {i ? "B" : "A"} target · {target.surface}
+                      {decision
+                        ? `Aim · ${decision.club}`
+                        : `${i ? "B" : "A"} target · ${plan.aims[i].target?.surface}`}
                     </b>
                   </span>
                 </Html>
+                {decision && (
+                  <Html
+                    position={[decision.target.x, ground(grid, decision.target) + 0.55, decision.target.z]}
+                    center
+                    zIndexRange={[26, 25]}
+                    style={{ pointerEvents: "none" }}
+                  >
+                    <span className="median-mark" />
+                  </Html>
+                )}
               </>
             )}
             {trial.shots.map(({ shot }, j) => {
@@ -237,12 +254,14 @@ export function DecisionMap({ layers, grid }: { layers: DecisionLayers; grid: Gr
                         style={{
                           borderColor: planColors[i],
                           color: planColors[i],
-                          transform: putting ? "translateY(-28px)" : "translateX(" + (i ? 15 : -15) + "px)",
+                          transform: putting
+                            ? "translateY(-28px)"
+                            : "translateX(" + (decision ? -24 : i ? 15 : -15) + "px)",
                         }}
                         aria-pressed={selected}
                         onClick={() => plan.choose(i, j)}
                       >
-                        {i ? "B" : "A"}
+                        {plan.trials.length === 1 ? "" : i ? "B" : "A"}
                         {j + 1}
                       </button>
                     </Html>

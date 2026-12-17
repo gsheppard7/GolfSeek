@@ -30,7 +30,7 @@ class Local(make_handler(CourseRuntime(Path.cwd(), "sand-ridge")), SimpleHTTPReq
         self.directory=str(Path.cwd() / "viewer/dist")
         SimpleHTTPRequestHandler.do_GET(self)
     def do_POST(self):
-        if self.path in ('/api/find','/api/cloud','/api/compare','/api/find/confirm','/api/strategy'):
+        if self.path in ('/api/find','/api/cloud','/api/compare','/api/simulate-hole','/api/find/confirm','/api/strategy'):
             return super().do_POST()
         self.send_error(403)
 ThreadingHTTPServer.request_queue_size=64
@@ -239,6 +239,37 @@ window.mode=v=>choose(document.querySelector('option[value=finder]').parentEleme
   await until("performance.getEntriesByType('resource').some(r=>r.name.endsWith('hillshade.png'))");
   console.log("Deferred", await evaluate("measure().resources.slice(-1)"));
   await evaluate("clickText('Aerial'); mode('plan')");
+  await until("button('Simulate hole') && !button('Simulate hole').disabled");
+  await evaluate("clickText('Simulate hole')");
+  await until(
+    "document.querySelector('.median-mark') && document.querySelector('.drawer-outcomes') && document.querySelectorAll('.simulator .shot-jump').length > 1",
+  );
+  await snap("autoTee");
+  await evaluate("document.querySelectorAll('.simulator .shot-jump')[1].click()");
+  await until(
+    "document.querySelector('.auto-pick')?.textContent.includes('Shot 2') && document.querySelector('.results-drawer h2')?.textContent.includes('Shot 2') && document.querySelector('.drawer-outcomes')",
+  );
+  await evaluate("document.querySelector('.auto-pick + details summary').click()");
+  await until("document.querySelectorAll('.simulator .comparison tbody tr').length > 1");
+  await snap("autoApproach");
+  await resize(390, 844);
+  await snap("autoNarrow");
+  await resize(1440, 960);
+  await evaluate("clickText('Simulate again')");
+  await until(
+    "document.querySelector('.auto-pick')?.textContent.includes('Shot 1') && document.querySelector('.drawer-outcomes') && !button('Cancel')",
+  );
+  await evaluate(
+    "document.querySelector('.simulator details').open=true; const speedField=document.querySelector('.simulator input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(speedField,'2'); speedField.dispatchEvent(new Event('input',{bubbles:true}))",
+  );
+  await until(
+    "!document.querySelector('.auto-pick') && !document.querySelector('.median-mark') && button('Simulate hole')",
+  );
+  await evaluate(
+    "Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(speedField,'0'); speedField.dispatchEvent(new Event('input',{bubbles:true}))",
+  );
+  await evaluate("clickText('Compare two plans')");
+  await until("!document.querySelector('.median-mark') && document.querySelector('.plan-card')");
   await until("document.querySelector('.planner .primary:enabled')");
   await evaluate("document.querySelectorAll('.plan-card label:first-child select').forEach(s=>choose(s,'wood3'))");
   await evaluate("choose(document.querySelector('.plan-card select[aria-label]'),'pin')");

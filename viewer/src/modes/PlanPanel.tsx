@@ -1,18 +1,21 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { fetchJson } from "../api";
-import { requestCloud, type Club } from "../round";
+import { requestCloud, type Club, type GolferMiss } from "../round";
 import type { HoleShotCloud, HoleShotResult } from "../shot";
 import { dropLabel, planColors, percent, yard, type XY } from "../outcomes";
 import { SurfaceBar } from "../OutcomePanel";
 
+import { SimulatePanel, type Decision } from "./SimulatePanel";
+
 interface Step {
+  decision?: Decision;
   shot: HoleShotResult;
   request: Record<string, unknown>;
   club: string;
   lie: string;
   phase: string;
 }
-interface Trial {
+export interface Trial {
   shots: Step[];
   penalties: number;
   putts: number | null;
@@ -80,15 +83,11 @@ function preset(club: Club) {
     aim_mode: "fairway",
   };
 }
-export default function PlanPanel({
-  clubs,
-  hole,
-  online,
-  onScene,
-  onFit,
-  wind,
-  windFrom,
-}: {
+export interface PlanProps {
+  miss: GolferMiss;
+  golfer: ReactNode;
+  onWind: (value: string) => void;
+  onWindFrom: (value: string) => void;
   clubs: Club[];
   hole: number;
   online: boolean;
@@ -96,7 +95,33 @@ export default function PlanPanel({
   onFit: () => void;
   wind: string;
   windFrom: string;
-}) {
+}
+
+export default function PlanPanel(props: PlanProps) {
+  const [compare, setCompare] = useState(false);
+  return (
+    <>
+      <div className="two plan-toggle" role="group" aria-label="Hole planning">
+        {["Auto plan", "Compare two plans"].map((name, i) => (
+          <button
+            key={name}
+            aria-pressed={compare === !!i}
+            onClick={() => {
+              if (compare === !!i) return;
+              props.onScene(null);
+              setCompare(!!i);
+            }}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+      {compare ? <ComparePanel key={props.hole} {...props} /> : <SimulatePanel key={props.hole} {...props} />}
+    </>
+  );
+}
+
+function ComparePanel({ clubs, hole, online, onScene, onFit, wind, windFrom }: PlanProps) {
   const bag = clubs.filter((c) => c.typical_carry_yd);
   if (!bag.some((c) => c.id === "iron2")) bag.push(iron);
   const [inputs, setInputs] = useState(() => [

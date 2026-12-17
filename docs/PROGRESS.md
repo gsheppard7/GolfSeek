@@ -1,6 +1,21 @@
 # Progress
 
-Updated 2026-12-13 after T127. No runnable task remains. **T14** needs a human extent review. **T20** needs consented field inputs and a narrower pilot plan. **T61–T64** depend on T20 and a real local recording. Keep both courses unverified. See [blockers](BLOCKERS.md).
+Updated 2026-12-17. The user confirmed the Sand Ridge extent for T14. The selected-hole simulator is under **Plan hole → Auto plan → Simulate hole**. See [blockers](BLOCKERS.md) for field inputs.
+
+## T14 — Sand Ridge extent review
+
+The user confirmed on 2026-12-17 that the working extent includes all 18 holes and room for plausible misses on the current viewer's OSIP imagery. The published manifest identifies `osip-export.tif` as the texture source. A local Python check compared the viewer's GeoJSON with the hand export byte for byte and verified that the manifest bounds contain tee, fairway and green polygons for each number 1–18. The human confirmation closes B1. No course config, verification flag, player or map changes were made. Updated `docs/BLOCKERS.md`, `docs/TASKS.md`, `tests/test_overnight_status.py` and README.
+
+## T128 — Automatic hole simulation
+
+- Added `src/golfseek/hole_strategy.py` and changed `planner.py`, `play_server.py`, `shot_api.py` and `monte_carlo.py`. Each new lie gets its own club and aim decision, followed by a separate execution. See D96 in `docs/DECISIONS.md` and the endpoint in `docs/ARCHITECTURE.md`.
+- Added `viewer/src/modes/SimulatePanel.tsx` and changed `modes/PlanPanel.tsx`, `App.tsx`, `DecisionMap.tsx`, `shell/StatusDot.tsx` and `styles.css`. The gold ring shows aim, the white diamond marks the median finish and the shot numbers select the executed paths. Compare two plans remains available.
+- Added `tests/test_hole_strategy.py` and extended `scripts/viewer-smoke.mjs`. Ran `.venv/bin/python -m pytest tests/test_hole_strategy.py -q` (4 passed). The first full run found the old T14 blocked assertion. Updated that roadmap check to expect the completed human review.
+- Ran `simulate_hole` from Python for holes 1–18 with the default golfer, calm wind and execution seed 7 per hole. All 18 finished. Checked every subsequent launch against the previous rest, drop or replay and serialized with strict JSON. This is one scenario per hole. It does not measure scoring improvement.
+- In `viewer`, `npm test` passed 159 tests and `npm run build` passed with the existing main chunk warning (1.27 MB). Ran `node scripts/viewer-smoke.mjs` on desktop and at 390 × 844. Checked aim and finish markers, selecting the approach, alternatives, a new draw, clearing stale results after wind edits, the previous comparison flow and Mayfield diagnostics.
+- Restarted the existing local services with `.venv/bin/python -m golfseek.dev --course sand-ridge`. Checked `curl -fsS http://localhost:5173/api/health` and posted hole 16, seed 7 to `/api/simulate-hole`. In calm conditions the chosen driver line 14° right of the pin had 1/32 wet finishes versus 25/32 for driver at the pin. The 3-wood at 15° right had 0/32, with an estimated cost about 0.08 strokes higher. These sample differences have model and sampling uncertainty.
+
+- Final `.venv/bin/python -m pytest --durations=10 -o addopts= -W default` passed 222 tests in 77.05 s. `git diff --check` passed. The roadmap parser and `overnight.assess` report 123 done, five blocked and no runnable task. Next human gate is T20. T61–T64 still require field inputs.
 
 ## T127 — Fairway aim and unmapped drops
 

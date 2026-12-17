@@ -1238,6 +1238,8 @@ export function App() {
     if (planStep?.phase === "Putt" && plan) {
       const start = planStep.shot.start;
       focusPoints([...pts, plan.pin, { x: start.local_x_m, z: start.local_z_m }], 1.5);
+    } else if (planStep?.decision) {
+      focusPoints([...pts, planStep.decision.aim, planStep.decision.target]);
     } else focusPoints(pts);
   }
 
@@ -1458,10 +1460,13 @@ export function App() {
         {error && <p className="error">{error}</p>}
         {planning &&
           (typeof selectedHole === "number" && playerClubs.length ? (
-            <Suspense fallback={<p>Loading comparison…</p>}>
+            <Suspense fallback={<p>Loading hole planner…</p>}>
               <PlanPanel
-                key={selectedHole}
                 clubs={playerClubs}
+                miss={golferMiss}
+                golfer={golferFields}
+                onWind={setWindSpeed}
+                onWindFrom={setWindFrom}
                 hole={selectedHole}
                 online={!!playServerOk}
                 onScene={setPlan}
@@ -1471,7 +1476,7 @@ export function App() {
               />
             </Suspense>
           ) : (
-            <p>Choose a mapped hole and connect its shot server to compare plans.</p>
+            <p>Choose a mapped hole and connect its shot server to plan shots.</p>
           ))}
         {appMode === "explore" && (
           <ExplorePanel
@@ -2289,7 +2294,7 @@ export function App() {
               )}
             </div>
             {planning && plan && (
-              <div className="map-key">
+              <div className={planStep?.decision ? "map-key auto-tee-key" : "map-key"}>
                 {plan.trials.map((t, i) => (
                   <button
                     key={i}
@@ -2297,7 +2302,7 @@ export function App() {
                     aria-pressed={plan.side === i}
                     onClick={() => plan.choose(i, 0)}
                   >
-                    {i ? "B" : "A"} · {t.shots[0]?.club ?? "No draw"} · {t.score ?? "—"}
+                    {plan.trials.length === 1 ? "Tee" : i ? "B" : "A"} · {t.shots[0]?.club ?? "No draw"} · {t.score ?? "—"}
                   </button>
                 ))}
               </div>
@@ -2314,7 +2319,7 @@ export function App() {
               </div>
             )}
             {(finder || planning) && areas[zone] && (
-              <div className={"map-key region-key" + (planning ? " above" : "")}>
+              <div className={"map-key region-key" + (planning ? " above" : "") + (planStep?.decision ? " auto-key" : "")}>
                 {areas.length > 1 && (
                   <div>
                     {areas.map((a, i) => (
@@ -2502,7 +2507,7 @@ export function App() {
         <ResultsDrawer
           label={
             planStep && plan
-              ? `${plan.side ? "B" : "A"}${plan.index + 1} · ${planStep.phase} · ${planStep.club} from ${planStep.lie}`
+              ? `${planStep.decision ? "Shot " : plan.side ? "B" : "A"}${plan.index + 1} · ${planStep.phase} · ${planStep.club} from ${planStep.lie}`
               : undefined
           }
           shot={viewShot}

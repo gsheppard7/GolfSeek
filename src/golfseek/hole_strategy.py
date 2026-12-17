@@ -1,0 +1,318 @@
+"""Choose a club and line at one lie, before drawing the executed shot."""
+
+import math
+from dataclasses import dataclass
+
+import numpy as np
+from shapely import Point, intersects_xy
+
+from golfseek.ballistics import YARD_M, wind_vector_m_s
+from golfseek.lie import lie_spec
+from golfseek.shot_api import (
+    _ground,
+    _local,
+    _sample_cloud,
+    apply_club_ranges,
+    miss_settings,
+    playable_drop,
+)
+from golfseek.strategy import WATER_SURFACES, WEDGE_IDS, assumed_putts
+
+# Common random numbers within a stage. Neither stage uses the execution seed.
+PLAN_SEED = 2_000_000_001
+DRAWS = 32
+
+
+@dataclass
+class Line:
+    club: dict
+    carry: float | None
+    offset: float
+    azimuth: float
+
+    @property
+    def length_m(self):
+        return (self.carry or self.club["typical_carry_yd"]) * YARD_M
+
+
+def stroke_cost(continuations, water, missing, unknown=0):
+    """Water costs a swing plus a stroke and returns to this exact decision.
+
+    Solve V = 1 + p(water) * (1 + V) + E[continuation on other draws].
+    Charge failed integrations a conservative eight more strokes. Never let
+    an entirely failed or all-water line win by dropping outcomes.
+    """
+    if not continuations:
+        return math.inf
+    n = len(continuations) + water + missing
+    return (n + water + unknown + float(sum(continuations)) + 8 * missing) / (n - water)
+
+
+class HoleStrategy:
+    def __init__(self, runtime, player, hole, pin, env, body):
+        self.runtime, self.player, self.hole = runtime, player, hole
+        self.pin, self.green = pin, runtime.greens[hole]
+        self.env = env
+        self.wind = wind_vector_m_s(**env)
+        self.miss = miss_settings(player, body)
+        self.clubs = [
+            apply_club_ranges(c, body)
+            for c in player["clubs"]
+            if c.get("typical_carry_yd") and c.get("flight") != "not_modeled"
+        ]
+        if not self.clubs:
+            raise ValueError("Add a flight club to your bag.")
+
+    def lines(self, start, lie, *, preview=False):
+        """Include layups even where a longer club can reach the green."""
+        dx, dz = self.pin[0] - start[0], start[1] - self.pin[1]
+        base = math.atan2(dz, dx)
+        distance = math.hypot(dx, dz)
+        scale = lie_spec(lie)["speed_scale"] ** 2
+        target = distance / (scale * YARD_M) - self.miss["distance_bias_yd"]
+        options = []
+        for club in self.clubs:
+            if club["id"] == "driver" and lie != "tee":
+                continue
+            typical = club["typical_carry_yd"]
+            if club["id"] in WEDGE_IDS and target <= club["max_carry_yd"] + 8:
+                # Offer some room to roll and a slightly shorter landing.
+                lengths = [target - 2] if preview else [target, target - 3, target - 7]
+                for length in dict.fromkeys(
+                    min(club["max_carry_yd"], max(5, round(v))) for v in lengths
+                ):
+                    options.append((club, length))
+            elif typical <= target + 30:
+                options.append((club, None))
+        if not options:
+            return []
+        if preview:
+            options.sort(key=lambda v: abs((v[1] or v[0]["typical_carry_yd"]) - target))
+            options = options[:3] + options[5:6]
+        offsets = (0, -5, 5, -15, 15) if preview else range(-45, 46, 1)
+        lines = []
+        for club, length in options:
+            # Center the sweep on the player's usual start-line correction.
+            correction = math.degrees(
+                math.atan2(
+                    self.miss["lateral_bias_yd"], length or club["typical_carry_yd"]
+                )
+            )
+            shifts = dict.fromkeys([0.0, *(round(v - correction, 1) for v in offsets)])
+            lines.extend(Line(club, length, v, math.degrees(base) + v) for v in shifts)
+        return lines
+
+    def screen(self, origins, lines, lies, draws):
+        """Vectorized flat projections for pruning and one-shot lookahead.
+
+        Cheap approximations only. Wind drift scales with range. Terrain,
+        actual impact and the nearest playable drop are resolved for finalists.
+        """
+        rng = np.random.default_rng(271828)
+
+        def column(key):
+            return np.array([line.club[key] for line in lines])[:, None]
+
+        specs = [lie_spec(lie) for lie in lies]
+        scale = np.array([s["speed_scale"] ** 2 for s in specs])[:, None]
+        lateral = np.array([s["lateral_scale"] for s in specs])[:, None]
+        lengths = np.array([line.length_m for line in lines])[:, None]
+        roll = np.maximum(0, column("typical_total_yd") - column("typical_carry_yd"))
+        center = lengths + (roll + self.miss["distance_bias_yd"]) * YARD_M
+        mishit = rng.random(draws) < column("mishit_probability")
+        along = center + column("carry_std_yd") * YARD_M * rng.normal(size=draws)
+        along = np.maximum(0, along) * scale * np.where(mishit, 0.73, 1)
+        across = column("lateral_std_yd") * lateral * rng.normal(size=draws)
+        across = (
+            across * np.where(mishit, 1.8, 1.2) + self.miss["lateral_bias_yd"]
+        ) * YARD_M
+        radians = np.radians([line.azimuth for line in lines])[:, None]
+        c, s = np.cos(radians), np.sin(radians)
+        east = origins[:, :1] + c * along - s * across + self.wind[0] * lengths / 100
+        north = origins[:, 1:] - s * along - c * across - self.wind[2] * lengths / 100
+        labels = self.runtime.lookup.classify_many(east, north)
+        remaining = np.hypot(east - self.pin[0], north - self.pin[1])
+        on_green = (labels == "green") & intersects_xy(self.green, east, north)
+        # Off-green tail estimates include a future pitch and putts. Give
+        # worse lies a modest cost, leaving room for progress to outweigh it.
+        extra = np.select(
+            [
+                labels == "unknown",
+                labels == "bunker",
+                labels == "deep_rough",
+                labels == "rough",
+            ],
+            [1.2, 0.45, 0.4, 0.18],
+            default=0.0,
+        )
+        tail = np.where(
+            on_green,
+            np.where(remaining <= 6 * YARD_M, 1, 2),
+            2.35 + remaining / 150 + extra,
+        )
+        wet = np.isin(labels, list(WATER_SURFACES))
+        replay = 2.35 + np.linalg.norm(origins - self.pin, axis=1)[:, None] / 150
+        return 1 + np.where(wet, 1 + replay, tail).mean(axis=1)
+
+    def continuation(self, rests):
+        """Each possible next lie chooses its own best projected follow-up."""
+        if not rests:
+            return []
+        origins, options, lies, indexes = [], [], [], []
+        values = np.full(len(rests), 8.0)
+        for i, (point, lie) in enumerate(rests):
+            lines = self.lines(point, lie, preview=True)
+            origins.extend([point] * len(lines))
+            options.extend(lines)
+            lies.extend([lie] * len(lines))
+            indexes.extend([i] * len(lines))
+        if options:
+            costs = self.screen(np.array(origins), options, lies, 16)
+            np.minimum.at(values, indexes, costs)
+        return values
+
+    def evaluate(self, start, line):
+        club = line.club
+        request = dict(
+            **self.env,
+            hole=self.hole,
+            model="ballistic",
+            easting=start[0],
+            northing=start[1],
+            club_id=club["id"],
+            club_ranges=club,
+            miss=self.miss,
+            profile_spread=True,
+            aim_azimuth_deg=line.azimuth,
+            carry_target_yd=line.carry,
+            seed=PLAN_SEED,
+            count=DRAWS,
+        )
+        rows = _sample_cloud(self.runtime, request, scoring=True, player=self.player)[
+            0
+        ]["rows"]
+        water = unknown = greens = 0
+        future, rests = [], []
+        for row in rows:
+            surface = row["surface"]
+            if surface in WATER_SURFACES:
+                water += 1
+                continue
+            point = _ground(self.runtime, row["rest_x"], row["rest_z"])
+            penalty = int(surface == "unknown")
+            if penalty:
+                unknown += 1
+                drop = playable_drop(self.runtime, *point)
+                if drop is None:
+                    future.append(8)
+                    continue
+                point = (drop["easting"], drop["northing"])
+                surface = drop["surface_class"]
+            if surface == "green" and self.green.covers(Point(point)):
+                greens += 1 - penalty
+                future.append(assumed_putts(math.dist(point, self.pin) / YARD_M))
+            else:
+                rests.append((point, surface))
+        future.extend(self.continuation(rests))
+        cost = stroke_cost(future, water, DRAWS - len(rows), unknown)
+        if not math.isfinite(cost):
+            return None
+        # The sight line is the intended bearing, even for a biased golfer.
+        # The median finish and this trial's actual endpoint may both differ.
+        x, z = _local(self.runtime, *start)
+        theta = math.radians(line.azimuth)
+        cx, cz = np.median([(r["rest_x"], r["rest_z"]) for r in rows], axis=0)
+        # Put the sight marker at the likely finish distance, not the flat
+        # carry (which can overshoot a short target from a difficult lie).
+        aim_range = min(math.hypot(cx - x, cz - z), math.dist(start, self.pin))
+        aim = dict(x=x + aim_range * math.cos(theta), z=z + aim_range * math.sin(theta))
+        return dict(
+            request=request,
+            club=club["name"],
+            offset_deg=line.offset,
+            aim=aim,
+            length_m=line.length_m,
+            expected_strokes=cost,
+            water=water,
+            unknown=unknown,
+            green=greens,
+            completed=len(rows),
+            count=DRAWS,
+            seed=PLAN_SEED,
+            target=dict(x=float(cx), z=float(cz), surface=self.runtime.resolve(cx, cz)),
+        )
+
+    def choose(self, start, lie):
+        lines = self.lines(start, lie)
+        if not lines:
+            return None
+        costs = self.screen(
+            np.tile(start, (len(lines), 1)), lines, [lie] * len(lines), 48
+        )
+        order = sorted(
+            range(len(lines)), key=lambda i: (costs[i], abs(lines[i].offset))
+        )
+        best = lines[order[0]]
+        # Keep distinct clubs, the leading club's pin line, and a different
+        # direction or wedge length. Compare all of them with full physics.
+        finalists = [best]
+        for i in order:
+            line = lines[i]
+            if all(line.club != other.club for other in finalists):
+                finalists.append(line)
+                if len(finalists) == 4:
+                    break
+        if best.offset:
+            finalists.append(Line(best.club, best.carry, 0, best.azimuth - best.offset))
+        for i in order:
+            line = lines[i]
+            if line.club == best.club and all(
+                line.carry != other.carry or abs(line.offset - other.offset) >= 3
+                for other in finalists
+                if line.club == other.club
+            ):
+                finalists.append(line)
+                break
+        scored = [value for line in finalists if (value := self.evaluate(start, line))]
+        if not scored:
+            return None
+
+        def rank(item):
+            return item["expected_strokes"], item["water"], abs(item["offset_deg"])
+
+        # Full physics can elevate a different club. Check both sides of
+        # its line and a direct pin alternative with the same disturbances.
+        leading = min(scored, key=rank)
+        request = leading["request"]
+        shift = leading["offset_deg"]
+        base = request["aim_azimuth_deg"] - shift
+        for offset in (0.0, round(shift - 3, 1), round(shift + 3, 1)):
+            line = Line(
+                request["club_ranges"],
+                request["carry_target_yd"],
+                offset,
+                base + offset,
+            )
+            if any(
+                f.club == line.club and f.carry == line.carry and f.offset == offset
+                for f in finalists
+            ):
+                continue
+            if result := self.evaluate(start, line):
+                scored.append(result)
+        scored.sort(key=rank)
+        winner = scored[0]
+        fields = (
+            "club",
+            "length_m",
+            "offset_deg",
+            "expected_strokes",
+            "water",
+            "unknown",
+            "completed",
+        )
+        return dict(
+            **winner,
+            screened=len(lines),
+            alternatives=[{k: item[k] for k in fields} for item in scored[1:]],
+        )

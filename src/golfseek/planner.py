@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 import math
+import random
 import statistics
 
 from shapely import Point
@@ -76,7 +77,9 @@ def approach(clubs, distance, surface):
     return club["id"], None
 
 
-def play_trial(runtime, player, hole, pin, start, plan, env, seed):
+def play_trial(runtime, player, hole, pin, start, plan, env, seed, *, strategy=None):
+    execution = random.Random(seed)
+    last_start = decision = None
     east, north = start
     penalties = 0
     shots = []
@@ -113,25 +116,37 @@ def play_trial(runtime, player, hole, pin, start, plan, env, seed):
         else:
             if swing >= 8:
                 break
-            if not swing:
-                club_id, carry = plan["club_id"], None
-                aim += plan["offset"]
+            if strategy:
+                # A water replay returns to exactly the same decision.
+                if last_start != (east, north):
+                    last_start = (east, north)
+                    decision = strategy.choose(last_start, lie)
+                if not decision:
+                    break
+                # Keep the round simulator's execution convention. Draw from
+                # a fresh cloud, independent of all candidate comparisons.
+                count = 9 if execution.random() < strategy.miss["execution_rate"] else 1
+                request = dict(decision["request"], seed=seed + swing, count=count)
             else:
-                club_id, carry = approach(player["clubs"], distance, lie)
-            request = dict(
-                **env,
-                hole=hole,
-                easting=east,
-                northing=north,
-                club_id=club_id,
-                carry_target_yd=carry,
-                aim_azimuth_deg=aim,
-                seed=seed + swing,
-                model="ballistic",
-                count=1,
-            )
-            if not swing:
-                request["club_ranges"] = plan["ranges"]
+                if not swing:
+                    club_id, carry = plan["club_id"], None
+                    aim += plan["offset"]
+                else:
+                    club_id, carry = approach(player["clubs"], distance, lie)
+                request = dict(
+                    **env,
+                    hole=hole,
+                    easting=east,
+                    northing=north,
+                    club_id=club_id,
+                    carry_target_yd=carry,
+                    aim_azimuth_deg=aim,
+                    seed=seed + swing,
+                    model="ballistic",
+                    count=1,
+                )
+                if not swing:
+                    request["club_ranges"] = plan["ranges"]
             cloud, club, _ = _sample_cloud(runtime, request, player=player)
             raw = cloud.get("highlight_raw")
             if not raw:
@@ -148,6 +163,8 @@ def play_trial(runtime, player, hole, pin, start, plan, env, seed):
                     ),
                 )
             )
+            if decision:
+                shots[-1]["decision"] = decision
             swing += 1
         rest = shot["rest"]
         if rest["surface_class"] in WATER_SURFACES:
@@ -176,15 +193,7 @@ def play_trial(runtime, player, hole, pin, start, plan, env, seed):
     )
 
 
-def compare(runtime, body):
-    hole = int(body["hole"])
-    count = int(body.get("count", 24))
-    seed = int(body.get("seed", 7))
-    if not 2 <= count <= 100 or not 1 <= seed <= 10**9:
-        raise ValueError("Choose 2–100 trials and a positive seed up to one billion.")
-    plans = body["plans"]
-    if not isinstance(plans, list) or len(plans) != 2:
-        raise ValueError("Choose two plans.")
+def _setup(runtime, body, hole):
     tee = runtime.tee_points().get(hole)
     pin = _pin_xy(runtime, hole)
     if not tee or not pin:
@@ -199,6 +208,46 @@ def compare(runtime, body):
         or not 0 <= env["wind_speed_m_s"] <= 40
     ):
         raise ValueError("Check wind direction and speed.")
+    return player, pin, start, par, env
+
+
+def simulate_hole(runtime, body):
+    from golfseek.hole_strategy import HoleStrategy
+
+    hole = int(body["hole"])
+    seed = int(body.get("seed", 7))
+    if not 1 <= seed <= 10**9:
+        raise ValueError("Choose a positive seed up to one billion.")
+    player, pin, start, par, env = _setup(runtime, body, hole)
+    strategy = HoleStrategy(runtime, player, hole, pin, env, body)
+    trial = play_trial(
+        runtime, player, hole, pin, start, {}, env, seed, strategy=strategy
+    )
+    if not trial["shots"]:
+        raise ValueError("No playable opening shot could be simulated with this bag.")
+    x, z = _local(runtime, *pin)
+    return dict(
+        course_id=runtime.course_id,
+        hole=hole,
+        par=par,
+        seed=seed,
+        trial=trial,
+        pin=dict(x=x, z=z),
+        assumptions=True,
+        verified=False,
+    )
+
+
+def compare(runtime, body):
+    hole = int(body["hole"])
+    count = int(body.get("count", 24))
+    seed = int(body.get("seed", 7))
+    if not 2 <= count <= 100 or not 1 <= seed <= 10**9:
+        raise ValueError("Choose 2–100 trials and a positive seed up to one billion.")
+    plans = body["plans"]
+    if not isinstance(plans, list) or len(plans) != 2:
+        raise ValueError("Choose two plans.")
+    player, pin, start, par, env = _setup(runtime, body, hole)
     results = []
     for plan in plans:
         club = flight_club(player, plan["club_id"])

@@ -487,6 +487,7 @@ def sample_dispersion(
     spin_axis_tilt_deg: float = 0.0,
     intended_carry_yd: float | None = None,
     lateral_bias_yd: float = 0.0,
+    profile_spread: bool = False,
     scoring: bool = False,
 ) -> dict[str, Any]:
     """Draw correlated strike, speed, spin, and aim error. Landing and rest are stored separately."""
@@ -521,6 +522,11 @@ def sample_dispersion(
             center = 0.45
             quality = float(np.clip(rng.normal(center, 0.12), 0.05, 1.0))
             speed = typical + (maximum - typical) * ((quality - center) / max(1.0 - center, 1e-6))
+            if profile_spread:
+                # Approximate d(range)/range = 2 d(speed)/speed. Launch
+                # angle, spin, lie and wind still affect realized carry.
+                spread = float(player_club["carry_std_yd"]) / max(carry_yd, 5.0)
+                speed = typical * (1 + 0.5 * spread * (quality - center) / 0.12)
             speed = float(np.clip(speed, floor, maximum))
             angle = launch_angle + float(rng.normal(0.0, 0.7 + (1.0 - quality) * 0.8))
             spin = spin_rpm * float(np.clip(rng.normal(1.0, 0.04 + (1.0 - quality) * 0.05), 0.8, 1.2))
