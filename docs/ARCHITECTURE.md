@@ -122,6 +122,14 @@ Unknown stroke values are null. Finish probabilities estimate a particular
 club and aim using flat samples. Terrain gates coverage. Later stages follow
 the golfer's leading target. Incomplete mapping limits confidence.
 
+In the viewer, **Plan hole → Course strategy** is `StrategyMapPanel`. It requests
+zones after inputs settle and shows a reply only while its hole, pin, bag, miss and
+wind still match. `strategyZones.ts` parses, triangulates and hatches zones in
+analysis meters and `StrategyZonesLayer` drapes them inside the scaled scene.
+The 250, 275 and 300 yard golfers each send a bag scaled by driver total as
+`club_ranges` with empty `driver_totals_m`, so later stages follow that golfer.
+Terrain clicks select zones by local coordinates.
+
 Each server keeps 16 recent responses in memory, keyed by course, hole,
 par, pin, start, saved golfer contents, transient edits, wind, ordered
 driver totals and lattice step. Mutable inputs are resolved before lookup.

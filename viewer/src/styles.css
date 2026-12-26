@@ -1372,8 +1372,69 @@ summary {
 }
 
 .two.plan-toggle {
-  grid-template-columns: 1fr 1fr 1.45fr;
   gap: 4px;
+}
+.zone-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.zone-list .shot-jump > span {
+  font-weight: 750;
+}
+.zone-detail {
+  padding: 2px 8px 8px;
+  font-size: 13px;
+}
+.zone-detail ul {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+.zone-marker {
+  border-width: 2px;
+  border-radius: 8px;
+  padding: 3px 6px;
+  font-size: 12px;
+  background: #0b1714;
+  white-space: nowrap;
+}
+.zone-marker[aria-pressed="true"] {
+  background: #1d4233;
+  outline: 2px solid #fff;
+}
+.zone-key {
+  display: grid;
+  gap: 2px;
+  padding: 6px;
+}
+.zone-key > div {
+  display: flex;
+  flex-wrap: wrap;
+}
+.zone-key span {
+  padding: 2px 6px;
+}
+.zone-key small {
+  margin: 0 6px;
+}
+.zone-key i {
+  display: inline-block;
+  width: 16px;
+  height: 11px;
+  margin-right: 3px;
+  vertical-align: -1px;
+  color: #7ff7ff;
+  border: 2px solid currentColor;
+  background: #7ff7ff55;
+}
+.zone-key i.avoid {
+  color: #ff7a66;
+  background: repeating-linear-gradient(135deg, currentColor 0 1px, transparent 1px 4px);
+}
+.zone-key i.unsure {
+  color: #cdd2d6;
+  border-style: dashed;
+  background: #cdd2d655;
 }
 .shot-setup h2 {
   margin: 6px 0 12px;

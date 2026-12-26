@@ -1,5 +1,17 @@
 # Progress
 
+## T134 — Course strategy view, 2026-12-26
+
+Added a Course strategy mode to Plan hole. New files are
+`viewer/src/strategyZones.ts`, its test, `viewer/src/StrategyZonesLayer.tsx` and
+`viewer/src/modes/StrategyMapPanel.tsx`. Changed `PlanPanel.tsx`, `DecisionMap.tsx`,
+`App.tsx`, `styles.css`, `scripts/viewer-smoke.mjs` and `docs/ARCHITECTURE.md`.
+
+No commands were run in this session. T134 stays todo until `npm test`,
+`npm run build`, `node scripts/viewer-smoke.mjs` and pytest pass with the Sand
+Ridge and Mayfield packages. The smoke script covers a wind change, not a pin
+move, because it blocks pin writes. T129–T133 also still need verification.
+
 ## T132 — Local strategy zones, 2026-12-26
 
 Added POST /api/strategy-zones in `src/golfseek/play_server.py` and
