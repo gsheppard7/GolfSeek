@@ -118,6 +118,10 @@ class CourseRuntime:
 
 
 def make_handler(runtime: CourseRuntime):
+    from golfseek.strategy_zones import make_zone_response
+
+    zone_response = make_zone_response(runtime)
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args: Any) -> None:
             LOG.info("%s - %s", self.address_string(), fmt % args)
@@ -271,6 +275,8 @@ def make_handler(runtime: CourseRuntime):
                 elif self.path == "/api/compare":
                     from golfseek.planner import compare
                     self._send(200, compare(runtime, body))
+                elif self.path == "/api/strategy-zones":
+                    self._send(200, zone_response(body))
                 elif self.path == "/api/strategy":
                     _require_fields(body, "easting", "northing")
                     self._send(200, strategy_response(runtime, body))

@@ -5,9 +5,11 @@ club and aim, never pooled across alternatives. Terrain gates coverage only.
 Water and unmapped rests have no defensible continuation value.
 """
 
+import json
 import math
 from collections import Counter, defaultdict
 from copy import copy
+from functools import lru_cache
 from statistics import median
 
 import numpy as np
@@ -222,6 +224,7 @@ def _rank(data, greenside=False):
                 "confidence": "uncertain"
                 if uncertain or kind == "unmapped" or (shares and shares["unmapped"])
                 else "estimated",
+                "factors": row["factors"],
                 "reasons": reasons,
             }
             (best if kind == "best" else avoid).append(zone)
@@ -359,3 +362,131 @@ def course_zones(runtime, player, hole, *, start=None, pin=None, env=None, **opt
     weather = env or {"wind_speed_m_s": 0, "wind_from_deg": 0}
     model = HoleStrategy(runtime, player, hole, pin, weather, {})
     return generate_zones(model, start, **options)
+
+
+def _planner_edits(values):
+    """Translate metric edits at the boundary with the viewer's yard-based bag."""
+    if not isinstance(values, dict):
+        raise TypeError("Expected an object for club ranges or miss settings.")
+    edits = {}
+    for key, value in values.items():
+        if isinstance(value, dict):
+            value = _planner_edits(value)
+        elif key.endswith("_m"):
+            key = key[:-2] + "_yd"
+            if key in values:
+                raise ValueError("Supply only one unit for each golfer setting.")
+            value = float(value) / YARD_M
+        edits[key] = value
+    return edits
+
+
+def make_zone_response(runtime):
+    """One bounded cache per server. Resolve mutable inputs before lookup."""
+    from golfseek.planner import _conditions
+    from golfseek.sample import sample_height
+
+    @lru_cache(maxsize=16)
+    def compute(course, hole, par, pin, start, golfer, speed, direction, totals, step):
+        local = runtime.grid.local_xz
+        player, edits = json.loads(golfer)
+        env = {"wind_speed_m_s": speed, "wind_from_deg": direction}
+        model = HoleStrategy(runtime, player, hole, pin, env, edits)
+        result = generate_zones(
+            model, start, step_m=step, driver_totals_yd=[m / YARD_M for m in totals]
+        )
+        result.update(
+            course_id=course,
+            verified=False,
+            units="m",
+            crs=str(runtime.grid.crs),
+            pin_m=pin,
+            pin_xz=local(*pin),
+            start_m=start,
+            start_xz=local(*start),
+            driver_totals_m=totals,
+            **env,
+            assumptions=[
+                PROFILE_ASSUMPTION,
+                "Opening shots assume a tee lie, including custom starts.",
+                (
+                    "Flat finish samples use terrain for coverage only. Probabilities "
+                    "are conditional on the listed club and aim."
+                ),
+                "Later stages follow the leading target for the golfer's own bag.",
+            ],
+        )
+        result.setdefault("confidence", "uncertain")
+        profiles = iter(totals)
+        for stage in result["stages"]:
+            if stage["profile"] != "own":
+                stage["driver_total_m"] = next(profiles)
+                stage["profile"] = f"{stage['driver_total_m']:g} m"
+            origin = stage["start_m"]
+            stage["start_xz"] = local(*origin) if origin else None
+            for zone in stage["best"] + stage["avoid"]:
+                zone["point_xz"] = local(*zone["point_m"])
+                zone["polygon_xz"] = [
+                    [local(*point) for point in ring]
+                    for ring in zone["polygon"]["coordinates"]
+                ]
+        return json.dumps(result, allow_nan=False)
+
+    def response(body):
+        hole = body["hole"]
+        if type(hole) is not int or not 1 <= hole <= 18:
+            raise ValueError("Choose a hole from 1 to 18.")
+        green = runtime.greens.get(hole)
+        if green is None or green.is_empty:
+            raise ValueError("This hole needs a mapped green.")
+        if "easting" in body or "northing" in body:
+            origin = body
+        else:
+            origin = runtime.tee_points().get(hole)
+            if not origin:
+                raise ValueError("This hole needs a mapped tee.")
+        start = float(origin["easting"]), float(origin["northing"])
+        player, pin, par, env = _conditions(runtime, body, hole)
+        for point in (start, pin):
+            if not all(map(math.isfinite, point)):
+                raise ValueError("Start and pin must be finite.")
+            height = sample_height(
+                runtime.elevation, runtime.valid, runtime.grid, *point
+            )
+            if height is None or not math.isfinite(height):
+                raise ValueError("Start and pin must be on valid terrain.")
+
+        totals = body.get("driver_totals_m", [yd * YARD_M for yd in (250, 275, 300)])
+        if (
+            not isinstance(totals, list)
+            or len(totals) > 8
+            or any(type(m) not in (int, float) or not 0 < m <= 500 for m in totals)
+        ):
+            raise ValueError(
+                "Choose up to eight driver totals above 0 and up to 500 m."
+            )
+        step = body.get("step_m", 6)
+        if type(step) not in (int, float) or not 1 <= step <= 30:
+            raise ValueError("Choose a lattice step from 1 to 30 m.")
+        edits = {
+            key: _planner_edits(body[key])
+            for key in ("club_ranges", "miss")
+            if key in body
+        }
+        golfer = json.dumps([player, edits], sort_keys=True, allow_nan=False)
+        return json.loads(
+            compute(
+                runtime.course_id,
+                hole,
+                par,
+                tuple(pin),
+                start,
+                golfer,
+                env["wind_speed_m_s"],
+                env["wind_from_deg"],
+                tuple(totals),
+                step,
+            )
+        )
+
+    return response

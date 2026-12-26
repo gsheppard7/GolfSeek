@@ -1,5 +1,24 @@
 # Progress
 
+## T132 — Local strategy zones, 2026-12-26
+
+Added POST /api/strategy-zones in `src/golfseek/play_server.py` and
+`src/golfseek/strategy_zones.py`, with metric edits, viewer geometry, factors
+and a per-server 16-entry cache. Added `tests/test_strategy_zones_api.py`
+and documented the contract and limits in `docs/ARCHITECTURE.md`.
+
+Framework Python 3.12 with PYTHONPATH=.:src ran
+`python3 -B -m pytest -p no:cacheprovider --tb=line` (223 passed, 21 skipped,
+5 prior failures). With the same flags, `tests/test_strategy_zones_api.py
+tests/test_strategy_zones.py` had 10 passes and one skip. All four
+`tests/test_play_api.py` checks passed with loopback permission. Ran
+`ruff format --no-cache` and `ruff check --no-cache` on the zone module and
+new test, plus `git diff --check`.
+
+T132 stays todo pending full verification. Rerun with the three Mayfield
+asset checks and Sand Ridge viewer publication assets available and loopback
+allowed. Next after T129–T132 verification is T133.
+
 ## T131 — Landing zones, 2026-12-26
 
 Added `src/golfseek/strategy_zones.py` and `tests/test_strategy_zones.py`. Recorded the lattice, profile and conditional finish assumptions in D99 in `docs/DECISIONS.md`. Synthetic checks cover par 3–5, directional misses, separated targets, different driver totals, roll, mask and elevation gaps, unmapped cells and resolution stability.
