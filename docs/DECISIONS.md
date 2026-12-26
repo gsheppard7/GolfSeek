@@ -433,3 +433,9 @@ Tree heights are unknown. A mapped tree crossing indicates possible obstruction 
 Use a pin-anchored lattice with a default 6 m step. Limit cells to a 50 m buffer around the tee-to-pin line, numbered fairway and green. Require valid analysis terrain across the cell and mapped playable ground throughout each best cell. Compare the representative point's estimated strokes remaining with the median across scored reachable cell centers. Water and unmapped rests have no continuation estimate.
 
 For each zone report the highest simulated finish fraction among individual club and aim combinations, using 512 seeded flat projections per line. This is a planning estimate for that line. Driver scenarios scale carries, totals and spread across the bag in proportion to driver total, holding bias and mishit rates fixed. Later stages follow the own-bag leading target. Greenside reuses the final shot's samples within 40 m of the pin.
+
+## D100 — Opt in to position scoring per planner request
+
+Use `position_model: "position_value"` to score playable off-green finishes after resolving penalties. Keep `"preview"` as the default and fall back to preview for individual unavailable estimates. The shared screen and zero canopy cost mean both modes can choose the same line. Projected hazard shares explain the decision and add no strokes.
+
+Compare preserves each plan's opening club and manual offset. In position mode, automatic fairway aim competes with the pin bearing, while explicit pin aim stays fixed. Water replays reuse the opening plan. Subsequent lies use the position-aware planner, which can take longer across many trials.

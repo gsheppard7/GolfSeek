@@ -1,5 +1,13 @@
 # Progress
 
+## T133 — Position-aware shot planning, 2026-12-26
+
+Updated `src/golfseek/hole_strategy.py` and `src/golfseek/planner.py`, added `tests/test_position_planning.py`, and recorded D100 in `docs/DECISIONS.md`. The synthetic shorter line leaves less next-shot water exposure. Tests also cover ranking sensitivity, fallback, penalties, validation, Auto shot and Auto plan agreement, comparison and seed separation.
+
+Using framework Python 3.12 with `PYTHONPATH=.:src`, ran `python3 -B -m pytest -p no:cacheprovider tests/test_position_planning.py -s --tb=short` (15 passed). Three paired runs of the synthetic par 3 at seed 27 gave medians of 0.7621 s for preview and 0.7654 s for position_value, about 3.3 ms more per hole. This small difference may be timing noise and does not measure Sand Ridge or multi-trial Compare. Ran `python3 -B -m pytest -p no:cacheprovider --tb=line` (233 passed, 21 skipped, 5 failed). The three Mayfield asset checks, Sand Ridge viewer publication check and HTTP socket permission failure remain. Ruff format, `ruff check --no-cache --ignore C408` on the changed Python files and `git diff --check` passed. Unfiltered Ruff flags dict() style.
+
+T133 remains todo pending full verification. Next rerun T129, then complete T130–T132 before signing off T133.
+
 ## T131 — Landing zones, 2026-12-26
 
 Added `src/golfseek/strategy_zones.py` and `tests/test_strategy_zones.py`. Recorded the lattice, profile and conditional finish assumptions in D99 in `docs/DECISIONS.md`. Synthetic checks cover par 3–5, directional misses, separated targets, different driver totals, roll, mask and elevation gaps, unmapped cells and resolution stability.
