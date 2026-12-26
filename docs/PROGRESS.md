@@ -1,5 +1,21 @@
 # Progress
 
+## T135 — Paired planner evaluation, 2026-12-26
+
+**Keep position_value opt-in.** This compares models inside the simulator and cannot establish real scoring accuracy. No processed Sand Ridge manifest exists in this worktree. Zero course trials ran, so course means, paired uncertainty, worse holes, penalties, timing and position agreement are unknown. T135 stays todo. Next resume T135 after T134 and the prepared package are available.
+
+Added `src/golfseek/evaluate_positions.py` and `tests/test_evaluate_positions.py`. With framework Python 3.12 and `PYTHONPATH=.:src`, ran `python3 -B -m golfseek.evaluate_positions`. The missing-package error identified `data/processed/sand-ridge/manifest.json`. SHA-256 across courses, players, local data, processed data including rounds, and any rounds/finds directories was identical before and after that failure (`76b5c36a6c745ae8b80fd269f324cfade43693157b33f1b33a25d2fef2e3532f`). A completed course run must still verify both hashes.
+
+Reproduce with `python3 -B -m golfseek.evaluate_positions --seed 50000000 --trials 10 --samples 3`. At 18 mapped holes this requests 720 pairs across the saved bag and three scaled driver-total profiles. Calm conditions, ordinary assumed putting and the existing swing cap apply. Ten seed slots per trial separate swings from other trials and planning. Wall times vary. Means use each mode's finishes. Positive paired differences flag worse holes. The SE uses the sample SD of complete-pair differences divided by the square root of their count. Penalties include unfinished attempts. Check asymmetric failures before interpreting a gain.
+
+Test-only smoke run via Python calling `evaluate(rt, 50000000, 2, 1)` on a flat synthetic par 4 with driver, 8-iron and lob wedge, 327 m from tee to pin. Both modes averaged 4, 5, 5 and 4 strokes respectively for own, 250, 275 and 300 yd. All eight pairs finished with zero penalties. No synthetic hole was worse. Each difference and observed SE was zero with just two pairs per profile, too few to infer equivalence. Preview averaged 1.21–1.61 seconds per hole across profiles and position_value 1.07–1.35. Concurrent tests make timings noisy.
+
+The separate check snaps the first distinct eligible own-profile preview follow-up starts to pin-centered 6 m and 9 m lattices. It replays preview to completion or cap with fresh seeds shared across steps. The lattice affects sampled positions only. Bias is estimated minus mean completed strokes, grouped by surface and pin distance. Spearman uses average tied ranks. With one synthetic position per step and two completed replays each, rank was undefined and bias was +0.251 and +0.154 strokes respectively. Canopy cost is already off. A hypothetical 0.25 stroke surcharge on flagged sight lines had no effect here. Neither sensitivity test tunes the planner.
+
+For real calibration retain T20 consent and controlled capture requirements. T61 needs local video, timestamps and a located start click. T62 needs intended aim and a manual fallback. T63 needs fixed camera geometry, scale, frame rate and independently measured launch speed and angles. T64 needs predictions saved before search, matched observed rests with location uncertainty, and explicit lost or unfound outcomes. Record golfer, club, intended distance, hole, pin, lie, weather, ground conditions, observed carry and roll where available, penalties, drops, subsequent strokes and putts through hole-out. Hold out independent rounds and exclude simulated labels.
+
+Ran `python3 -B -m pytest -p no:cacheprovider tests/test_evaluate_positions.py --tb=short` (4 passed) and `python3 -B -m pytest -p no:cacheprovider --tb=line` (237 passed, 21 skipped, 5 existing failures covering three Mayfield asset checks, HTTP socket permissions and Sand Ridge viewer publication). Ran Ruff format and `ruff check --no-cache --ignore C408 --fix` on both Python files.
+
 ## T133 — Position-aware shot planning, 2026-12-26
 
 Updated `src/golfseek/hole_strategy.py` and `src/golfseek/planner.py`, added `tests/test_position_planning.py`, and recorded D100 in `docs/DECISIONS.md`. The synthetic shorter line leaves less next-shot water exposure. Tests also cover ranking sensitivity, fallback, penalties, validation, Auto shot and Auto plan agreement, comparison and seed separation.
