@@ -1,6 +1,17 @@
 # Progress
 
-Updated 2026-12-17. The default bag now uses the golfer's stated carry yards. See D97. The selected-hole simulator is under **Plan hole → Auto plan → Simulate hole**. See [blockers](BLOCKERS.md) for field inputs.
+## T129 — Auto shot verification, 2026-12-26
+
+T129 remains in_progress and is next to rerun. No T129 defect was identified. Only docs changed. Registered T130–T136 in `docs/TASKS.md`, added D98 in `docs/DECISIONS.md` and recorded checks here in `docs/PROGRESS.md`.
+
+- Default Python and Homebrew Python lacked pytest. With `PYTHONPATH=.:src` and framework Python 3.12, `python3 -m pytest -p no:cacheprovider -q` reported five failures. Three Mayfield discovery, QA and publication checks and the Sand Ridge publication check lacked local files. The HTTP health and malformed shot test hit a PermissionError.
+- With the same Python 3.12 environment, `python3 -B -m pytest -p no:cacheprovider tests/test_auto_shot.py tests/test_overnight_status.py` had 9 passes and 5 skips.
+- In `viewer`, `npm test` could not find vitest and `npm run build` could not find tsc. Desktop and narrow Chrome smoke checks were not run. Chrome is installed but both `data/processed/sand-ridge` and `viewer/public/courses/sand-ridge` are absent.
+- A `python3 -B` check using `overnight.parse_tasks` and `assess` confirmed unique IDs, a linear dependency chain from T129 through T136, unchanged blocked gates T20 and T61–T64, and T129 selected next. T130 waits for T129 to pass.
+
+## Previous update, 2026-12-17
+
+The default bag now uses the golfer's stated carry yards. See D97. The selected-hole simulator is under **Plan hole → Auto plan → Simulate hole**. See [blockers](BLOCKERS.md) for field inputs.
 
 ## Stated bag carries
 

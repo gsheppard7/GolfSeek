@@ -421,3 +421,9 @@ Use the full dispersion for planning. Execute separately at the round simulator'
 The default bag is the golfer's stated full-swing carry, in yards. Driver 280, up to 300. 3-wood 255, up to 265. 2-iron 230, up to 240. 4-iron 220. 5-iron 205. 6-iron 190. 7-iron 175–180. 8-iron 165–170. 9-iron 155–160. Pitching wedge 140–145. 50° 125–139. 54° 115. 58° 105. The low end of a range is the typical carry and the high end is the max. A single number is both. This replaces the earlier 310-yard driver cap and the provisional 210-yard 2-iron preset.
 
 The 5-wood and 4-hybrid are not in this bag. The 2-iron is. Wedge ids stay `gap_wedge`, `sand_wedge`, and `lob_wedge`; the names are 50°, 54°, and 58°. Any shot from the 5-yard partial floor through the 58° carry uses only the 58°. Total yards add the calm-flat roll so the stated carry is reachable. That roll is not a measured total. `courses/sand-ridge/bag.json` stays the older three-club launch assumption in meters.
+
+## D98 — Value landing positions by estimated strokes remaining
+
+A zone's value estimates the strokes a golfer needs to hole out from a position in that zone. Lower is better. Report the chance of reaching the zone from the current lie separately. A longer hitter may have more options even when both golfers prefer the same approach angle.
+
+Tree heights are unknown. A mapped tree crossing indicates possible obstruction and cannot establish whether a shot clears the canopy. Model-derived zones are planning estimates only. Do not use them as training data or evidence of real-world accuracy.
