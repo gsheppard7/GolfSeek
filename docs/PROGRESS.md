@@ -1,5 +1,13 @@
 # Progress
 
+## T131 — Landing zones, 2026-12-26
+
+Added `src/golfseek/strategy_zones.py` and `tests/test_strategy_zones.py`. Recorded the lattice, profile and conditional finish assumptions in D99 in `docs/DECISIONS.md`. Synthetic checks cover par 3–5, directional misses, separated targets, different driver totals, roll, mask and elevation gaps, unmapped cells and resolution stability.
+
+Using framework Python 3.12 with `PYTHONPATH=.:src`, ran `python3 -B -m pytest -p no:cacheprovider tests/test_strategy_zones.py` (5 passed, 1 skipped) and `python3 -B -m pytest -p no:cacheprovider --tb=line` (218 passed, 21 skipped, 5 failed). The three Mayfield asset checks, Sand Ridge viewer publication check and HTTP socket permission failure remain. No prepared Sand Ridge manifest here, so 18-hole timings are pending. Ruff format and `ruff check --no-cache src/golfseek/strategy_zones.py tests/test_strategy_zones.py` passed.
+
+T131 remains todo. Next rerun T129, then verify T130 and T131 before T132.
+
 ## T130 — Position estimates, 2026-12-26
 
 Added `src/golfseek/position_value.py`, optional line explanations in `src/golfseek/hole_strategy.py` and synthetic checks in `tests/test_position_value.py`. Planner defaults are unchanged. Miss room stops at water, sand or unmapped ground within 50 m by default. Canopy height is unknown and its optional cost defaults to zero.

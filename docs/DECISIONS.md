@@ -427,3 +427,9 @@ The 5-wood and 4-hybrid are not in this bag. The 2-iron is. Wedge ids stay `gap_
 A zone's value estimates the strokes a golfer needs to hole out from a position in that zone. Lower is better. Report the chance of reaching the zone from the current lie separately. A longer hitter may have more options even when both golfers prefer the same approach angle.
 
 Tree heights are unknown. A mapped tree crossing indicates possible obstruction and cannot establish whether a shot clears the canopy. Model-derived zones are planning estimates only. Do not use them as training data or evidence of real-world accuracy.
+
+## D99 — Compare reachable landing cells within a shot stage
+
+Use a pin-anchored lattice with a default 6 m step. Limit cells to a 50 m buffer around the tee-to-pin line, numbered fairway and green. Require valid analysis terrain across the cell and mapped playable ground throughout each best cell. Compare the representative point's estimated strokes remaining with the median across scored reachable cell centers. Water and unmapped rests have no continuation estimate.
+
+For each zone report the highest simulated finish fraction among individual club and aim combinations, using 512 seeded flat projections per line. This is a planning estimate for that line. Driver scenarios scale carries, totals and spread across the bag in proportion to driver total, holding bias and mishit rates fixed. Later stages follow the own-bag leading target. Greenside reuses the final shot's samples within 40 m of the pin.
