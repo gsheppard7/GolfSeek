@@ -1,5 +1,13 @@
 # Progress
 
+## T130 — Position estimates, 2026-12-26
+
+Added `src/golfseek/position_value.py`, optional line explanations in `src/golfseek/hole_strategy.py` and synthetic checks in `tests/test_position_value.py`. Planner defaults are unchanged. Miss room stops at water, sand or unmapped ground within 50 m by default. Canopy height is unknown and its optional cost defaults to zero.
+
+With framework Python 3.12 and `PYTHONPATH=.:src`, ran `python3 -B -m pytest -p no:cacheprovider tests/test_position_value.py tests/test_hole_strategy.py` (8 passed, Sand Ridge integration skipped) and `python3 -B -m pytest -p no:cacheprovider` (213 passed, 20 skipped, 5 failed). The same four missing Mayfield and Sand Ridge asset checks and HTTP permission failure as T129 remain. Ruff format ran on the three Python files and Ruff check passed on the two new files.
+
+T130 stays todo pending full verification. Next rerun T129, then verify T130 before T131.
+
 ## T129 — Auto shot verification, 2026-12-26
 
 T129 remains in_progress and is next to rerun. No T129 defect was identified. Only docs changed. Registered T130–T136 in `docs/TASKS.md`, added D98 in `docs/DECISIONS.md` and recorded checks here in `docs/PROGRESS.md`.

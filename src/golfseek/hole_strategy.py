@@ -106,7 +106,7 @@ class HoleStrategy:
             lines.extend(Line(club, length, v, math.degrees(base) + v) for v in shifts)
         return lines
 
-    def screen(self, origins, lines, lies, draws):
+    def screen(self, origins, lines, lies, draws, *, explain=False):
         """Vectorized flat projections for pruning and one-shot lookahead.
 
         Cheap approximations only. Wind drift scales with range. Terrain,
@@ -156,9 +156,17 @@ class HoleStrategy:
         )
         wet = np.isin(labels, list(WATER_SURFACES))
         replay = 2.35 + np.linalg.norm(origins - self.pin, axis=1)[:, None] / 150
-        return 1 + np.where(wet, 1 + replay, tail).mean(axis=1)
+        costs = 1 + np.where(wet, 1 + replay, tail).mean(axis=1)
+        if explain:
+            return costs, dict(
+                water=wet.mean(axis=1),
+                bunker=(labels == "bunker").mean(axis=1),
+                unmapped=(labels == "unknown").mean(axis=1),
+                green=on_green.mean(axis=1),
+            )
+        return costs
 
-    def continuation(self, rests):
+    def continuation(self, rests, *, explain=False):
         """Each possible next lie chooses its own best projected follow-up."""
         if not rests:
             return []
@@ -170,6 +178,22 @@ class HoleStrategy:
             options.extend(lines)
             lies.extend([lie] * len(lines))
             indexes.extend([i] * len(lines))
+        if explain:
+            # Preserve the preview sweep and common draws. Keep the first
+            # minimum on ties and distinguish missing clubs from a scored line.
+            choices = [None] * len(rests)
+            if options:
+                costs, shares = self.screen(
+                    np.array(origins), options, lies, 16, explain=True
+                )
+                for j, i in enumerate(indexes):
+                    if choices[i] is None or costs[j] < choices[i][0]:
+                        choices[i] = (
+                            float(costs[j]),
+                            options[j],
+                            {k: float(v[j]) for k, v in shares.items()},
+                        )
+            return choices
         if options:
             costs = self.screen(np.array(origins), options, lies, 16)
             np.minimum.at(values, indexes, costs)
