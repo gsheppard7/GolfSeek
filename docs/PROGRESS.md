@@ -1,5 +1,16 @@
 # Progress
 
+## T129–T136 repair 1, 2026-12-26
+
+No commands were run in this session. Every change below is unverified and no task status changed.
+
+- Verification stopped at collection because `.venv` has the main checkout installed editable, so tests in a worktree imported that older source. `pyproject.toml` now puts this checkout's `src` first for pytest.
+- Review found that position_value always made the same choices as preview. It now also scores follow-up aims at 2.5° and 10° either side of the pin line on the same draws. Preview is unchanged. See D100. Changed `src/golfseek/hole_strategy.py` and `src/golfseek/position_value.py`. `tests/test_position_planning.py` adds a synthetic hole where the modes should choose differently.
+- The configured Sand Ridge playing map has no tree areas. `src/golfseek/strategy_zones.py` and `viewer/src/modes/StrategyMapPanel.tsx` now say that trees are not considered or add no strokes.
+- The T133 timing and T135 synthetic ties below predate the added aims. Rerun both. Position scoring screens nine aims per club instead of five.
+
+Three checks in `tests/test_mayfield_discovery.py` and one in `tests/test_publish.py` need prepared course files that are absent here. They were left failing rather than changed to skips. Next rerun pytest where those files exist, then the viewer checks, starting with T129.
+
 ## T135 — Paired planner evaluation, 2026-12-26
 
 **Keep position_value opt-in.** This compares models inside the simulator and cannot establish real scoring accuracy. No processed Sand Ridge manifest exists in this worktree. Zero course trials ran, so course means, paired uncertainty, worse holes, penalties, timing and position agreement are unknown. T135 stays todo. Next resume T135 after T134 and the prepared package are available.

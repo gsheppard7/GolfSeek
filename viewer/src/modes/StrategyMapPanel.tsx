@@ -76,7 +76,8 @@ export function StrategyMapPanel({
       </div>
       <h2>Course strategy</h2>
       <p className="note">
-        Model estimates based on unverified mapping. Tree heights are unknown, so a clear line is not confirmed.
+        Model estimates based on unverified mapping. Trees add no strokes. They may be unmapped and heights are unknown,
+        so check for a clear line yourself.
       </p>
       <h3>Shot</h3>
       <div className="segment" role="group" aria-label="Shot stage">

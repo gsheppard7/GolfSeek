@@ -436,6 +436,6 @@ For each zone report the highest simulated finish fraction among individual club
 
 ## D100 — Opt in to position scoring per planner request
 
-Use `position_model: "position_value"` to score playable off-green finishes after resolving penalties. Keep `"preview"` as the default and fall back to preview for individual unavailable estimates. The shared screen and zero canopy cost mean both modes can choose the same line. Projected hazard shares explain the decision and add no strokes.
+Use `position_model: "position_value"` to score playable off-green finishes after resolving penalties. Keep `"preview"` as the default and fall back to preview for individual unavailable estimates. Both modes share the preview screen, clubs and 16 draws. Position scoring tests follow-up aims at 2.5° and 10° either side of the pin line as well as the preview's 0°, 5° and 15°. Its estimate for a position is therefore never above the preview's, and the modes differ only where an added aim finds a better line, such as one between hazards. Until this change the aims were identical and the modes always agreed. Projected hazard shares explain the decision and add no strokes.
 
 Compare preserves each plan's opening club and manual offset. In position mode, automatic fairway aim competes with the pin bearing, while explicit pin aim stays fixed. Water replays reuse the opening plan. Subsequent lies use the position-aware planner, which can take longer across many trials.

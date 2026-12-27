@@ -6,7 +6,7 @@ import numpy as np
 from shapely import LineString, Point, STRtree, make_valid, union_all
 
 from golfseek.ballistics import YARD_M
-from golfseek.hole_strategy import HoleStrategy
+from golfseek.hole_strategy import POSITION_OFFSETS, HoleStrategy
 from golfseek.strategy import WATER_SURFACES, assumed_putts
 
 # Optional sensitivity assumption in strokes per obstructed sight line.
@@ -54,8 +54,10 @@ def score_positions(
     """Score projected (easting, northing) pairs in input order.
 
     Aim uses HoleStrategy's degrees clockwise from east. Shares describe
-    projected finishes on the best preview line. Only the optional canopy
-    assumption changes that score. Null shares mean no flight was screened.
+    projected finishes on the best line. The planner's preview screen scores
+    more aims here, so a safe line between its coarse aims lowers the estimate.
+    Only the optional canopy assumption is added to that score. Miss room is
+    explanatory. Null shares mean no flight was screened.
     At the pin there is no approach direction or next stroke.
     """
     if not math.isfinite(room_limit_m) or room_limit_m <= 0:
@@ -117,9 +119,8 @@ def score_positions(
             rests.append((point, surface))
             pending.append(row)
 
-    for row, choice in zip(
-        pending, strategy.continuation(rests, explain=True), strict=True
-    ):
+    choices = strategy.continuation(rests, explain=True, offsets=POSITION_OFFSETS)
+    for row, choice in zip(pending, choices, strict=True):
         if choice is None:
             row["reason"] = "no_eligible_club"
             continue

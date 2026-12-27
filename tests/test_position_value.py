@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from shapely import box
 
-from golfseek.hole_strategy import HoleStrategy
+from golfseek.hole_strategy import POSITION_OFFSETS, HoleStrategy
 from golfseek.player import load_player
 from golfseek.position_value import score_positions
 from golfseek.surface_lookup import SurfacePolygonLookup
@@ -53,11 +53,14 @@ def test_water_angle_room_and_batch():
         "long": 50,
     }
     assert rows == score_positions(strategy, points)
-    costs = strategy.continuation([(p, "fairway") for p in points])
-    for point, row, cost in zip(points, rows, costs):
+    rests = [(p, "fairway") for p in points]
+    previews = strategy.continuation(rests)
+    costs = strategy.continuation(rests, offsets=POSITION_OFFSETS)
+    for point, row, preview, cost in zip(points, rows, previews, costs):
         (single,) = score_positions(strategy, [point])
         assert row == single
         assert row["expected_strokes"] == pytest.approx(cost, rel=0, abs=1e-12)
+        assert row["expected_strokes"] <= preview + 1e-12
 
 
 @pytest.mark.parametrize("lie", ["rough", "bunker"])
@@ -77,7 +80,7 @@ def test_canopy_over_fairway_and_screen_compatibility():
     assert not clear["factors"]["possible_canopy_obstruction"]
     (charged,) = score_positions(strategy, [point], canopy_cost_strokes=0.25)
     assert charged["expected_strokes"] == row["expected_strokes"] + 0.25
-    lines = strategy.lines(point, "fairway", preview=True)
+    lines = strategy.lines(point, "fairway", preview=True, offsets=POSITION_OFFSETS)
     args = np.tile(point, (len(lines), 1)), lines, ["fairway"] * len(lines), 16
     before = strategy.screen(*args)
     costs, shares = strategy.screen(*args, explain=True)

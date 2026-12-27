@@ -23,12 +23,10 @@ def test_invalid_mode(endpoint, mode):
         endpoint(None, {"position_model": mode})
 
 
-def test_shorter_line_leaves_better_angle(monkeypatch):
-    strategy = hole((box(-60, -9, -9, 9), "water"))
-    strategy.position_model = "position_value"
+def two_finishes(monkeypatch, strategy, long_finish, short_finish):
+    """Offer two clubs whose test-only clouds each land on one known point."""
     strategy.runtime.grid = _test_runtime().grid
     strategy.runtime.resolve = lambda x, z: "fairway"
-    start = (-300, -130)
     short = dict(strategy.clubs[0], id="iron5", name="Short", typical_carry_yd=194)
     long = dict(short, id="driver", name="Long", typical_carry_yd=218)
     preview = strategy.lines
@@ -44,13 +42,38 @@ def test_shorter_line_leaves_better_angle(monkeypatch):
 
     def cloud(runtime, request, **kw):
         assert request["seed"] == hs.PLAN_SEED
-        point = (-149, 0) if request["club_id"] == "driver" else (-132, -72)
+        point = long_finish if request["club_id"] == "driver" else short_finish
         x, z = runtime.grid.local_xz(*point)
         return (
             {"rows": [{"rest_x": x, "rest_z": z, "surface": "fairway"}] * hs.DRAWS},
         )
 
     monkeypatch.setattr(hs, "_sample_cloud", cloud)
+
+
+def test_position_scoring_changes_the_choice(monkeypatch):
+    # A dry strip 10 degrees left of the pin line lies between preview aims.
+    # The other finish has no trouble but is twice as far from the pin.
+    strategy = hole(
+        (box(-60, -200, 60, 16), "water"), (box(-60, 33, 60, 200), "water")
+    )
+    near, far = (-140, 0), (198, 198)
+    before = strategy.continuation([(near, "fairway"), (far, "fairway")])
+    after = position_value.score_positions(strategy, [near, far])
+    assert before[1] < before[0]
+    assert after[0]["expected_strokes"] < after[1]["expected_strokes"]
+
+    two_finishes(monkeypatch, strategy, long_finish=near, short_finish=far)
+    assert strategy.choose((-300, -130), "tee")["club"] == "Short"
+    strategy.position_model = "position_value"
+    assert strategy.choose((-300, -130), "tee")["club"] == "Long"
+
+
+def test_shorter_line_leaves_better_angle(monkeypatch):
+    strategy = hole((box(-60, -9, -9, 9), "water"))
+    strategy.position_model = "position_value"
+    start = (-300, -130)
+    two_finishes(monkeypatch, strategy, (-149, 0), (-132, -72))
     decision = strategy.choose(start, "tee")
     assert decision["club"] == "Short"
     other = next(a for a in decision["alternatives"] if a["club"] == "Long")
@@ -58,8 +81,8 @@ def test_shorter_line_leaves_better_angle(monkeypatch):
     assert decision["expected_strokes"] < other["expected_strokes"]
     assert "projected next shots" in decision["position_explanation"]
 
-    # Both models normally share the same screen. Reverse the test-only
-    # values to verify that the scorer actually drives ranking.
+    # Both modes agree on this hole. Reverse the test-only values to verify
+    # that the scorer actually drives ranking.
     original = position_value.score_positions
 
     def reversed_values(strategy, points):
@@ -89,9 +112,9 @@ def test_penalties_and_preview_fallback(monkeypatch):
         for s in ("water", "unknown", "fairway")
     ]
     result = strategy.score_finishes(rows, 4)
-    drop, fallback = strategy.continuation(
-        [((-149, 0), "fairway"), ((-250, 0), "fairway")]
-    )
+    (scored,) = position_value.score_positions(strategy, [(-149, 0)])
+    drop = scored["expected_strokes"]
+    (fallback,) = strategy.continuation([((-250, 0), "fairway")])
     # Four swings, one replay penalty, one drop penalty, one failed integration.
     assert result["expected_strokes"] == pytest.approx(
         (4 + 1 + 1 + 8 + drop + fallback) / 3

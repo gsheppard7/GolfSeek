@@ -47,7 +47,8 @@ def test_zones(monkeypatch, par):
     status, data = post(**options)
     assert status == 200 and data["verified"] is False
     assert data["par"] == par and data["step_m"] == 6
-    assert data["assumptions"] and data["confidence"] == "uncertain"
+    assert any("No tree areas are mapped" in line for line in data["assumptions"])
+    assert data["confidence"] == "uncertain"
     first = data["stages"][0]
     assert first["stage"] == ("par3_tee" if par == 3 else "tee")
     if par == 4:

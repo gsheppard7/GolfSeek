@@ -21,6 +21,10 @@ from golfseek.strategy import WATER_SURFACES, WEDGE_IDS, assumed_putts, lob_for_
 # Common random numbers within a stage. Neither stage uses the execution seed.
 PLAN_SEED = 2_000_000_001
 DRAWS = 32
+# Follow-up aims in degrees from the pin line. Position scoring adds aims to the
+# preview set on the same draws, so its estimate is never above the preview's.
+PREVIEW_OFFSETS = (0, -5, 5, -15, 15)
+POSITION_OFFSETS = (*PREVIEW_OFFSETS, -10, 10, -2.5, 2.5)
 
 
 @dataclass
@@ -71,8 +75,11 @@ class HoleStrategy:
         if not self.clubs:
             raise ValueError("Add a flight club to your bag.")
 
-    def lines(self, start, lie, *, preview=False):
-        """Include layups even where a longer club can reach the green."""
+    def lines(self, start, lie, *, preview=False, offsets=PREVIEW_OFFSETS):
+        """Include layups even where a longer club can reach the green.
+
+        Offsets apply only to preview. A full decision sweeps every degree.
+        """
         dx, dz = self.pin[0] - start[0], start[1] - self.pin[1]
         base = math.atan2(dz, dx)
         distance = math.hypot(dx, dz)
@@ -101,7 +108,8 @@ class HoleStrategy:
         if preview:
             options.sort(key=lambda v: abs((v[1] or v[0]["typical_carry_yd"]) - target))
             options = options[:3] + options[5:6]
-        offsets = (0, -5, 5, -15, 15) if preview else range(-45, 46, 1)
+        if not preview:
+            offsets = range(-45, 46, 1)
         lines = []
         for club, length in options:
             # Center the sweep on the player's usual start-line correction.
@@ -174,20 +182,20 @@ class HoleStrategy:
             )
         return costs
 
-    def continuation(self, rests, *, explain=False):
+    def continuation(self, rests, *, explain=False, offsets=PREVIEW_OFFSETS):
         """Each possible next lie chooses its own best projected follow-up."""
         if not rests:
             return []
         origins, options, lies, indexes = [], [], [], []
         values = np.full(len(rests), 8.0)
         for i, (point, lie) in enumerate(rests):
-            lines = self.lines(point, lie, preview=True)
+            lines = self.lines(point, lie, preview=True, offsets=offsets)
             origins.extend([point] * len(lines))
             options.extend(lines)
             lies.extend([lie] * len(lines))
             indexes.extend([i] * len(lines))
         if explain:
-            # Preserve the preview sweep and common draws. Keep the first
+            # Use the same common draws as the preview. Keep the first
             # minimum on ties and distinguish missing clubs from a scored line.
             choices = [None] * len(rests)
             if options:

@@ -414,6 +414,11 @@ def make_zone_response(runtime):
                     "are conditional on the listed club and aim."
                 ),
                 "Later stages follow the leading target for the golfer's own bag.",
+                (
+                    "Mapped tree areas are flagged with height unknown and add no strokes."
+                    if "tree_canopy" in runtime.lookup._classes
+                    else "No tree areas are mapped on this course, so trees are not considered."
+                ),
             ],
         )
         result.setdefault("confidence", "uncertain")
