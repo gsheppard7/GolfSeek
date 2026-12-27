@@ -20,6 +20,17 @@ There are no consented videos, launch-monitor shots, or drone approvals in the r
 
 Tasks T61–T64 stay blocked. There is no local swing recording in the repo. Do not estimate launch speed from video, and do not state a yardage error, until a person adds a recording and T20 is no longer blocked.
 
+## B7 — Verification worktrees lack the prepared course packages
+
+`data/processed/` and the course folders in `viewer/public/courses/` are gitignored, so a new Git worktree never contains them. Three tests in `tests/test_mayfield_discovery.py` and one in `tests/test_publish.py` read those files and fail without them. Source edits cannot fix this. Do not commit the packages, write stand-in files or turn these tests into skips.
+
+A person, or the setup step that creates each verification worktree, needs to do this from the worktree root before running pytest:
+
+1. Copy `data/processed/sand-ridge` and `data/processed/mayfield` from a checkout where discover and prepare have been run. Copy them rather than linking the folders, so nothing run in the worktree can change the originals.
+2. Run `PYTHONPATH=src <python> -m golfseek.publish --course sand-ridge`, then the same command with `--course mayfield`. `PYTHONPATH=src` matters when that Python has another checkout installed editable.
+
+Each repair attempt gets a new worktree, so a one-time copy does not carry over. The same packages are needed for the Sand Ridge tests that currently skip, the viewer smoke script and the T135 evaluation. This entry clears when pytest passes in a verification worktree with the packages in place.
+
 ## B5 — Git history is not established
 
 `git status` shows no commits, and the upstream `origin/main` ref is gone. Agents must not create the initial commit, push, or rewrite remotes. A person should decide what belongs in the first commit after the generated terrain files are ignored.

@@ -1,8 +1,16 @@
 # Progress
 
+## T129–T136 repair 2, 2026-12-26
+
+The verification runner ran `.venv/bin/python -m pytest` after repair 1: 244 passed, 21 skipped, 4 failed in 37.59 s. The repair 1 import fix works, and its new position planning test passed. The HTTP socket failure listed in earlier entries did not recur.
+
+The four failures are the three checks in `tests/test_mayfield_discovery.py` and `test_sand_ridge_viewer_features_match_hand_map` in `tests/test_publish.py`. Each stops at a missing gitignored course file, before reaching any course strategy code. The raw terrain is absent too, so the packages cannot be rebuilt here. The tests are unchanged. Added B7 to `docs/BLOCKERS.md` with the setup needed. This session changed only these two docs and ran no commands.
+
+T129 stays in_progress and T130–T136 stay todo. Next provide the packages as described in B7, rerun pytest, then run `npm test`, `npm run build` and the smoke script for T129.
+
 ## T129–T136 repair 1, 2026-12-26
 
-No commands were run in this session. Every change below is unverified and no task status changed.
+No commands were run in that session. The later pytest result is in the repair 2 entry above. Viewer changes remain unverified and no task status changed.
 
 - Verification stopped at collection because `.venv` has the main checkout installed editable, so tests in a worktree imported that older source. `pyproject.toml` now puts this checkout's `src` first for pytest.
 - Review found that position_value always made the same choices as preview. It now also scores follow-up aims at 2.5° and 10° either side of the pin line on the same draws. Preview is unchanged. See D100. Changed `src/golfseek/hole_strategy.py` and `src/golfseek/position_value.py`. `tests/test_position_planning.py` adds a synthetic hole where the modes should choose differently.
