@@ -1168,3 +1168,66 @@ The first priority is a usable Ball Finder from a fresh viewer load. Then make t
 - milestone: E
 - acceptance: Pick a hole, ball position and stroke number in Auto shot. Use the same club and aim strategy as Auto plan, replay just that shot, account for strokes already taken and clear stale results on edits.
 - test: Check selected starts, shot numbering, penalties and invalid locations. Run pytest, viewer tests, build and desktop and narrow Chrome checks.
+
+## T130 — Estimate strokes remaining from a position
+
+- status: todo
+- priority: 1020
+- depends_on: T129
+- milestone: E
+- acceptance: Estimate expected strokes to hole out for a playable lie, pin and golfer using existing dispersion, surface, hazard and approach geometry. Explain contributions and flag missing inputs per D98.
+- test: Check equal-distance lies with different hazards and miss room, unknown tree heights, invalid cells and repeatability.
+
+## T131 — Identify favorable and unfavorable landing zones
+
+- status: todo
+- priority: 1030
+- depends_on: T130
+- milestone: E
+- acceptance: Group nearby analysis samples by estimated strokes remaining. Report representative positions, reasons and separate reachability from the selected start for each golfer. Allow multiple targets and either side of a green.
+- test: Compare short and long hitters, disconnected targets, par 3 misses and par 5 layups. Verify render resolution cannot change rankings.
+
+## T132 — Expose course strategy through the local API
+
+- status: todo
+- priority: 1040
+- depends_on: T131
+- milestone: E
+- acceptance: Return zone geometry, values, reachability, units and limitations for a validated course, hole, start, pin and golfer. Keep coordinates and distances in meters.
+- test: Test valid responses, invalid positions, missing data and isolation between golfers and holes.
+
+## T133 — Use position values in shot planning
+
+- status: todo
+- priority: 1050
+- depends_on: T132
+- milestone: E
+- acceptance: Evaluate dispersion outcomes with remaining strokes in Auto plan and Auto shot. Count immediate strokes and penalties once and retain the existing fallback when values are unavailable.
+- test: Test reachable alternatives, risky misses, penalty accounting, fallback and agreement between both modes with fixed seeds.
+
+## T134 — Show strategy zones in the viewer
+
+- status: todo
+- priority: 1060
+- depends_on: T133
+- milestone: E
+- acceptance: Display favorable and unfavorable zones with reasons, strokes remaining and separate reachability. Refresh on golfer, hole, pin or start changes and label estimates as modeled.
+- test: Run viewer tests, build and desktop and narrow Chrome checks covering multiple targets, stale results and missing data.
+
+## T135 — Evaluate strategy against the existing planner
+
+- status: todo
+- priority: 1070
+- depends_on: T134
+- milestone: E
+- acceptance: Compare both planners on matched starts, golfers and seeds. Report simulated strokes, penalties and limitations separately from any independent observations.
+- test: Reproduce paired comparisons across tee shots, layups and approaches. Check missing observations and exclude modeled labels from validation of real accuracy.
+
+## T136 — Review course strategy end to end
+
+- status: todo
+- priority: 1080
+- depends_on: T135
+- milestone: E
+- acceptance: Trace representative recommendations from position estimates to viewer and replay. Document limitations, unresolved gates and evaluation results against D98.
+- test: Run pytest, viewer tests, build and desktop and narrow Chrome checks. Review units, reachability, unknown canopy heights and data provenance.

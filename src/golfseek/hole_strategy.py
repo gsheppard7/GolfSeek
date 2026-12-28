@@ -21,6 +21,10 @@ from golfseek.strategy import WATER_SURFACES, WEDGE_IDS, assumed_putts, lob_for_
 # Common random numbers within a stage. Neither stage uses the execution seed.
 PLAN_SEED = 2_000_000_001
 DRAWS = 32
+# Follow-up aims in degrees from the pin line. Position scoring adds aims to the
+# preview set on the same draws, so its estimate is never above the preview's.
+PREVIEW_OFFSETS = (0, -5, 5, -15, 15)
+POSITION_OFFSETS = (*PREVIEW_OFFSETS, -10, 10, -2.5, 2.5)
 
 
 @dataclass
@@ -48,10 +52,18 @@ def stroke_cost(continuations, water, missing, unknown=0):
     return (n + water + unknown + float(sum(continuations)) + 8 * missing) / (n - water)
 
 
+def position_model(body):
+    mode = body.get("position_model", "preview")
+    if mode not in ("preview", "position_value"):
+        raise ValueError("position_model must be preview or position_value.")
+    return mode
+
+
 class HoleStrategy:
     def __init__(self, runtime, player, hole, pin, env, body):
         self.runtime, self.player, self.hole = runtime, player, hole
         self.pin, self.green = pin, runtime.greens[hole]
+        self.position_model = position_model(body)
         self.env = env
         self.wind = wind_vector_m_s(**env)
         self.miss = miss_settings(player, body)
@@ -63,8 +75,11 @@ class HoleStrategy:
         if not self.clubs:
             raise ValueError("Add a flight club to your bag.")
 
-    def lines(self, start, lie, *, preview=False):
-        """Include layups even where a longer club can reach the green."""
+    def lines(self, start, lie, *, preview=False, offsets=PREVIEW_OFFSETS):
+        """Include layups even where a longer club can reach the green.
+
+        Offsets apply only to preview. A full decision sweeps every degree.
+        """
         dx, dz = self.pin[0] - start[0], start[1] - self.pin[1]
         base = math.atan2(dz, dx)
         distance = math.hypot(dx, dz)
@@ -93,7 +108,8 @@ class HoleStrategy:
         if preview:
             options.sort(key=lambda v: abs((v[1] or v[0]["typical_carry_yd"]) - target))
             options = options[:3] + options[5:6]
-        offsets = (0, -5, 5, -15, 15) if preview else range(-45, 46, 1)
+        if not preview:
+            offsets = range(-45, 46, 1)
         lines = []
         for club, length in options:
             # Center the sweep on the player's usual start-line correction.
@@ -106,7 +122,7 @@ class HoleStrategy:
             lines.extend(Line(club, length, v, math.degrees(base) + v) for v in shifts)
         return lines
 
-    def screen(self, origins, lines, lies, draws):
+    def screen(self, origins, lines, lies, draws, *, explain=False):
         """Vectorized flat projections for pruning and one-shot lookahead.
 
         Cheap approximations only. Wind drift scales with range. Terrain,
@@ -156,45 +172,51 @@ class HoleStrategy:
         )
         wet = np.isin(labels, list(WATER_SURFACES))
         replay = 2.35 + np.linalg.norm(origins - self.pin, axis=1)[:, None] / 150
-        return 1 + np.where(wet, 1 + replay, tail).mean(axis=1)
+        costs = 1 + np.where(wet, 1 + replay, tail).mean(axis=1)
+        if explain:
+            return costs, dict(
+                water=wet.mean(axis=1),
+                bunker=(labels == "bunker").mean(axis=1),
+                unmapped=(labels == "unknown").mean(axis=1),
+                green=on_green.mean(axis=1),
+            )
+        return costs
 
-    def continuation(self, rests):
+    def continuation(self, rests, *, explain=False, offsets=PREVIEW_OFFSETS):
         """Each possible next lie chooses its own best projected follow-up."""
         if not rests:
             return []
         origins, options, lies, indexes = [], [], [], []
         values = np.full(len(rests), 8.0)
         for i, (point, lie) in enumerate(rests):
-            lines = self.lines(point, lie, preview=True)
+            lines = self.lines(point, lie, preview=True, offsets=offsets)
             origins.extend([point] * len(lines))
             options.extend(lines)
             lies.extend([lie] * len(lines))
             indexes.extend([i] * len(lines))
+        if explain:
+            # Use the same common draws as the preview. Keep the first
+            # minimum on ties and distinguish missing clubs from a scored line.
+            choices = [None] * len(rests)
+            if options:
+                costs, shares = self.screen(
+                    np.array(origins), options, lies, 16, explain=True
+                )
+                for j, i in enumerate(indexes):
+                    if choices[i] is None or costs[j] < choices[i][0]:
+                        choices[i] = (
+                            float(costs[j]),
+                            options[j],
+                            {k: float(v[j]) for k, v in shares.items()},
+                        )
+            return choices
         if options:
             costs = self.screen(np.array(origins), options, lies, 16)
             np.minimum.at(values, indexes, costs)
         return values
 
-    def evaluate(self, start, line):
-        club = line.club
-        request = dict(
-            **self.env,
-            hole=self.hole,
-            model="ballistic",
-            easting=start[0],
-            northing=start[1],
-            club_id=club["id"],
-            club_ranges=club,
-            miss=self.miss,
-            profile_spread=True,
-            aim_azimuth_deg=line.azimuth,
-            carry_target_yd=line.carry,
-            seed=PLAN_SEED,
-            count=DRAWS,
-        )
-        rows = _sample_cloud(self.runtime, request, scoring=True, player=self.player)[
-            0
-        ]["rows"]
+    def score_finishes(self, rows, count):
+        """Resolve immediate penalties before valuing playable positions."""
         water = unknown = greens = 0
         future, rests = [], []
         for row in rows:
@@ -217,8 +239,69 @@ class HoleStrategy:
                 future.append(assumed_putts(math.dist(point, self.pin) / YARD_M))
             else:
                 rests.append((point, surface))
-        future.extend(self.continuation(rests))
-        cost = stroke_cost(future, water, DRAWS - len(rows), unknown)
+        explanation = (
+            f"{greens}/{count} on green, {water} water replays, {unknown} unmapped."
+        )
+        if rests and self.position_model == "position_value":
+            from golfseek.position_value import score_positions
+
+            scores = score_positions(self, [point for point, _ in rests])
+            fallback, shares = [], []
+            for rest, score in zip(rests, scores, strict=True):
+                value = score["expected_strokes"]
+                if value is None or not math.isfinite(value):
+                    fallback.append(rest)
+                else:
+                    future.append(value)
+                    if score["factors"]["shares"] is not None:
+                        shares.append(score["factors"]["shares"])
+            future.extend(self.continuation(fallback))
+            if shares:
+                green = np.mean([s["green"] for s in shares])
+                trouble = np.mean(
+                    [s["water"] + s["bunker"] + s["unmapped"] for s in shares]
+                )
+                explanation += (
+                    f" From {len(shares)} positions, projected next shots reach the green "
+                    f"{green:.0%} of the time and water, bunkers or unmapped ground {trouble:.0%}."
+                )
+            if fallback:
+                explanation += f" Used preview for {len(fallback)} unscored positions."
+        else:
+            future.extend(self.continuation(rests))
+        return dict(
+            expected_strokes=stroke_cost(future, water, count - len(rows), unknown),
+            water=water,
+            unknown=unknown,
+            green=greens,
+            completed=len(rows),
+            count=count,
+            position_model=self.position_model,
+            position_explanation=explanation,
+        )
+
+    def evaluate(self, start, line):
+        club = line.club
+        request = dict(
+            **self.env,
+            hole=self.hole,
+            model="ballistic",
+            easting=start[0],
+            northing=start[1],
+            club_id=club["id"],
+            club_ranges=club,
+            miss=self.miss,
+            profile_spread=True,
+            aim_azimuth_deg=line.azimuth,
+            carry_target_yd=line.carry,
+            seed=PLAN_SEED,
+            count=DRAWS,
+        )
+        rows = _sample_cloud(self.runtime, request, scoring=True, player=self.player)[
+            0
+        ]["rows"]
+        summary = self.score_finishes(rows, DRAWS)
+        cost = summary["expected_strokes"]
         if not math.isfinite(cost):
             return None
         # The sight line is the intended bearing, even for a biased golfer.
@@ -236,12 +319,7 @@ class HoleStrategy:
             offset_deg=line.offset,
             aim=aim,
             length_m=line.length_m,
-            expected_strokes=cost,
-            water=water,
-            unknown=unknown,
-            green=greens,
-            completed=len(rows),
-            count=DRAWS,
+            **summary,
             seed=PLAN_SEED,
             target=dict(x=float(cx), z=float(cz), surface=self.runtime.resolve(cx, cz)),
         )

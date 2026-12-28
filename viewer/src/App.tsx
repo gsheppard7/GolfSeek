@@ -11,6 +11,7 @@ import {
 } from "./outcomes";
 import { ShotProfile, SurfaceBar } from "./OutcomePanel";
 import type { PlanBall, PlanMode, PlanScene } from "./modes/PlanPanel";
+import { pinDistanceText, strokesText, zoneAt, zoneStyle, type ZoneScene } from "./strategyZones";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { RoundPanel } from "./RoundPanel";
@@ -248,6 +249,7 @@ export function App() {
   const [planMode, setPlanMode] = useState<PlanMode>("hole");
   const [planBall, setPlanBall] = useState<PlanBall | null>(null);
   const [plan, setPlan] = useState<PlanScene | null>(null);
+  const [zoneScene, setZoneScene] = useState<ZoneScene | null>(null);
   const [pick, setPick] = useState<"start" | "aim" | "confirm" | "browse">("start");
   const [found, setFound] = useState<Sample | null>(null);
   const [zone, setZone] = useState(0);
@@ -1206,6 +1208,9 @@ export function App() {
 
   const planning = appMode === "plan";
   const autoShot = planning && planMode === "shot";
+  // Never draw another hole's zones while the panel remounts.
+  const zoneView = planning && planMode === "strategy" && zoneScene?.hole === selectedHole ? zoneScene : null;
+  const pickedZone = zoneView?.zones.find((item) => item.id === zoneView.selected);
   const showRoundMarkers = !planning && !roundReviewLine && !caddieReviewStep;
   const planStep = planning && plan ? plan.trials[plan.side].shots[plan.index] : null;
   const viewShot = planning
@@ -1491,6 +1496,7 @@ export function App() {
                 hole={selectedHole}
                 online={!!playServerOk}
                 onScene={setPlan}
+                onZones={setZoneScene}
                 onFit={fitHole}
                 wind={windSpeed}
                 windFrom={windFrom}
@@ -2303,6 +2309,15 @@ export function App() {
                 {exaggeration}×
               </button>
               {planning && areas.length > 0 && <button onClick={() => selectArea(zone)}>Zoom rests</button>}
+              {!!zoneView?.zones.length && (
+                <button
+                  onClick={() =>
+                    focusPoints(zoneView.zones.flatMap((item) => item.polygons.flatMap((part) => part.outer)))
+                  }
+                >
+                  Zoom zones
+                </button>
+              )}
               {viewCloud && (
                 <button aria-pressed={showDots} onClick={() => setShowDots(!showDots)}>
                   Dots
@@ -2314,6 +2329,26 @@ export function App() {
                 </button>
               )}
             </div>
+            {zoneView && (
+              <div className="map-key zone-key">
+                <div>
+                  <span>
+                    <i /> ✓ Best
+                  </span>
+                  <span>
+                    <i className="avoid" /> ✕ Avoid
+                  </span>
+                  <span>
+                    <i className="unsure" /> ? Low confidence
+                  </span>
+                </div>
+                <small role="status">
+                  {pickedZone
+                    ? `${zoneStyle(pickedZone).label} ${pickedZone.title} · ${pinDistanceText(pickedZone)} · ${strokesText(pickedZone.deltaStrokes)}`
+                    : "Model estimates · tap a zone"}
+                </small>
+              </div>
+            )}
             {autoShot && !plan && (
               <div className="map-key"><span>{planBall ? "Tap to move the ball" : "Tap the map to place your ball"}</span></div>
             )}
@@ -2411,6 +2446,7 @@ export function App() {
               topDown={topDown}
               featurePolygons={featurePolygons}
               decisions={{
+                zones: zoneView,
                 plan: planning ? plan : null,
                 areas: finder || planning ? areas : [],
                 active: zone,
@@ -2465,6 +2501,11 @@ export function App() {
                   const picked = pickSurfacePolygon(featurePolygons, next.xEast, next.zSouth);
                   setPlan(null);
                   setPlanBall({ point: next, lie: picked?.canonicalClass ?? "unknown" });
+                  return;
+                }
+                if (zoneView) {
+                  const hit = zoneAt(zoneView.zones, next.xEast, next.zSouth);
+                  if (hit) zoneView.choose(hit.id);
                   return;
                 }
                 if (planning || roundReviewLine || caddieReviewStep) return;

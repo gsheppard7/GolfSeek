@@ -30,7 +30,7 @@ class Local(make_handler(CourseRuntime(Path.cwd(), "sand-ridge")), SimpleHTTPReq
         self.directory=str(Path.cwd() / "viewer/dist")
         SimpleHTTPRequestHandler.do_GET(self)
     def do_POST(self):
-        if self.path in ('/api/find','/api/cloud','/api/compare','/api/simulate-hole','/api/simulate-shot','/api/find/confirm','/api/strategy'):
+        if self.path in ('/api/find','/api/cloud','/api/compare','/api/simulate-hole','/api/simulate-shot','/api/find/confirm','/api/strategy','/api/strategy-zones'):
             return super().do_POST()
         self.send_error(403)
 ThreadingHTTPServer.request_queue_size=64
@@ -133,6 +133,10 @@ window.button=t=>Array.from(document.querySelectorAll("button")).find(b=>b.textC
 window.clickText=t=>button(t).click();
 window.realFetch=window.fetch.bind(window);
 window.fetch=(url,opts)=>{
+ if(url===window.dropOnce){
+  window.dropOnce=null;
+  return Promise.reject(new TypeError("Test connection loss"));
+ }
  if(url===window.failOnce){
   window.failOnce=null;
   return Promise.resolve(Response.json({message:"Test rejection"},{status:400}));
@@ -353,6 +357,105 @@ window.mode=v=>choose(document.querySelector('option[value=finder]').parentEleme
   await wait(300);
   await evaluate("clickText('▶ Replay')");
   await snap("putt");
+
+  // Course strategy. Each input change must clear the old zones before new ones arrive.
+  const zonesReady = "document.querySelector('.strategy-map')?.dataset.state==='ready'";
+  const zoneText = () =>
+    evaluate("Array.from(document.querySelectorAll('.strategy-map .zone-list'),e=>e.innerText).join('|')");
+  const pressZone = (attr, value) =>
+    evaluate(`document.querySelector('.strategy-map [data-${attr}="${value}"]').click()`);
+  const openHole = async (hole) => {
+    await evaluate(`document.querySelectorAll('.hole-rail li button')[${hole - 1}].click()`);
+    await until(`document.querySelector('.strategy-map')?.dataset.hole==='${hole}' && ${zonesReady}`);
+  };
+  const setWind = (value) =>
+    evaluate(
+      `(()=>{const field=document.querySelector('.strategy-map input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'${value}');field.dispatchEvent(new Event('input',{bubbles:true}))})()`,
+    );
+  async function selectZone(group, from) {
+    // Use the first shot stage that has this kind of zone.
+    for (const stage of ["tee", "layup", "approach", "greenside"]) {
+      if (await evaluate(`document.querySelector('.strategy-map [data-stage=${stage}]').disabled`)) continue;
+      await pressZone("stage", stage);
+      await wait(200);
+      const id = await evaluate(`document.querySelector('[data-list=${group}] [data-zone]')?.dataset.zone`);
+      if (!id) continue;
+      const row = `.zone-list [data-zone="${id}"]`;
+      const marker = `.zone-marker[data-zone="${id}"]`;
+      await until(`document.querySelector('${marker}')`);
+      await evaluate(`document.querySelector('${from === "map" ? marker : row}').click()`);
+      await until(
+        `['${row}','${marker}'].every(s=>document.querySelector(s).getAttribute('aria-pressed')==='true') && document.querySelector('.zone-detail li')`,
+      );
+      assert.match(await evaluate(`document.querySelector('${row}').innerText`), /\d+ yd to the pin/);
+      return;
+    }
+    assert.fail("No " + group + " zone on any stage");
+  }
+  await evaluate("clickText('Course strategy')");
+  await until("document.querySelector('.strategy-map') && !document.querySelector('.verdict')");
+  for (const [name, width, height] of [
+    ["Desktop", 1440, 960],
+    ["Narrow", 390, 844],
+  ]) {
+    await resize(width, height);
+    for (const [hole, par] of [
+      [4, 3],
+      [1, 4],
+      [3, 5],
+    ]) {
+      await openHole(hole);
+      assert.ok(await evaluate(`document.querySelector('.strategy-map .kicker').innerText.toLowerCase().includes('par ${par}')`));
+      assert.ok(await evaluate("document.querySelector('.strategy-map').innerText.includes('unverified mapping')"));
+      if (par === 3) assert.ok(await evaluate("document.querySelector('[data-stage=layup]').disabled"));
+      await selectZone("best", "list");
+      await snap("zonesBestPar" + par + name);
+      await selectZone("avoid", "map");
+      await snap("zonesAvoidPar" + par + name);
+    }
+    await openHole(1);
+    const profiles = [];
+    for (const golfer of ["250", "275", "300"]) {
+      await pressZone("golfer", golfer);
+      await until("!document.querySelector('.zone-marker')");
+      await until(zonesReady);
+      profiles.push(await zoneText());
+    }
+    assert.notEqual(profiles[0], profiles[2]);
+    await pressZone("golfer", "own");
+    await until(zonesReady + " && document.querySelector('.zone-marker')");
+    const flat = await zoneText();
+    await evaluate("clickText('1×')");
+    await wait(300);
+    assert.equal(await zoneText(), flat);
+    await evaluate("clickText('3D view')");
+    await snap("zonesRaised" + name);
+    await evaluate("clickText('Top down');clickText('2×')");
+    await setWind(6);
+    await until("!document.querySelector('.zone-marker') && !document.querySelector('.zone-list')");
+    await until(zonesReady);
+    await setWind(0);
+    await until("!document.querySelector('.zone-list')");
+    await until(zonesReady);
+    assert.equal(await zoneText(), flat);
+    for (const [flag, message, golfer] of [
+      ["failOnce", "Test rejection", "250"],
+      ["dropOnce", "Shot simulation is offline", "own"],
+    ]) {
+      await evaluate(`window.${flag}='/api/strategy-zones'`);
+      await pressZone("golfer", golfer);
+      await until(
+        `document.querySelector('.strategy-map').dataset.state==='error' && document.querySelector('.strategy-map').innerText.includes('${message}')`,
+      );
+      assert.equal(await evaluate("document.querySelectorAll('.zone-marker').length"), 0);
+      await evaluate("clickText('Try again')");
+      await until(zonesReady);
+    }
+  }
+  await resize(1440, 960);
+  await openHole(10);
+  await evaluate("clickText('Auto plan')");
+  await until("button('Simulate hole') && !document.querySelector('.zone-marker') && !document.querySelector('.zone-key')");
   await evaluate("mode('caddie')");
   await until("button('Start from tee')");
   await evaluate("clickText('Start from tee')");
@@ -374,6 +477,8 @@ window.mode=v=>choose(document.querySelector('option[value=finder]').parentEleme
   await evaluate("clickText('Relief')");
   await until("performance.getEntriesByType('resource').some(r=>r.name.endsWith('hillshade.png'))");
   console.log("Mayfield relief", await evaluate("measure().resources.slice(-1)"));
+  await evaluate("mode('plan')");
+  await until("document.querySelector('.mode-column').innerText.includes('connect its shot server')");
   assert.deepEqual(errors, []);
   console.log("Viewer checks passed.");
 } finally {
