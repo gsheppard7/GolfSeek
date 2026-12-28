@@ -2,25 +2,26 @@
 
 from __future__ import annotations
 
-from collections import Counter
 import math
 import random
 import statistics
+from collections import Counter
 
 from shapely import Point
 
 from golfseek.ballistics import YARD_M
+from golfseek.hole_strategy import PLAN_SEED, HoleStrategy, position_model
+from golfseek.lie import lie_spec
 from golfseek.putting import roll
 from golfseek.sample import sample_height
-from golfseek.lie import lie_spec
 from golfseek.shot_api import (
-    flight_club,
-    playable_drop,
     _local,
     _pin_xy,
     _player,
     _public_shot,
     _sample_cloud,
+    flight_club,
+    playable_drop,
     scorecard_document,
 )
 from golfseek.strategy import WATER_SURFACES, WEDGE_IDS, assumed_putts, lob_for_distance
@@ -132,7 +133,11 @@ def play_trial(
         else:
             if swing >= 8:
                 break
-            if strategy:
+            # Compare fixes the opening club and line, including water replays.
+            fixed_tee = bool(
+                strategy and plan.get("club_id") and (east, north) == start
+            )
+            if strategy and not fixed_tee:
                 # A water replay returns to exactly the same decision.
                 if last_start != (east, north):
                     last_start = (east, north)
@@ -144,7 +149,8 @@ def play_trial(
                 count = 9 if execution.random() < strategy.miss["execution_rate"] else 1
                 request = dict(decision["request"], seed=seed + swing, count=count)
             else:
-                if not swing:
+                decision = None
+                if not swing or fixed_tee:
                     club_id, carry = plan["club_id"], None
                     aim += plan["offset"]
                 else:
@@ -161,7 +167,7 @@ def play_trial(
                     model="ballistic",
                     count=1,
                 )
-                if not swing:
+                if not swing or fixed_tee:
                     request["club_ranges"] = plan["ranges"]
             cloud, club, _ = _sample_cloud(runtime, request, player=player)
             raw = cloud.get("highlight_raw")
@@ -237,7 +243,7 @@ def _setup(runtime, body, hole):
 
 def simulate_shot(runtime, body):
     """Plan from the picked lie. Prior strokes affect score, never shot choice."""
-    from golfseek.hole_strategy import HoleStrategy
+    mode = position_model(body)
 
     number = body.get("shot_number")
     if type(number) is not int or number < 1:
@@ -261,6 +267,7 @@ def simulate_shot(runtime, body):
     distance = math.dist(start, pin)
     x, z = _local(runtime, *pin)
     result = dict(
+        position_model=mode,
         course_id=runtime.course_id,
         hole=hole,
         par=par,
@@ -305,7 +312,7 @@ def simulate_shot(runtime, body):
 
 
 def simulate_hole(runtime, body):
-    from golfseek.hole_strategy import HoleStrategy
+    mode = position_model(body)
 
     hole = int(body["hole"])
     seed = int(body.get("seed", 7))
@@ -320,6 +327,7 @@ def simulate_hole(runtime, body):
         raise ValueError("No playable opening shot could be simulated with this bag.")
     x, z = _local(runtime, *pin)
     return dict(
+        position_model=mode,
         course_id=runtime.course_id,
         hole=hole,
         par=par,
@@ -332,6 +340,7 @@ def simulate_hole(runtime, body):
 
 
 def compare(runtime, body):
+    mode = position_model(body)
     hole = int(body["hole"])
     count = int(body.get("count", 24))
     seed = int(body.get("seed", 7))
@@ -341,6 +350,67 @@ def compare(runtime, body):
     if not isinstance(plans, list) or len(plans) != 2:
         raise ValueError("Choose two plans.")
     player, pin, start, par, env = _setup(runtime, body, hole)
+    strategy = (
+        HoleStrategy(runtime, player, hole, pin, env, body)
+        if mode == "position_value"
+        else None
+    )
+    probe_seed = PLAN_SEED if strategy else AIM_SEED
+
+    def opening_line(plan, club, ranges, offset):
+        samples = {}
+
+        def probe(aim):
+            if aim in samples:
+                return samples[aim]
+            request = dict(
+                **env,
+                hole=hole,
+                easting=start[0],
+                northing=start[1],
+                club_id=club["id"],
+                club_ranges=ranges,
+                count=AIM_COUNT,
+                seed=probe_seed,
+                aim_azimuth_deg=aim,
+            )
+            samples[aim] = _sample_cloud(runtime, request, scoring=True, player=player)[
+                0
+            ]["rows"]
+
+            return samples[aim]
+
+        def tee_line(aim_mode):
+            candidate = choose_tee_line(
+                runtime,
+                hole,
+                start,
+                pin,
+                club["id"],
+                aim_mode,
+                offset,
+                probe,
+                seed=probe_seed,
+            )
+            if strategy:
+                summary = strategy.score_finishes(
+                    probe(candidate["aim_azimuth_deg"]), AIM_COUNT
+                )
+                if not math.isfinite(summary["expected_strokes"]):
+                    summary["expected_strokes"] = None
+                candidate.update(summary)
+            return candidate
+
+        line = tee_line(plan.get("aim_mode", "fairway"))
+        if strategy and line["mode"] == "fairway" and line["offset_deg"] != offset:
+            # Keep the requested manual offset on both candidate bearings.
+            direct = tee_line("pin")
+            if (direct["expected_strokes"] or math.inf) < (
+                line["expected_strokes"] or math.inf
+            ):
+                line = direct
+        return line
+
     results = []
     for plan in plans:
         club = flight_club(player, plan["club_id"])
@@ -366,32 +436,7 @@ def compare(runtime, body):
             max_total_yd=club["max_total_yd"],
         )
 
-        def probe(aim):
-            request = dict(
-                **env,
-                hole=hole,
-                easting=start[0],
-                northing=start[1],
-                club_id=club["id"],
-                club_ranges=ranges,
-                count=AIM_COUNT,
-                seed=AIM_SEED,
-                aim_azimuth_deg=aim,
-            )
-            return _sample_cloud(runtime, request, scoring=True, player=player)[0][
-                "rows"
-            ]
-
-        line = choose_tee_line(
-            runtime,
-            hole,
-            start,
-            pin,
-            club["id"],
-            plan.get("aim_mode", "fairway"),
-            offset,
-            probe,
-        )
+        line = opening_line(plan, club, ranges, offset)
         chosen = dict(
             club_id=club["id"],
             ranges=ranges,
@@ -399,7 +444,17 @@ def compare(runtime, body):
             practice_putts=body.get("practice_putts") is True,
         )
         trials = [
-            play_trial(runtime, player, hole, pin, start, chosen, env, seed + i * 10)
+            play_trial(
+                runtime,
+                player,
+                hole,
+                pin,
+                start,
+                chosen,
+                env,
+                seed + i * 10,
+                strategy=strategy,
+            )
             for i in range(count)
         ]
         stats = summarize(trials, par)
@@ -423,6 +478,7 @@ def compare(runtime, body):
         )
     x, z = _local(runtime, *pin)
     return dict(
+        position_model=mode,
         course_id=runtime.course_id,
         hole=hole,
         par=par,

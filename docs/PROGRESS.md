@@ -1,6 +1,128 @@
 # Progress
 
-Updated 2026-12-17. The default bag now uses the golfer's stated carry yards. See D97. The selected-hole simulator is under **Plan hole → Auto plan → Simulate hole**. See [blockers](BLOCKERS.md) for field inputs.
+## T129–T136 repair 5, 2026-12-27
+
+The project owner reports that project checks now run with the prepared Mayfield and Sand Ridge files and that all pytest tests pass (exit 0, 2026-12-27). B7 is resolved for project checks, and the four failures in the repair 2 entry are historical. That run predates the edits below. The first writer ran no commands. The second writer ran focused checks below. A full post-edit pytest run remains pending.
+
+- `src/golfseek/strategy_zones.py` keeps up to three separate avoid zones of each kind per stage, so water on both sides of a fairway is no longer cut to one. Greenside still lists one per side.
+- The same file rejects booleans, strings and non-finite values in metric golfer edits, and booleans in yard edits.
+- `evaluate()` in `src/golfseek/evaluate_positions.py` rejects `samples` below 1.
+- Added tests for each in `tests/test_strategy_zones.py`, `tests/test_strategy_zones_api.py` and `tests/test_evaluate_positions.py`. Updated `docs/ARCHITECTURE.md` and `docs/BLOCKERS.md`.
+- Updated only `docs/PROGRESS.md` in the second turn. The default Python lacked pytest. With framework Python 3.12, `PYTHONPATH=.:src python3 -B -m pytest -p no:cacheprovider tests/test_position_planning.py tests/test_evaluate_positions.py tests/test_strategy_zones*.py -s --tb=short -q` exited 0 with one skip. Reran T135 via `PYTHONPATH=.:src python3 -B -` calling `evaluate(rt, 50000000, 2, 1)`. The T133 and T135 entries below record the nine-aim results. This worktree lacks the processed packages and viewer dependencies.
+
+No run is recorded for `npm test`, `npm run build`, `node scripts/viewer-smoke.mjs` or the Sand Ridge `evaluate_positions` command with the packages. T129 stays in_progress and T130–T136 stay todo. Next rerun pytest, then the three viewer checks for T129.
+
+## T129–T136 repair 2, 2026-12-26
+
+The verification runner ran `.venv/bin/python -m pytest` after repair 1: 244 passed, 21 skipped, 4 failed in 37.59 s. The repair 1 import fix works, and its new position planning test passed. The HTTP socket failure listed in earlier entries did not recur.
+
+The four failures are the three checks in `tests/test_mayfield_discovery.py` and `test_sand_ridge_viewer_features_match_hand_map` in `tests/test_publish.py`. Each stops at a missing gitignored course file, before reaching any course strategy code. The raw terrain is absent too, so the packages cannot be rebuilt here. The tests are unchanged. Added B7 to `docs/BLOCKERS.md` with the setup needed. This session changed only these two docs and ran no commands.
+
+T129 stays in_progress and T130–T136 stay todo. Next provide the packages as described in B7, rerun pytest, then run `npm test`, `npm run build` and the smoke script for T129.
+
+## T129–T136 repair 1, 2026-12-26
+
+No commands were run in that session. The later pytest result is in the repair 2 entry above. Viewer changes remain unverified and no task status changed.
+
+- Verification stopped at collection because `.venv` has the main checkout installed editable, so tests in a worktree imported that older source. `pyproject.toml` now puts this checkout's `src` first for pytest.
+- Review found that position_value always made the same choices as preview. It now also scores follow-up aims at 2.5° and 10° either side of the pin line on the same draws. Preview is unchanged. See D100. Changed `src/golfseek/hole_strategy.py` and `src/golfseek/position_value.py`. `tests/test_position_planning.py` adds a synthetic hole where the modes should choose differently.
+- The configured Sand Ridge playing map has no tree areas. `src/golfseek/strategy_zones.py` and `viewer/src/modes/StrategyMapPanel.tsx` now say that trees are not considered or add no strokes.
+- The T133 timing and T135 synthetic ties below predate the added aims. Rerun both. Position scoring screens nine aims per club instead of five.
+
+Three checks in `tests/test_mayfield_discovery.py` and one in `tests/test_publish.py` need prepared course files that are absent here. They were left failing rather than changed to skips. Next rerun pytest where those files exist, then the viewer checks, starting with T129.
+
+## T135 — Paired planner evaluation, 2026-12-26
+
+**Keep position_value opt-in.** This compares models inside the simulator and cannot establish real scoring accuracy. No processed Sand Ridge manifest exists in this worktree. Zero course trials ran, so course means, paired uncertainty, worse holes, penalties, timing and position agreement are unknown. T135 stays todo. Next resume T135 after T134 and the prepared package are available.
+
+Added `src/golfseek/evaluate_positions.py` and `tests/test_evaluate_positions.py`. With framework Python 3.12 and `PYTHONPATH=.:src`, ran `python3 -B -m golfseek.evaluate_positions`. The missing-package error identified `data/processed/sand-ridge/manifest.json`. SHA-256 across courses, players, local data, processed data including rounds, and any rounds/finds directories was identical before and after that failure (`76b5c36a6c745ae8b80fd269f324cfade43693157b33f1b33a25d2fef2e3532f`). A completed course run must still verify both hashes.
+
+Reproduce with `python3 -B -m golfseek.evaluate_positions --seed 50000000 --trials 10 --samples 3`. At 18 mapped holes this requests 720 pairs across the saved bag and three scaled driver-total profiles. Calm conditions, ordinary assumed putting and the existing swing cap apply. Ten seed slots per trial separate swings from other trials and planning. Wall times vary. Means use each mode's finishes. Positive paired differences flag worse holes. The SE uses the sample SD of complete-pair differences divided by the square root of their count. Penalties include unfinished attempts. Check asymmetric failures before interpreting a gain.
+
+**Nine-aim rerun, 2026-12-27.** Used the test-only flat runtime from `test_seeded_synthetic_hole` adapted to a calm par 4. Kept the tee at (200, 400) m, moved the green to (510, 385)–(545, 415) m and the pin to (527, 400) m, and added driver to the 8-iron and lob wedge. All eight pairs finished without penalties. No profile scored worse on this hole. Two pairs per profile cannot establish a benefit.
+
+| Profile | Preview strokes | Position strokes | Paired difference | SE | Preview s/hole | Position s/hole |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Own test bag | 4 | 4 | 0 | 0 | 1.411 | 1.262 |
+| 250 yd | 5 | 5 | 0 | 0 | 1.497 | 1.266 |
+| 275 yd | 5 | 4.5 | −0.5 | 0.5 | 1.395 | 1.287 |
+| 300 yd | 4 | 4 | 0 | 0 | 1.131 | 1.066 |
+
+The separate check snaps the first distinct eligible own-profile preview follow-up starts to pin-centered 6 m and 9 m lattices. It replays preview to completion or cap with fresh seeds shared across steps. The lattice affects sampled positions only. Bias is estimated minus mean completed strokes, grouped by surface and pin distance. Spearman uses average tied ranks. With one synthetic position per step and two completed replays each, rank was undefined and bias was +0.251 and +0.154 strokes respectively. Canopy cost is already off. A hypothetical 0.25 stroke surcharge on flagged sight lines had no effect here. Neither sensitivity test tunes the planner.
+
+For real calibration retain T20 consent and controlled capture requirements. T61 needs local video, timestamps and a located start click. T62 needs intended aim and a manual fallback. T63 needs fixed camera geometry, scale, frame rate and independently measured launch speed and angles. T64 needs predictions saved before search, matched observed rests with location uncertainty, and explicit lost or unfound outcomes. Record golfer, club, intended distance, hole, pin, lie, weather, ground conditions, observed carry and roll where available, penalties, drops, subsequent strokes and putts through hole-out. Hold out independent rounds and exclude simulated labels.
+
+Ran `python3 -B -m pytest -p no:cacheprovider tests/test_evaluate_positions.py --tb=short` (4 passed) and `python3 -B -m pytest -p no:cacheprovider --tb=line` (237 passed, 21 skipped, 5 existing failures covering three Mayfield asset checks, HTTP socket permissions and Sand Ridge viewer publication). Ran Ruff format and `ruff check --no-cache --ignore C408 --fix` on both Python files.
+
+## T134 — Course strategy view, 2026-12-26
+
+Added a Course strategy mode to Plan hole. New files are
+`viewer/src/strategyZones.ts`, its test, `viewer/src/StrategyZonesLayer.tsx` and
+`viewer/src/modes/StrategyMapPanel.tsx`. Changed `PlanPanel.tsx`, `DecisionMap.tsx`,
+`App.tsx`, `styles.css`, `scripts/viewer-smoke.mjs` and `docs/ARCHITECTURE.md`.
+
+No commands were run in this session. T134 stays todo until `npm test`,
+`npm run build`, `node scripts/viewer-smoke.mjs` and pytest pass with the Sand
+Ridge and Mayfield packages. The smoke script covers a wind change, not a pin
+move, because it blocks pin writes. T129–T133 also still need verification.
+
+## T133 — Position-aware shot planning, 2026-12-26
+
+Updated `src/golfseek/hole_strategy.py` and `src/golfseek/planner.py`, added `tests/test_position_planning.py`, and recorded D100 in `docs/DECISIONS.md`. The synthetic shorter line leaves less next-shot water exposure. Tests also cover ranking sensitivity, fallback, penalties, validation, Auto shot and Auto plan agreement, comparison and seed separation.
+
+**Nine-aim rerun, 2026-12-27.** In the focused repair 5 run, three paired runs of the synthetic par 3 at seed 27 gave median times of 0.7094 s for preview and 0.7216 s for position_value, about 12.2 ms more per hole. This small difference may be timing noise and does not measure Sand Ridge or multi-trial Compare.
+
+Original five-aim checks on 2026-12-26 included `python3 -B -m pytest -p no:cacheprovider tests/test_position_planning.py -s --tb=short` (15 passed). Ran `python3 -B -m pytest -p no:cacheprovider --tb=line` (233 passed, 21 skipped, 5 failed). The three Mayfield asset checks, Sand Ridge viewer publication check and HTTP socket permission failure remain. Ruff format, `ruff check --no-cache --ignore C408` on the changed Python files and `git diff --check` passed. Unfiltered Ruff flags dict() style.
+
+T133 remains todo pending full verification. Next rerun T129, then complete T130–T132 before signing off T133.
+
+## T132 — Local strategy zones, 2026-12-26
+
+Added POST /api/strategy-zones in `src/golfseek/play_server.py` and
+`src/golfseek/strategy_zones.py`, with metric edits, viewer geometry, factors
+and a per-server 16-entry cache. Added `tests/test_strategy_zones_api.py`
+and documented the contract and limits in `docs/ARCHITECTURE.md`.
+
+Framework Python 3.12 with PYTHONPATH=.:src ran
+`python3 -B -m pytest -p no:cacheprovider --tb=line` (223 passed, 21 skipped,
+5 prior failures). With the same flags, `tests/test_strategy_zones_api.py
+tests/test_strategy_zones.py` had 10 passes and one skip. All four
+`tests/test_play_api.py` checks passed with loopback permission. Ran
+`ruff format --no-cache` and `ruff check --no-cache` on the zone module and
+new test, plus `git diff --check`.
+
+T132 stays todo pending full verification. Rerun with the three Mayfield
+asset checks and Sand Ridge viewer publication assets available and loopback
+allowed. Next after T129–T132 verification is T133.
+
+## T131 — Landing zones, 2026-12-26
+
+Added `src/golfseek/strategy_zones.py` and `tests/test_strategy_zones.py`. Recorded the lattice, profile and conditional finish assumptions in D99 in `docs/DECISIONS.md`. Synthetic checks cover par 3–5, directional misses, separated targets, different driver totals, roll, mask and elevation gaps, unmapped cells and resolution stability.
+
+Using framework Python 3.12 with `PYTHONPATH=.:src`, ran `python3 -B -m pytest -p no:cacheprovider tests/test_strategy_zones.py` (5 passed, 1 skipped) and `python3 -B -m pytest -p no:cacheprovider --tb=line` (218 passed, 21 skipped, 5 failed). The three Mayfield asset checks, Sand Ridge viewer publication check and HTTP socket permission failure remain. No prepared Sand Ridge manifest here, so 18-hole timings are pending. Ruff format and `ruff check --no-cache src/golfseek/strategy_zones.py tests/test_strategy_zones.py` passed.
+
+T131 remains todo. Next rerun T129, then verify T130 and T131 before T132.
+
+## T130 — Position estimates, 2026-12-26
+
+Added `src/golfseek/position_value.py`, optional line explanations in `src/golfseek/hole_strategy.py` and synthetic checks in `tests/test_position_value.py`. Planner defaults are unchanged. Miss room stops at water, sand or unmapped ground within 50 m by default. Canopy height is unknown and its optional cost defaults to zero.
+
+With framework Python 3.12 and `PYTHONPATH=.:src`, ran `python3 -B -m pytest -p no:cacheprovider tests/test_position_value.py tests/test_hole_strategy.py` (8 passed, Sand Ridge integration skipped) and `python3 -B -m pytest -p no:cacheprovider` (213 passed, 20 skipped, 5 failed). The same four missing Mayfield and Sand Ridge asset checks and HTTP permission failure as T129 remain. Ruff format ran on the three Python files and Ruff check passed on the two new files.
+
+T130 stays todo pending full verification. Next rerun T129, then verify T130 before T131.
+
+## T129 — Auto shot verification, 2026-12-26
+
+T129 remains in_progress and is next to rerun. No T129 defect was identified. Only docs changed. Registered T130–T136 in `docs/TASKS.md`, added D98 in `docs/DECISIONS.md` and recorded checks here in `docs/PROGRESS.md`.
+
+- Default Python and Homebrew Python lacked pytest. With `PYTHONPATH=.:src` and framework Python 3.12, `python3 -m pytest -p no:cacheprovider -q` reported five failures. Three Mayfield discovery, QA and publication checks and the Sand Ridge publication check lacked local files. The HTTP health and malformed shot test hit a PermissionError.
+- With the same Python 3.12 environment, `python3 -B -m pytest -p no:cacheprovider tests/test_auto_shot.py tests/test_overnight_status.py` had 9 passes and 5 skips.
+- In `viewer`, `npm test` could not find vitest and `npm run build` could not find tsc. Desktop and narrow Chrome smoke checks were not run. Chrome is installed but both `data/processed/sand-ridge` and `viewer/public/courses/sand-ridge` are absent.
+- A `python3 -B` check using `overnight.parse_tasks` and `assess` confirmed unique IDs, a linear dependency chain from T129 through T136, unchanged blocked gates T20 and T61–T64, and T129 selected next. T130 waits for T129 to pass.
+
+## Previous update, 2026-12-17
+
+The default bag now uses the golfer's stated carry yards. See D97. The selected-hole simulator is under **Plan hole → Auto plan → Simulate hole**. See [blockers](BLOCKERS.md) for field inputs.
 
 ## Stated bag carries
 

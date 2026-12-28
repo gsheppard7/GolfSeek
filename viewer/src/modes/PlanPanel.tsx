@@ -6,7 +6,9 @@ import type { HoleShotCloud, HoleShotResult } from "../shot";
 import { dropLabel, planColors, percent, yard, type XY } from "../outcomes";
 import { SurfaceBar } from "../OutcomePanel";
 
+import type { ZoneScene } from "../strategyZones";
 import { SimulatePanel, type Decision } from "./SimulatePanel";
+import { StrategyMapPanel } from "./StrategyMapPanel";
 
 interface Step {
   decision?: Decision;
@@ -85,7 +87,7 @@ function preset(club: Club) {
     aim_mode: "fairway",
   };
 }
-export type PlanMode = "hole" | "shot" | "compare";
+export type PlanMode = "hole" | "shot" | "compare" | "strategy";
 export interface PlanBall {
   point: Sample;
   lie: string;
@@ -104,6 +106,7 @@ export interface PlanProps {
   hole: number;
   online: boolean;
   onScene: (value: PlanScene | null) => void;
+  onZones: (value: ZoneScene | null) => void;
   onFit: () => void;
   wind: string;
   windFrom: string;
@@ -114,6 +117,7 @@ export default function PlanPanel(props: PlanProps) {
     ["hole", "Auto plan"],
     ["shot", "Auto shot"],
     ["compare", "Compare two plans"],
+    ["strategy", "Course strategy"],
   ] as const;
   return (
     <>
@@ -132,6 +136,8 @@ export default function PlanPanel(props: PlanProps) {
       </div>
       {props.mode === "compare" ? (
         <ComparePanel key={props.hole} {...props} />
+      ) : props.mode === "strategy" ? (
+        <StrategyMapPanel key={props.hole} {...props} />
       ) : (
         <SimulatePanel key={props.mode + props.hole} {...props} />
       )}

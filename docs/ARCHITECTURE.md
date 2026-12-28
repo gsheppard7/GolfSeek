@@ -78,3 +78,61 @@ Mayfield uses the same commands and a different config. Local DEM and OSIP image
 - Network I/O uses `curl` so binary downloads are not corrupted by text handling. Failures stay failures.
 - Checksums of source GeoTIFFs are stored on the manifest source records.
 - `viewer/dist` is a production build artifact and is gitignored.
+
+## Local strategy zones
+
+`POST /api/strategy-zones` reads the active course, current pin and default golfer.
+It leaves `/api/strategy` unchanged and saves no edits. Example request for one
+comparison profile and the golfer's own bag at the mapped tee
+
+```json
+{
+  "hole": 4,
+  "driver_totals_m": [251.46],
+  "step_m": 6,
+  "club_ranges": {"driver": {"typical_carry_m": 220}},
+  "miss": {"lateral_bias_m": 2},
+  "wind_speed_m_s": 3,
+  "wind_from_deg": 270
+}
+```
+
+Only integer `hole` (1–18) is required. Supply both `easting` and `northing`
+in projected course meters to override the tee. The opening lie remains a tee.
+Wind defaults to calm and accepts 0–40 m/s and a finite direction in degrees.
+Club and miss settings follow simulate-hole, with metric `_m` fields converted
+to the planner's internal `_yd` edit format. Existing viewer `_yd` inputs also
+work. Use one unit per setting. Metric edits must be finite JSON numbers, and
+booleans are rejected in either unit. Driver totals default to 228.6, 251.46 and
+274.32 m. An empty array selects only the saved bag. To bound computation,
+supply at most eight positive totals up to 500 m and a lattice step of 1–30 m
+(default 6 m, independent of the render mesh). Missing required mapping,
+invalid terrain at start or pin, and invalid inputs return HTTP 400 with
+`code`, `message` and `error`.
+
+The response includes course ID, hole, par, CRS, wind, profiles, `step_m`,
+`assumptions`, `confidence`, `verified: false` and ordered `stages`.
+`start_m`, `pin_m`, `point_m` and Polygon `polygon.coordinates` use projected
+[easting, northing] meters. Corresponding `start_xz`, `pin_xz`, `point_xz`
+and `polygon_xz` rings use viewer [x east, z south] meters from the grid origin.
+Each stage identifies its profile and origin and lists ranked `best` and
+`avoid` zones or a reason for missing targets. A stage lists up to three
+separate avoid zones of each kind, so water on both sides of a fairway can
+appear. Greenside lists one per side of the pin. Zones include distances,
+club, aim, expected strokes, difference from the stage median, reasons,
+confidence and factors such as room, canopy and next-shot surface shares.
+Unknown stroke values are null. Finish probabilities estimate a particular
+club and aim using flat samples. Terrain gates coverage. Later stages follow
+the golfer's leading target. Incomplete mapping limits confidence.
+
+In the viewer, **Plan hole → Course strategy** is `StrategyMapPanel`. It requests
+zones after inputs settle and shows a reply only while its hole, pin, bag, miss and
+wind still match. `strategyZones.ts` parses, triangulates and hatches zones in
+analysis meters and `StrategyZonesLayer` drapes them inside the scaled scene.
+The 250, 275 and 300 yard golfers each send a bag scaled by driver total as
+`club_ranges` with empty `driver_totals_m`, so later stages follow that golfer.
+Terrain clicks select zones by local coordinates.
+
+Each server keeps 16 recent responses in memory, keyed by course, hole,
+par, pin, start, saved golfer contents, transient edits, wind, ordered
+driver totals and lattice step. Mutable inputs are resolved before lookup.

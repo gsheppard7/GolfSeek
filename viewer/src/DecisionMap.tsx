@@ -6,8 +6,11 @@ import type { Manifest } from "./geo";
 import { areaColors, dotIndexes, planColors, type XY, type Area } from "./outcomes";
 import { localGroundYOffset, type HoleShotCloud, type HoleShotResult } from "./shot";
 import type { PlanScene } from "./modes/PlanPanel";
+import { StrategyZonesLayer } from "./StrategyZonesLayer";
+import type { ZoneScene } from "./strategyZones";
 
 export interface DecisionLayers {
+  zones: ZoneScene | null;
   showDots: boolean;
   plan: PlanScene | null;
   areas: Area[];
@@ -18,7 +21,7 @@ export interface DecisionLayers {
   selectedShot: HoleShotResult | null;
 }
 
-type Grid = { manifest: Manifest; elevation: Float32Array; mask: Uint8Array };
+export type Grid = { manifest: Manifest; elevation: Float32Array; mask: Uint8Array };
 function ground(g: Grid, p: XY) {
   return localGroundYOffset(g.manifest, g.elevation, g.mask, p.x, p.z);
 }
@@ -113,6 +116,7 @@ export function DecisionMap({ layers, grid }: { layers: DecisionLayers; grid: Gr
   const putting = plan?.trials[plan.side].shots[plan.index]?.phase === "Putt";
   return (
     <>
+      {layers.zones && <StrategyZonesLayer scene={layers.zones} grid={grid} />}
       {areas.map((area, i) =>
         area.bands.map((band, j) => {
           const pts = band.points.map((p) => [p.x, ground(grid, p) + 0.45, p.z] as [number, number, number]);
