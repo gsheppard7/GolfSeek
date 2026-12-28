@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { requestCloud, type Club } from "../round";
+import type { Club } from "../round";
+import type { HoleShotCloud } from "../shot";
 import { planColors, percent, yard, dropLabel } from "../outcomes";
 import { SurfaceBar } from "../OutcomePanel";
 import type { PlanScene } from "./PlanPanel";
@@ -16,9 +17,41 @@ import {
   type SavedStrategiesResponse,
 } from "../plannerApi";
 
+type PlannerTab = "hole" | "round";
+
 function angleLabel(degrees: number) {
   if (!degrees) return "At pin";
   return `${Math.abs(degrees).toFixed(1)}° ${degrees > 0 ? "R" : "L"}`;
+}
+
+function buildTrialDotsCloud(plan: PlannedOption, shotIdx: number, hole: number): HoleShotCloud | null {
+  const xs: number[] = [];
+  const zs: number[] = [];
+  const surfaces: string[] = [];
+  const carries: number[] = [];
+  const counts: Record<string, number> = {};
+  for (const trial of plan.trials) {
+    const step = trial.shots[shotIdx];
+    if (!step?.shot?.rest) continue;
+    xs.push(step.shot.rest.local_x_m);
+    zs.push(step.shot.rest.local_z_m);
+    const surf = step.shot.rest.surface_class || "unknown";
+    surfaces.push(surf);
+    carries.push(step.shot.carry_m);
+    counts[surf] = (counts[surf] ?? 0) + 1;
+  }
+  if (!xs.length) return null;
+  return {
+    hole,
+    note: `Exact landing spots from all ${xs.length} simulated trials (${plan.label}).`,
+    resting_local_x_m: xs,
+    resting_local_z_m: zs,
+    resting_surface: surfaces,
+    resting_carry_m: carries,
+    modes: [],
+    trajectory_count_completed: xs.length,
+    surface_mix: { counts },
+  };
 }
 
 function defaultPlansForHole(clubs: Club[], par: number | null) {
@@ -83,6 +116,7 @@ export function HolePlannerPanel({
     [clubs],
   );
   const defaults = useMemo(() => defaultPlansForHole(flightClubs, par), [flightClubs, par]);
+  const [subTab, setSubTab] = useState<PlannerTab>("hole");
   const [clubsA, setClubsA] = useState<string[]>(defaults.a);
   const [clubsB, setClubsB] = useState<string[]>(defaults.b);
   const [aimA, setAimA] = useState<"fairway" | "pin">("fairway");
@@ -96,23 +130,27 @@ export function HolePlannerPanel({
   const [saveNote, setSaveNote] = useState("");
   const [result, setResult] = useState<PlanHoleResponse | null>(null);
   const [projection, setProjection] = useState<RoundProjectionResponse | null>(null);
-  const [showRoundCard, setShowRoundCard] = useState(false);
-  const [showSavedCard, setShowSavedCard] = useState(false);
   const [trialIds, setTrialIds] = useState<[number, number]>([0, 0]);
   const [[side, shotIndex], setSelection] = useState<[number, number]>([0, 0]);
   const [showZones, setShowZones] = useState(true);
   const [showPlanA, setShowPlanA] = useState(true);
   const [showPlanB, setShowPlanB] = useState(true);
   const [targetZones, setTargetZones] = useState<OptimalZonesResponse | null>(null);
-  const [cloudLoading, setCloudLoading] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const projAbortRef = useRef<AbortController | null>(null);
+  const pendingAutoRunRef = useRef<{
+    hole: number;
+    clubsA: string[];
+    clubsB: string[];
+    aimA: "fairway" | "pin";
+    runSeed: number;
+    runCount: number;
+  } | null>(null);
 
   const teeClubA = clubsA[0] || "";
   const teeClubB = clubsB[0] || "";
 
-  // Immediately fetch club-specific shaded landing zones + aiming points whenever
-  // the hole, golfer, or either plan's tee club changes!
+  // Live club-specific shaded landing zones + aiming points.
   useEffect(() => {
     if (!online) {
       setTargetZones(null);
@@ -122,16 +160,10 @@ export function HolePlannerPanel({
     const ctl = new AbortController();
     fetchOptimalZones(hole, playerId, ctl.signal, { clubA: teeClubA, clubB: teeClubB })
       .then((data) => {
-        if (!ctl.signal.aborted) {
-          setTargetZones(data);
-          onOptimalZones(showZones ? data : null);
-        }
+        if (!ctl.signal.aborted) setTargetZones(data);
       })
       .catch(() => {
-        if (!ctl.signal.aborted) {
-          setTargetZones(null);
-          onOptimalZones(null);
-        }
+        if (!ctl.signal.aborted) setTargetZones(null);
       });
     return () => ctl.abort();
   }, [hole, playerId, online, teeClubA, teeClubB]);
@@ -141,13 +173,13 @@ export function HolePlannerPanel({
       ? {
           ...targetZones,
           zones: targetZones.zones.filter((z) => {
-            if (z.kind === "club_plan" && z.slot === "plan_a") return showPlanA;
-            if (z.kind === "club_plan" && z.slot === "plan_b") return showPlanB;
+            if (z.slot === "plan_a") return showPlanA;
+            if (z.slot === "plan_b") return showPlanB;
             return true;
           }),
           routes: targetZones.routes.filter((r) => {
-            if (r.id === "aim_plan_a") return showPlanA;
-            if (r.id === "aim_plan_b") return showPlanB;
+            if (r.id.endsWith("plan_a")) return showPlanA;
+            if (r.id.endsWith("plan_b")) return showPlanB;
             return true;
           }),
         }
@@ -155,18 +187,49 @@ export function HolePlannerPanel({
     onOptimalZones(showZones ? filtered : null);
   }, [showZones, showPlanA, showPlanB, targetZones, onOptimalZones]);
 
-  // Reset per-hole default clubs when switching holes or golfer.
+  // Reset defaults on hole/profile switch; auto-run if coming from an 18-hole card click.
   useEffect(() => {
     const saved = savedStrategies?.holes?.[String(hole)];
+    const projHole = projection?.holes?.find((h) => h.hole === hole);
     const d = defaultPlansForHole(flightClubs, par);
-    setClubsA(saved?.shot_clubs?.length ? saved.shot_clubs : d.a);
-    setClubsB(d.b);
-    setAimA(saved?.aim_mode ?? "fairway");
+    const pending = pendingAutoRunRef.current;
+
+    const nextA =
+      pending && pending.hole === hole
+        ? pending.clubsA
+        : saved?.shot_clubs?.length
+          ? saved.shot_clubs
+          : projHole?.best_club_id
+            ? [projHole.best_club_id]
+            : d.a;
+    const altClubId = projHole?.alternatives?.[0]?.club_id;
+    const nextB =
+      pending && pending.hole === hole
+        ? pending.clubsB
+        : altClubId && altClubId !== nextA[0]
+          ? [altClubId]
+          : d.b[0] !== nextA[0]
+            ? d.b
+            : d.a[0] !== nextA[0]
+              ? d.a
+              : d.b;
+    const nextAimA = pending && pending.hole === hole ? pending.aimA : (saved?.aim_mode ?? "fairway");
+
+    setClubsA(nextA);
+    setClubsB(nextB);
+    setAimA(nextAimA);
     setAimB("fairway");
+    setShowPlanA(true);
+    setShowPlanB(true);
     setResult(null);
     setSaveNote("");
     setError("");
     onScene(null);
+
+    if (pending && pending.hole === hole) {
+      pendingAutoRunRef.current = null;
+      void runCompareWith(hole, nextA, nextB, nextAimA, "fairway", pending.runSeed, pending.runCount);
+    }
     return () => abortRef.current?.abort();
   }, [hole, par, playerId, flightClubs.length]);
 
@@ -175,16 +238,16 @@ export function HolePlannerPanel({
     onScene(null);
   }, [wind, windFrom, playerId]);
 
-  // Update map overlay when trial/shot selection changes.
+  // Draw ALL shots (tee -> approach -> chip -> putt guide) and the EXACT
+  // resting dots from the active plan's simulated trials (zero mismatched draws).
   useEffect(() => {
     if (!result) return;
-    const ctl = new AbortController();
     const trials = result.plans.map((p, i) => p.trials[trialIds[i]]);
     const activeTrial = trials[side];
     const clampedIndex = Math.min(shotIndex, Math.max(0, activeTrial.shots.length - 1));
-    const step = activeTrial.shots[clampedIndex];
     const aims = result.plans.map((p) => p.tee_aim);
-    const sceneBase = {
+    const cloud = buildTrialDotsCloud(result.plans[side], clampedIndex, result.hole);
+    onScene({
       trials,
       aims,
       pin: result.pin,
@@ -192,23 +255,19 @@ export function HolePlannerPanel({
       index: clampedIndex,
       visibleSides: [showPlanA, showPlanB],
       choose: (s: number, idx: number) => setSelection([s, idx]),
-    };
-    onScene({ ...sceneBase, cloud: null });
-    if (step) {
-      setCloudLoading(true);
-      requestCloud({ ...step.request, count: 64 }, ctl.signal)
-        .then((cloud) => {
-          if (!ctl.signal.aborted) onScene({ ...sceneBase, cloud });
-        })
-        .catch(() => {})
-        .finally(() => {
-          if (!ctl.signal.aborted) setCloudLoading(false);
-        });
-    }
-    return () => ctl.abort();
+      cloud,
+    });
   }, [result, trialIds, side, shotIndex, showPlanA, showPlanB, onScene]);
 
-  async function runCompare(overrideSeed?: number) {
+  async function runCompareWith(
+    targetHole: number,
+    listA: string[],
+    listB: string[],
+    modeA: "fairway" | "pin",
+    modeB: "fairway" | "pin",
+    runSeed: number,
+    runCount: number,
+  ) {
     if (!online) return;
     abortRef.current?.abort();
     const ctl = new AbortController();
@@ -219,23 +278,20 @@ export function HolePlannerPanel({
     try {
       const data = await planHoleApi(
         {
-          hole,
+          hole: targetHole,
           player_id: playerId,
-          count: Number(count),
-          seed: overrideSeed ?? seed,
+          count: runCount,
+          seed: runSeed,
           wind_speed_m_s: Number(wind) || 0,
           wind_from_deg: Number(windFrom) || 0,
-          plan_a: { label: "Plan A", shot_clubs: clubsA.filter(Boolean), aim_mode: aimA },
-          plan_b: { label: "Plan B", shot_clubs: clubsB.filter(Boolean), aim_mode: aimB },
+          plan_a: { label: "Plan A", shot_clubs: listA.filter(Boolean), aim_mode: modeA },
+          plan_b: { label: "Plan B", shot_clubs: listB.filter(Boolean), aim_mode: modeB },
         },
         ctl.signal,
       );
       if (ctl.signal.aborted) return;
       setResult(data);
-      if (data.target_zones) {
-        setTargetZones(data.target_zones);
-        if (showZones) onOptimalZones(data.target_zones);
-      }
+      if (data.target_zones) setTargetZones(data.target_zones);
       setTrialIds([data.plans[0].selected, data.plans[1].selected]);
       const recIndex = data.recommended.key === "plan_a" ? 0 : 1;
       setSelection([recIndex, 0]);
@@ -244,6 +300,40 @@ export function HolePlannerPanel({
       if (!ctl.signal.aborted) setError(String(err));
     } finally {
       if (ctl === abortRef.current) setBusy(false);
+    }
+  }
+
+  async function runCompare(overrideSeed?: number) {
+    await runCompareWith(hole, clubsA, clubsB, aimA, aimB, overrideSeed ?? seed, Number(count));
+  }
+
+  function openProjectedHole(h: RoundProjectionResponse["holes"][number]) {
+    const saved = savedStrategies?.holes?.[String(h.hole)];
+    const d = defaultPlansForHole(flightClubs, h.par);
+    const nextA = saved?.shot_clubs?.length
+      ? saved.shot_clubs
+      : h.best_club_id
+        ? [h.best_club_id]
+        : d.a;
+    const altId = h.alternatives?.[0]?.club_id;
+    const nextB = altId && altId !== nextA[0] ? [altId] : d.b[0] !== nextA[0] ? d.b : d.a;
+    const nextAimA = saved?.aim_mode ?? "fairway";
+    const runSeed = projection?.seed ?? seed;
+    const runCount = projection?.count ?? Number(count);
+
+    setSubTab("hole");
+    setShowPlanA(true);
+    setShowPlanB(true);
+
+    if (h.hole === hole) {
+      setClubsA(nextA);
+      setClubsB(nextB);
+      setAimA(nextAimA);
+      setAimB("fairway");
+      void runCompareWith(h.hole, nextA, nextB, nextAimA, "fairway", runSeed, runCount);
+    } else {
+      pendingAutoRunRef.current = { hole: h.hole, clubsA: nextA, clubsB: nextB, aimA: nextAimA, runSeed, runCount };
+      onSelectHole(h.hole);
     }
   }
 
@@ -294,9 +384,7 @@ export function HolePlannerPanel({
         worst_score: plan.stats.worst ?? null,
         ideal_score: plan.stats.best ?? null,
         trial_count: result.count,
-        fairway_rate: plan.stats.tee_surfaces.fairway
-          ? plan.stats.tee_surfaces.fairway / result.count
-          : 0,
+        fairway_rate: plan.stats.tee_surfaces.fairway ? plan.stats.tee_surfaces.fairway / result.count : 0,
         penalty_rate: plan.stats.penalty_holes / result.count,
         wind_speed_m_s: Number(wind) || 0,
         wind_from_deg: Number(windFrom) || 0,
@@ -336,7 +424,7 @@ export function HolePlannerPanel({
           player_id: playerId,
           hole: h.hole,
           par: h.par,
-          label: `Best: ${h.best_club_name}`,
+          label: `Plan A: ${h.best_club_name}`,
           source: "projected",
           shot_clubs: [h.best_club_id],
           aim_mode: "fairway",
@@ -370,6 +458,7 @@ export function HolePlannerPanel({
   }
 
   const savedForHole = savedStrategies?.holes?.[String(hole)] ?? null;
+  const projectedForHole = projection?.holes?.find((h) => h.hole === hole) ?? null;
   const activeTrial = result ? result.plans[side].trials[trialIds[side]] : null;
 
   function renderClubSequence(
@@ -433,302 +522,102 @@ export function HolePlannerPanel({
     <section className="mode-panel planner">
       <div className="kicker">
         Hole {hole}
-        {par ? ` · par ${par}` : ""} · {playerName}
+        {par ? ` · par ${par} (double bogey cap ${par + 2})` : ""} · {playerName}
       </div>
       <h2>Hole Planner</h2>
 
-      {/* My Saved Round Card (exact stats from the holes you manually saved!) */}
-      <div className="round-strip saved-round-card">
-        <div className="optimal-zones-card__head">
-          <div>
-            <small className="eyebrow">My saved round</small>
-            <strong>
-              {savedStrategies?.saved_count ?? 0}/18 holes saved
-              {savedStrategies?.saved_expected_sum != null && (
-                <span className="saved-sum">
-                  {" "}
-                  · {savedStrategies.saved_expected_sum.toFixed(1)}
-                  {savedStrategies.saved_over_par != null
-                    ? ` (${savedStrategies.saved_over_par >= 0 ? "+" : ""}${savedStrategies.saved_over_par.toFixed(1)})`
-                    : ""}
-                </span>
-              )}
-            </strong>
-          </div>
-          <button type="button" onClick={() => setShowSavedCard((v) => !v)}>
-            {showSavedCard ? "Hide saved" : "View saved 18"}
-          </button>
-        </div>
-        {(savedStrategies?.saved_count ?? 0) > 0 && (
-          <div className="round-strip__stats round-strip__stats--five">
-            <div>
-              <small>Best</small>
-              <strong className="stat-good">
-                {savedStrategies?.saved_best_sum != null ? Math.round(savedStrategies.saved_best_sum) : "—"}
-              </strong>
-            </div>
-            <div>
-              <small>75th</small>
-              <strong>
-                {savedStrategies?.saved_p25_sum != null ? Math.round(savedStrategies.saved_p25_sum) : "—"}
-              </strong>
-            </div>
-            <div className="stat-main">
-              <small>Avg</small>
-              <strong>
-                {savedStrategies?.saved_expected_sum != null ? savedStrategies.saved_expected_sum.toFixed(1) : "—"}
-              </strong>
-            </div>
-            <div>
-              <small>25th</small>
-              <strong>
-                {savedStrategies?.saved_p75_sum != null ? Math.round(savedStrategies.saved_p75_sum) : "—"}
-              </strong>
-            </div>
-            <div>
-              <small>Worst</small>
-              <strong className="stat-warn">
-                {savedStrategies?.saved_worst_sum != null ? Math.round(savedStrategies.saved_worst_sum) : "—"}
-              </strong>
-            </div>
-          </div>
-        )}
-        {showSavedCard && (
-          <div className="round-card-wrap">
-            <table className="comparison round-table">
-              <thead>
-                <tr>
-                  <th>#</th>
-                  <th>Saved plan</th>
-                  <th>Best</th>
-                  <th>75th</th>
-                  <th>Avg</th>
-                  <th>25th</th>
-                  <th>Wst</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {Array.from({ length: 18 }, (_, i) => i + 1).map((hNum) => {
-                  const s = savedStrategies?.holes?.[String(hNum)];
-                  return (
-                    <tr key={hNum} className={hNum === hole ? "is-current" : s ? "is-saved-row" : ""}>
-                      <th onClick={() => onSelectHole(hNum)} style={{ cursor: "pointer" }}>
-                        {hNum}
-                      </th>
-                      <td
-                        onClick={() => onSelectHole(hNum)}
-                        style={{ cursor: "pointer" }}
-                        title={s ? `${s.label} (${s.trial_count ?? "?"} trials)` : "Click to simulate this hole"}
-                      >
-                        {s ? (
-                          <strong className="saved-label-cell">{s.label.replace(/^Plan [AB]: /, "")}</strong>
-                        ) : (
-                          <small className="muted-cell">Not saved</small>
-                        )}
-                      </td>
-                      <td>{s?.best_score ?? "—"}</td>
-                      <td>{s?.p25_score ?? "—"}</td>
-                      <td>{s?.expected_strokes != null ? s.expected_strokes.toFixed(1) : "—"}</td>
-                      <td>{s?.p75_score ?? "—"}</td>
-                      <td>{s?.worst_score ?? "—"}</td>
-                      <td>
-                        {s && (
-                          <button
-                            type="button"
-                            className="tiny-btn"
-                            title={`Remove saved plan for hole ${hNum}`}
-                            disabled={saveBusy}
-                            onClick={() => void clearSavedHole(hNum)}
-                          >
-                            ×
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            <small className="note">
-              Click any hole to open and compare Plan A vs. B. Totals above include only the holes you saved.
-            </small>
-          </div>
-        )}
+      {/* Clean 2-tab switcher: Compare hole vs 18-hole round */}
+      <div className="planner-subtabs" role="tablist" aria-label="Hole planner view">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subTab === "hole"}
+          onClick={() => setSubTab("hole")}
+        >
+          Compare hole
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subTab === "round"}
+          onClick={() => setSubTab("round")}
+        >
+          18-hole round ({savedStrategies?.saved_count ?? 0}/18)
+        </button>
       </div>
 
-      {/* Auto-projected 18-hole Round Strip (fills in unsaved holes) */}
-      <div className="round-strip">
-        <div className="round-strip__stats round-strip__stats--five">
-          <div>
-            <small>Best</small>
-            <strong className="stat-good">{projection?.summary.best_round_total ?? "—"}</strong>
-          </div>
-          <div>
-            <small>75th</small>
-            <strong>{projection?.summary.p25_round_total ?? "—"}</strong>
-          </div>
-          <div className="stat-main">
-            <small>Avg</small>
-            <strong>
-              {projection?.summary.optimal_round_total != null
-                ? projection.summary.optimal_round_total.toFixed(1)
-                : "—"}
-            </strong>
-          </div>
-          <div>
-            <small>25th</small>
-            <strong>{projection?.summary.p75_round_total ?? "—"}</strong>
-          </div>
-          <div>
-            <small>Worst</small>
-            <strong className="stat-warn">{projection?.summary.worst_round_total ?? "—"}</strong>
-          </div>
-        </div>
-        {projection?.summary.optimal_over_par != null && (
-          <small className="note round-subnote">
-            Average{" "}
-            <strong>
-              {projection.summary.optimal_over_par >= 0 ? "+" : ""}
-              {projection.summary.optimal_over_par.toFixed(1)}
-            </strong>{" "}
-            vs par {projection.summary.total_par} · Saved {savedStrategies?.saved_count ?? 0}/18
-          </small>
-        )}
-        <div className="round-strip__actions">
-          <button type="button" disabled={!online || projBusy} onClick={() => void loadRoundProjection(!!projection)}>
-            {projBusy ? "Simulating 18…" : projection ? "Refresh 18" : "Project 18-hole round"}
-          </button>
-          {projection && (
-            <button type="button" onClick={() => setShowRoundCard((v) => !v)}>
-              {showRoundCard ? "Hide card" : "18-hole card"}
-            </button>
+      {!online && <small className="risk-note">Connect the matching course server to run simulations.</small>}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {saveNote && (
+        <p className="ok" role="status">
+          {saveNote}
+        </p>
+      )}
+
+      {/* ==================== TAB 1: COMPARE HOLE ==================== */}
+      {subTab === "hole" && (
+        <>
+          {savedForHole && (
+            <div className="saved-badge">
+              <div>
+                <strong>Saved:</strong> {savedForHole.label}
+                <div className="saved-badge__metrics">
+                  {savedForHole.best_score != null && <span>Best {savedForHole.best_score}</span>}
+                  {savedForHole.p25_score != null && <span>75th {savedForHole.p25_score}</span>}
+                  {savedForHole.expected_strokes != null && (
+                    <span>
+                      <b>Avg {savedForHole.expected_strokes.toFixed(2)}</b>
+                    </span>
+                  )}
+                  {savedForHole.p75_score != null && <span>25th {savedForHole.p75_score}</span>}
+                  {savedForHole.worst_score != null && <span>Worst {savedForHole.worst_score}</span>}
+                </div>
+              </div>
+              <button type="button" className="icon-btn" disabled={saveBusy} onClick={() => void clearSavedHole(hole)}>
+                Clear
+              </button>
+            </div>
           )}
-        </div>
-        {showRoundCard && projection && (
-          <div className="round-card-wrap">
-            <table className="comparison round-table">
-              <thead>
-                <tr>
-                  <th>#</th>
-                  <th>P</th>
-                  <th>Club</th>
-                  <th>Best</th>
-                  <th>75th</th>
-                  <th>Avg</th>
-                  <th>25th</th>
-                  <th>Wst</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {projection.holes.map((h) => {
-                  const s = h.saved_strategy;
-                  const useSaved = h.using_saved && s;
-                  return (
-                    <tr
-                      key={h.hole}
-                      className={h.hole === hole ? "is-current" : useSaved ? "is-saved-row" : ""}
-                    >
-                      <th onClick={() => onSelectHole(h.hole)} style={{ cursor: "pointer" }}>
-                        {h.hole}
-                        {useSaved ? "✓" : ""}
-                      </th>
-                      <td onClick={() => onSelectHole(h.hole)} style={{ cursor: "pointer" }}>
-                        {h.par ?? "—"}
-                      </td>
-                      <td onClick={() => onSelectHole(h.hole)} style={{ cursor: "pointer" }}>
-                        {useSaved ? s.label.replace(/^Plan [AB]: /, "") : (h.best_club_name ?? "—")}
-                      </td>
-                      <td onClick={() => onSelectHole(h.hole)} style={{ cursor: "pointer" }}>
-                        {(useSaved && s.best_score != null ? s.best_score : h.best_score) ?? "—"}
-                      </td>
-                      <td onClick={() => onSelectHole(h.hole)} style={{ cursor: "pointer" }}>
-                        {(useSaved && s.p25_score != null ? s.p25_score : h.p25_score) ?? "—"}
-                      </td>
-                      <td onClick={() => onSelectHole(h.hole)} style={{ cursor: "pointer" }}>
-                        <strong>
-                          {useSaved && s.expected_strokes != null
-                            ? s.expected_strokes.toFixed(2)
-                            : (h.optimal_expected_strokes?.toFixed(2) ?? "—")}
-                        </strong>
-                      </td>
-                      <td onClick={() => onSelectHole(h.hole)} style={{ cursor: "pointer" }}>
-                        {(useSaved && s.p75_score != null ? s.p75_score : h.p75_score) ?? "—"}
-                      </td>
-                      <td onClick={() => onSelectHole(h.hole)} style={{ cursor: "pointer" }}>
-                        {(useSaved && s.worst_score != null ? s.worst_score : h.worst_score) ?? "—"}
-                      </td>
-                      <td>
-                        {!useSaved && h.best_club_id && (
-                          <button
-                            type="button"
-                            className="tiny-btn"
-                            disabled={saveBusy}
-                            title={`Save ${h.best_club_name} (${h.optimal_expected_strokes?.toFixed(2)} avg) for Hole ${h.hole}`}
-                            onClick={() => {
-                              void saveHoleStrategyApi({
-                                player_id: playerId,
-                                hole: h.hole,
-                                par: h.par,
-                                label: `Plan A: ${h.best_club_name}`,
-                                source: "projected",
-                                shot_clubs: [h.best_club_id],
-                                aim_mode: "fairway",
-                                best_score: h.best_score ?? null,
-                                p25_score: h.p25_score ?? null,
-                                expected_strokes: h.optimal_expected_strokes,
-                                p75_score: h.p75_score ?? null,
-                                worst_score: h.worst_score ?? null,
-                                ideal_score: h.best_score ?? null,
-                                trial_count: h.trial_count ?? projection.count ?? Number(count),
-                                fairway_rate: h.fairway_rate,
-                                water_rate: h.water_rate,
-                                wind_speed_m_s: Number(wind) || 0,
-                                wind_from_deg: Number(windFrom) || 0,
-                              }).then((next) => {
-                                onSavedChange(next);
-                                setSaveNote(`Saved ${h.best_club_name} (${h.optimal_expected_strokes?.toFixed(2)} avg) for Hole ${h.hole}.`);
-                              });
-                            }}
-                          >
-                            Save
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            <button type="button" className="full-width" disabled={saveBusy} onClick={() => void saveAllBest()}>
-              Save best plan for all 18 holes
-            </button>
-            <small className="note">
-              Exact same seed ({projection.seed ?? seed}) and {projection.count ?? count} trials as Compare plans —
-              opening any hole and hitting Compare plans reproduces these exact numbers.
-            </small>
-          </div>
-        )}
-      </div>
 
-      {/* Shaded Landing Zones & Aiming Points Card */}
-      {targetZones?.mapped && (
-        <div className="optimal-zones-card">
-          <div className="optimal-zones-card__head">
-            <div>
-              <small className="eyebrow">Shaded target zones &amp; aim points</small>
-              <strong>⊕ Aim markers match each plan’s club</strong>
+          {projectedForHole?.best_club_id && !result && (
+            <div className="saved-badge projected-pick-badge">
+              <div>
+                <strong>18-hole pick:</strong> {projectedForHole.best_club_name}
+                {projectedForHole.alternatives?.[0] && (
+                  <small style={{ color: "#b7c6bc" }}>
+                    {" "}
+                    (vs {projectedForHole.alternatives[0].club_name}{" "}
+                    {projectedForHole.alternatives[0].expected_strokes?.toFixed(2) ?? "—"})
+                  </small>
+                )}
+                <div className="saved-badge__metrics">
+                  {projectedForHole.best_score != null && <span>Best {projectedForHole.best_score}</span>}
+                  {projectedForHole.p25_score != null && <span>75th {projectedForHole.p25_score}</span>}
+                  {projectedForHole.optimal_expected_strokes != null && (
+                    <span>
+                      <b>Avg {projectedForHole.optimal_expected_strokes.toFixed(2)}</b>
+                    </span>
+                  )}
+                  {projectedForHole.p75_score != null && <span>25th {projectedForHole.p75_score}</span>}
+                  {projectedForHole.worst_score != null && <span>Worst {projectedForHole.worst_score}</span>}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="tiny-btn"
+                disabled={busy || !online}
+                onClick={() => openProjectedHole(projectedForHole)}
+              >
+                {busy ? "Loading…" : "Show plan"}
+              </button>
             </div>
-            <label className="zone-toggle">
-              <input
-                type="checkbox"
-                checked={showZones}
-                onChange={(e) => setShowZones(e.target.checked)}
-              />
-              Shade map
-            </label>
-          </div>
+          )}
+
+          {/* Compact map layer toggles */}
           <div className="map-layer-toggles" role="group" aria-label="Show on map">
             <button
               type="button"
@@ -746,393 +635,609 @@ export function HolePlannerPanel({
             >
               {showPlanB ? "✓ " : ""}Plan B
             </button>
-            <button
-              type="button"
-              aria-pressed={showZones}
-              onClick={() => setShowZones((v) => !v)}
-            >
+            <button type="button" aria-pressed={showZones} onClick={() => setShowZones((v) => !v)}>
               {showZones ? "✓ " : ""}Zones
             </button>
           </div>
-          <ul className="optimal-zone-list">
-            {targetZones.zones
-              .filter((z) => z.kind !== "pin_inner")
-              .map((z) => (
-                <li key={z.id} style={{ borderLeftColor: z.color }}>
-                  <strong>{z.label}</strong>
-                  <small>{z.sublabel}</small>
-                </li>
-              ))}
-          </ul>
-        </div>
-      )}
 
-      {/* Saved strategy badge for this hole */}
-      {savedForHole && (
-        <div className="saved-badge">
-          <div>
-            <strong>Saved:</strong> {savedForHole.label}
-            <div className="saved-badge__metrics">
-              {savedForHole.best_score != null && <span>Best {savedForHole.best_score}</span>}
-              {savedForHole.p25_score != null && <span>75th {savedForHole.p25_score}</span>}
-              {savedForHole.expected_strokes != null && (
-                <span>
-                  <b>Avg {savedForHole.expected_strokes.toFixed(2)}</b>
-                </span>
-              )}
-              {savedForHole.p75_score != null && <span>25th {savedForHole.p75_score}</span>}
-              {savedForHole.worst_score != null && <span>Worst {savedForHole.worst_score}</span>}
+          {/* Plan A & B club + strategy controls (always visible for quick swaps!) */}
+          <div className="plan-setup plan-setup--inline">
+            <div className="plan-builders">
+              {renderClubSequence("Plan A", planColors[0], clubsA, setClubsA, aimA, setAimA)}
+              {renderClubSequence("Plan B", planColors[1], clubsB, setClubsB, aimB, setAimB)}
             </div>
-          </div>
-          <button type="button" className="icon-btn" disabled={saveBusy} onClick={() => void clearSavedHole(hole)}>
-            Clear
-          </button>
-        </div>
-      )}
-
-      {/* Conditions & Two Custom Plans */}
-      <details className="plan-setup" open={!result}>
-        <summary>
-          {result
-            ? `Edit plans · ${count} trials · wind ${wind} m/s`
-            : "Customize Plan A & Plan B"}
-        </summary>
-        <div className="two">
-          <label>
-            Wind · m/s
-            <input type="number" min="0" max="40" value={wind} onChange={(e) => onWind(e.target.value)} />
-          </label>
-          <label>
-            From · deg
-            <input type="number" value={windFrom} onChange={(e) => onWindFrom(e.target.value)} />
-          </label>
-        </div>
-        <div className="plan-builders">
-          {renderClubSequence("Plan A", planColors[0], clubsA, setClubsA, aimA, setAimA)}
-          {renderClubSequence("Plan B", planColors[1], clubsB, setClubsB, aimB, setAimB)}
-        </div>
-        <div className="controls">
-          <select aria-label="Trials per plan" value={count} onChange={(e) => setCount(e.target.value)}>
-            {[12, 24, 36, 50].map((n) => (
-              <option key={n} value={n}>
-                {n} trials
-              </option>
-            ))}
-          </select>
-          <button type="button" className="primary" disabled={!online || busy} onClick={() => void runCompare()}>
-            {busy ? "Simulating both…" : "Compare plans"}
-          </button>
-          {busy && (
-            <button type="button" onClick={() => abortRef.current?.abort()}>
-              Cancel
-            </button>
-          )}
-        </div>
-        <small className="note">
-          Changing Plan A or Plan B’s tee club immediately updates its shaded landing zone and ⊕ aiming point on the
-          map.
-        </small>
-      </details>
-
-      {!online && <small className="risk-note">Connect the matching course server to run simulations.</small>}
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
-      {saveNote && (
-        <p className="ok" role="status">
-          {saveNote}
-        </p>
-      )}
-
-      {result && (
-        <>
-          {/* Winner Recommendation Banner */}
-          <div className="verdict">
-            <div className="kicker">
-              Paired scoring · {result.recommended.a_vs_b.pairs}/{result.count} finished pairs
-            </div>
-            <strong>
-              Recommended: {result.recommended.label} ({result.recommended.name})
-            </strong>
-            <div className="plan-rates">
-              <span>
-                <b>{result.recommended.best ?? "—"}</b>Best
-              </span>
-              <span>
-                <b>{result.recommended.p25 ?? "—"}</b>75th
-              </span>
-              <span>
-                <b>{result.recommended.mean?.toFixed(2) ?? "—"}</b>Avg
-              </span>
-              <span>
-                <b>{result.recommended.p75 ?? "—"}</b>25th
-              </span>
-              <span>
-                <b>{result.recommended.worst ?? "—"}</b>Worst
-              </span>
-            </div>
-            {result.recommended.a_vs_b.gained != null && (
-              <small>
-                {result.recommended.a_vs_b.gained === 0
-                  ? "Plans tied on average"
-                  : `Plan ${result.recommended.a_vs_b.gained > 0 ? "A" : "B"} leads by ${Math.abs(result.recommended.a_vs_b.gained).toFixed(2)} strokes`}
-                {result.recommended.a_vs_b.standard_error != null
-                  ? ` (SE ${result.recommended.a_vs_b.standard_error.toFixed(2)})`
-                  : ""}
-              </small>
-            )}
-            <div className="controls">
-              <button
-                type="button"
-                className="primary"
-                disabled={saveBusy}
-                onClick={() => {
-                  const recIdx = result.recommended.key === "plan_a" ? 0 : 1;
-                  void saveOption(result.plans[recIdx], result.recommended.key);
-                }}
-              >
-                Save best for Hole {result.hole}
-              </button>
-            </div>
-          </div>
-
-          {/* Detailed Plan A vs Plan B Table */}
-          <table className="comparison">
-            <thead>
-              <tr>
-                <th>Hole {result.hole}</th>
-                {result.plans.map((p, i) => (
-                  <th key={i} style={{ color: planColors[i] }}>
-                    {i === 0 ? "A" : "B"} · {p.name}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {[
-                ["Best case", (p: PlannedOption) => p.stats.best ?? "—"],
-                ["75th (good day)", (p: PlannedOption) => p.stats.p25 ?? "—"],
-                ["Average", (p: PlannedOption) => p.stats.mean?.toFixed(2) ?? "—"],
-                ["25th (rough day)", (p: PlannedOption) => p.stats.p75 ?? "—"],
-                ["Worst case", (p: PlannedOption) => p.stats.worst ?? "—"],
-                ["Tee aim", (p: PlannedOption) => angleLabel(p.tee_aim.offset_deg)],
-                ["Fairway", (p: PlannedOption) => percent((p.stats.tee_surfaces.fairway ?? 0) / result.count)],
-                ["Penalties", (p: PlannedOption) => percent(p.stats.penalty_holes / result.count)],
-                ["Unmapped tee", (p: PlannedOption) => percent((p.stats.tee_surfaces.unknown ?? 0) / result.count)],
-                ["Unfinished", (p: PlannedOption) => p.stats.unfinished],
-              ].map(([label, fn]) => (
-                <tr key={label as string}>
-                  <th>{label as string}</th>
-                  {result.plans.map((p, i) => (
-                    <td key={i}>{(fn as (p: PlannedOption) => string | number)(p)}</td>
+            <div className="compact-env-row">
+              <label>
+                Wind
+                <input type="number" min="0" max="40" value={wind} onChange={(e) => onWind(e.target.value)} />
+              </label>
+              <label>
+                Dir°
+                <input type="number" value={windFrom} onChange={(e) => onWindFrom(e.target.value)} />
+              </label>
+              <label>
+                Trials
+                <select aria-label="Trials per plan" value={count} onChange={(e) => setCount(e.target.value)}>
+                  {[12, 24, 36, 50].map((n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
                   ))}
-                </tr>
-              ))}
-              <tr>
-                <th>Inspect</th>
-                {result.plans.map((p, i) => (
-                  <td key={i}>
-                    <div className="inspect-btns">
-                      {p.best_index != null && (
-                        <button type="button" className="tiny-btn" onClick={() => jumpToTrial(i, p.best_index!)}>
-                          Best
-                        </button>
-                      )}
-                      {p.worst_index != null && (
-                        <button type="button" className="tiny-btn" onClick={() => jumpToTrial(i, p.worst_index!)}>
-                          Worst
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                ))}
-              </tr>
-              <tr>
-                <th>Save</th>
-                {result.plans.map((p, i) => (
-                  <td key={i}>
-                    <button
-                      type="button"
-                      className="tiny-btn"
-                      disabled={saveBusy}
-                      onClick={() => void saveOption(p, i === 0 ? "plan_a" : "plan_b")}
-                    >
-                      Save {i === 0 ? "A" : "B"}
-                    </button>
-                  </td>
-                ))}
-              </tr>
-            </tbody>
-          </table>
-
-          {/* Replay Trials & Shots */}
-          <h3>Replay shots</h3>
-          <div className="quick-view-row" role="group" aria-label="Quick view">
-            <button
-              type="button"
-              className="tiny-btn"
-              onClick={() => {
-                setShowPlanA(true);
-                setShowPlanB(true);
-              }}
-            >
-              Both
-            </button>
-            <button
-              type="button"
-              className="tiny-btn"
-              onClick={() => {
-                setShowPlanA(true);
-                setShowPlanB(false);
-                setSelection([0, 0]);
-              }}
-            >
-              Only A
-            </button>
-            <button
-              type="button"
-              className="tiny-btn"
-              onClick={() => {
-                setShowPlanA(false);
-                setShowPlanB(true);
-                setSelection([1, 0]);
-              }}
-            >
-              Only B
-            </button>
-            <button
-              type="button"
-              className="tiny-btn"
-              onClick={() => {
-                const targetSide = side;
-                const p = result.plans[targetSide];
-                setShowPlanA(targetSide === 0);
-                setShowPlanB(targetSide === 1);
-                if (p.best_index != null) jumpToTrial(targetSide, p.best_index);
-              }}
-            >
-              Best
-            </button>
-            <button
-              type="button"
-              className="tiny-btn"
-              onClick={() => {
-                const targetSide = side;
-                const p = result.plans[targetSide];
-                setShowPlanA(targetSide === 0);
-                setShowPlanB(targetSide === 1);
-                if (p.worst_index != null) jumpToTrial(targetSide, p.worst_index);
-              }}
-            >
-              Worst
-            </button>
-          </div>
-          <div className="plan-tabs plan-tabs--two">
-            {result.plans.map((p, i) => (
-              <button
-                key={i}
-                type="button"
-                aria-pressed={side === i}
-                style={{ borderBottomColor: planColors[i] }}
-                onClick={() => setSelection([i, 0])}
-              >
-                {i === 0 ? "Plan A" : "Plan B"} · {p.name}
+                </select>
+              </label>
+            </div>
+            <div className="controls">
+              <button type="button" className="primary" disabled={!online || busy} onClick={() => void runCompare()}>
+                {busy ? "Simulating both…" : result ? "Re-simulate" : "Compare plans"}
               </button>
-            ))}
-          </div>
-
-          <label className="trial-picker">
-            Trial
-            <select
-              value={trialIds[side]}
-              onChange={(e) => jumpToTrial(side, Number(e.target.value))}
-            >
-              {result.plans[side].trials.map((t, j) => (
-                <option key={j} value={j}>
-                  Trial {j + 1} · {t.score ?? "unfinished"}
-                  {t.penalties ? " · penalty" : ""}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          {activeTrial && (
-            <div className="trial">
-              {activeTrial.shots.map((s, j) => (
+              {result && (
                 <button
-                  key={j}
                   type="button"
-                  className="shot-jump"
-                  aria-pressed={shotIndex === j}
-                  onClick={() => setSelection([side, j])}
+                  disabled={!online || busy}
+                  onClick={() => {
+                    const nextSeed = seed + 1;
+                    setSeed(nextSeed);
+                    void runCompare(nextSeed);
+                  }}
                 >
-                  {j + 1} · {s.phase} · {s.club} <b>{yard(s.shot.carry_m)} yd</b>
-                  <small>
-                    {s.lie.replaceAll("_", " ")} → {s.shot.rest.surface_class.replaceAll("_", " ")} ·{" "}
-                    {yard(s.shot.distance_remaining_m ?? 0)} yd left
-                  </small>
-                  {s.shot.rest.surface_class === "unknown" && (
-                    <small className="risk-note">{dropLabel(s.shot)}</small>
-                  )}
-                  {["water", "wetland", "wetlands"].includes(s.shot.rest.surface_class) && (
-                    <small className="risk-note">+1 · replay from previous lie</small>
-                  )}
+                  New seed ({seed})
                 </button>
-              ))}
-              {activeTrial.putts != null && (
-                <small>
-                  + {activeTrial.putts} simulated putt{activeTrial.putts === 1 ? "" : "s"}
-                  {activeTrial.putts >= 3 ? " (3-putt)" : ""} → Score{" "}
-                  <strong>{activeTrial.score}</strong>
-                </small>
+              )}
+              {busy && (
+                <button type="button" onClick={() => abortRef.current?.abort()}>
+                  Cancel
+                </button>
               )}
             </div>
+          </div>
+
+          {result && (
+            <>
+              {/* Recommendation Verdict */}
+              <div className="verdict">
+                <div className="kicker">
+                  Paired scoring · {result.recommended.a_vs_b.pairs}/{result.count} pairs
+                </div>
+                <strong>
+                  Recommended: {result.recommended.label} ({result.recommended.name})
+                </strong>
+                <div className="plan-rates">
+                  <span>
+                    <b>{result.recommended.best ?? "—"}</b>Best
+                  </span>
+                  <span>
+                    <b>{result.recommended.p25 ?? "—"}</b>75th
+                  </span>
+                  <span>
+                    <b>{result.recommended.mean?.toFixed(2) ?? "—"}</b>Avg
+                  </span>
+                  <span>
+                    <b>{result.recommended.p75 ?? "—"}</b>25th
+                  </span>
+                  <span>
+                    <b>{result.recommended.worst ?? "—"}</b>Worst
+                  </span>
+                </div>
+                <div className="controls">
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={saveBusy}
+                    onClick={() => {
+                      const recIdx = result.recommended.key === "plan_a" ? 0 : 1;
+                      void saveOption(result.plans[recIdx], result.recommended.key);
+                    }}
+                  >
+                    Save best for Hole {result.hole}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy || !online}
+                    onClick={() => {
+                      const nextSeed = seed + 1;
+                      setSeed(nextSeed);
+                      void runCompare(nextSeed);
+                    }}
+                  >
+                    {busy ? "Simulating…" : "Re-simulate"}
+                  </button>
+                </div>
+              </div>
+
+              {/* Full Shot-by-Shot Replay RIGHT AT THE TOP (Best / Worst / Tee / Approach / Chip / Putts) */}
+              <h3>View shots</h3>
+              <div className="quick-view-row" role="group" aria-label="Quick view">
+                <button
+                  type="button"
+                  className="tiny-btn"
+                  onClick={() => {
+                    setShowPlanA(true);
+                    setShowPlanB(true);
+                  }}
+                >
+                  Both
+                </button>
+                <button
+                  type="button"
+                  className="tiny-btn"
+                  onClick={() => {
+                    setShowPlanA(true);
+                    setShowPlanB(false);
+                    setSelection([0, 0]);
+                  }}
+                >
+                  Only A
+                </button>
+                <button
+                  type="button"
+                  className="tiny-btn"
+                  onClick={() => {
+                    setShowPlanA(false);
+                    setShowPlanB(true);
+                    setSelection([1, 0]);
+                  }}
+                >
+                  Only B
+                </button>
+                <button
+                  type="button"
+                  className="tiny-btn"
+                  onClick={() => {
+                    const p = result.plans[side];
+                    setShowPlanA(side === 0);
+                    setShowPlanB(side === 1);
+                    if (p.best_index != null) jumpToTrial(side, p.best_index);
+                  }}
+                >
+                  Best ({result.plans[side].stats.best ?? "—"})
+                </button>
+                <button
+                  type="button"
+                  className="tiny-btn"
+                  onClick={() => {
+                    const p = result.plans[side];
+                    setShowPlanA(side === 0);
+                    setShowPlanB(side === 1);
+                    if (p.worst_index != null) jumpToTrial(side, p.worst_index);
+                  }}
+                >
+                  Worst ({result.plans[side].stats.worst ?? "—"})
+                </button>
+              </div>
+              <div className="plan-tabs plan-tabs--two">
+                {result.plans.map((p, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    aria-pressed={side === i}
+                    style={{ borderBottomColor: planColors[i] }}
+                    onClick={() => setSelection([i, 0])}
+                  >
+                    {i === 0 ? "Plan A" : "Plan B"} · {p.name}
+                  </button>
+                ))}
+              </div>
+              <label className="trial-picker">
+                Trial
+                <select value={trialIds[side]} onChange={(e) => jumpToTrial(side, Number(e.target.value))}>
+                  {result.plans[side].trials.map((t, j) => (
+                    <option key={j} value={j}>
+                      Trial {j + 1} · {t.score ?? "unfinished"}
+                      {t.putts != null && t.putts >= 3 ? " · 3-putt" : ""}
+                      {t.penalties ? " · penalty" : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              {activeTrial && (
+                <div className="trial">
+                  {activeTrial.shots.map((s, j) => (
+                    <button
+                      key={j}
+                      type="button"
+                      className="shot-jump"
+                      aria-pressed={shotIndex === j}
+                      onClick={() => setSelection([side, j])}
+                    >
+                      {j + 1} · {s.phase} · {s.club} <b>{yard(s.shot.carry_m)} yd</b>
+                      <small>
+                        {s.lie.replaceAll("_", " ")} → {s.shot.rest.surface_class.replaceAll("_", " ")} ·{" "}
+                        {yard(s.shot.distance_remaining_m ?? 0)} yd left
+                      </small>
+                      {s.shot.rest.surface_class === "unknown" && (
+                        <small className="risk-note">{dropLabel(s.shot)}</small>
+                      )}
+                      {["water", "wetland", "wetlands"].includes(s.shot.rest.surface_class) && (
+                        <small className="risk-note">+1 · replay from previous lie</small>
+                      )}
+                    </button>
+                  ))}
+                  {activeTrial.putts != null && (
+                    <small>
+                      + {activeTrial.putts} simulated putt{activeTrial.putts === 1 ? "" : "s"}
+                      {activeTrial.putts >= 3 ? " (3-putt)" : ""} → Score{" "}
+                      <strong>{activeTrial.score}</strong>
+                    </small>
+                  )}
+                </div>
+              )}
+
+              {/* Side-by-side comparison table */}
+              <h3>Plan A vs. Plan B</h3>
+              <table className="comparison">
+                <thead>
+                  <tr>
+                    <th>Hole {result.hole}</th>
+                    {result.plans.map((p, i) => (
+                      <th key={i} style={{ color: planColors[i] }}>
+                        {i === 0 ? "A" : "B"} · {p.name}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {[
+                    ["Best case", (p: PlannedOption) => p.stats.best ?? "—"],
+                    ["75th (good day)", (p: PlannedOption) => p.stats.p25 ?? "—"],
+                    ["Average", (p: PlannedOption) => p.stats.mean?.toFixed(2) ?? "—"],
+                    ["25th (rough day)", (p: PlannedOption) => p.stats.p75 ?? "—"],
+                    ["Worst case", (p: PlannedOption) => p.stats.worst ?? "—"],
+                    ["Tee aim", (p: PlannedOption) => angleLabel(p.tee_aim.offset_deg)],
+                    ["Fairway", (p: PlannedOption) => percent((p.stats.tee_surfaces.fairway ?? 0) / result.count)],
+                    ["Penalties", (p: PlannedOption) => percent(p.stats.penalty_holes / result.count)],
+                    ["Unmapped tee", (p: PlannedOption) => percent((p.stats.tee_surfaces.unknown ?? 0) / result.count)],
+                    ["Unfinished", (p: PlannedOption) => p.stats.unfinished],
+                  ].map(([label, fn]) => (
+                    <tr key={label as string}>
+                      <th>{label as string}</th>
+                      {result.plans.map((p, i) => (
+                        <td key={i}>{(fn as (p: PlannedOption) => string | number)(p)}</td>
+                      ))}
+                    </tr>
+                  ))}
+                  <tr>
+                    <th>Save</th>
+                    {result.plans.map((p, i) => (
+                      <td key={i}>
+                        <button
+                          type="button"
+                          className="tiny-btn"
+                          disabled={saveBusy}
+                          onClick={() => void saveOption(p, i === 0 ? "plan_a" : "plan_b")}
+                        >
+                          Save {i === 0 ? "A" : "B"}
+                        </button>
+                      </td>
+                    ))}
+                  </tr>
+                </tbody>
+              </table>
+
+              <details className="section">
+                <summary>Score distribution &amp; tee mix ({side === 0 ? "Plan A" : "Plan B"})</summary>
+                {Object.entries(result.plans[side].stats.scores).map(([s, n]) => (
+                  <div key={s} className="score-row">
+                    {s}
+                    <i
+                      style={{
+                        width: percent((n / Math.max(1, result.plans[side].stats.finished)) * 0.7),
+                        background: planColors[side],
+                      }}
+                    />
+                    {percent(n / Math.max(1, result.plans[side].stats.finished))}
+                  </div>
+                ))}
+                <SurfaceBar counts={result.plans[side].stats.tee_surfaces} />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextSeed = seed + 1;
+                    setSeed(nextSeed);
+                    void runCompare(nextSeed);
+                  }}
+                >
+                  New random draw (seed {seed})
+                </button>
+              </details>
+            </>
           )}
 
-          {cloudLoading && <small>Updating shot dispersion…</small>}
-
-          <details className="section">
-            <summary>Score distribution &amp; tee mix ({side === 0 ? "Plan A" : "Plan B"})</summary>
-            {Object.entries(result.plans[side].stats.scores).map(([s, n]) => (
-              <div key={s} className="score-row">
-                {s}
-                <i
-                  style={{
-                    width: percent((n / Math.max(1, result.plans[side].stats.finished)) * 0.7),
-                    background: planColors[side],
-                  }}
-                />
-                {percent(n / Math.max(1, result.plans[side].stats.finished))}
-              </div>
-            ))}
-            <SurfaceBar counts={result.plans[side].stats.tee_surfaces} />
-            <button
-              type="button"
-              onClick={() => {
-                const nextSeed = seed + 1;
-                setSeed(nextSeed);
-                void runCompare(nextSeed);
-              }}
-            >
-              New random draw (seed {seed})
-            </button>
-          </details>
+          {targetZones?.mapped && (
+            <details className="section">
+              <summary>Target zone details</summary>
+              <ul className="optimal-zone-list">
+                {targetZones.zones
+                  .filter((z) => z.kind !== "pin_inner")
+                  .map((z) => (
+                    <li key={z.id} style={{ borderLeftColor: z.color }}>
+                      <strong>{z.label}</strong>
+                      <small>{z.sublabel}</small>
+                    </li>
+                  ))}
+              </ul>
+            </details>
+          )}
         </>
       )}
 
-      <details className="section">
-        <summary>How percentiles &amp; aiming points work</summary>
-        <p className="note">
-          Each plan runs paired trials using your golfer’s real bag, miss tendencies, slope, lie, wind, and mapped
-          hazards. <strong>Best</strong> is the lowest simulated score, <strong>75th (good day)</strong> beats 75% of
-          trials, <strong>Avg</strong> is the mean, <strong>25th (rough day)</strong> is the higher-stroke quartile, and{" "}
-          <strong>Worst</strong> is the highest simulated score. Each club’s shaded zone and ⊕ aiming marker show
-          where that specific club targets on the fairway or green (adjusted for your lateral miss bias), alongside the
-          10–15 ft approach pin ring and par 5 layup / go-for-it zones.
-        </p>
-      </details>
+      {/* ==================== TAB 2: 18-HOLE ROUND ==================== */}
+      {subTab === "round" && (
+        <>
+          {/* 18-hole Simulation Card */}
+          <div className="round-strip">
+            <div className="optimal-zones-card__head">
+              <small className="eyebrow">18-hole simulation</small>
+              <small className="note">
+                seed {projection?.seed ?? seed} · {projection?.count ?? count} trials
+              </small>
+            </div>
+            <div className="round-strip__stats round-strip__stats--five">
+              <div>
+                <small>Best</small>
+                <strong className="stat-good">{projection?.summary.best_round_total ?? "—"}</strong>
+              </div>
+              <div>
+                <small>75th</small>
+                <strong>{projection?.summary.p25_round_total ?? "—"}</strong>
+              </div>
+              <div className="stat-main">
+                <small>Avg</small>
+                <strong>
+                  {projection?.summary.optimal_round_total != null
+                    ? projection.summary.optimal_round_total.toFixed(1)
+                    : "—"}
+                </strong>
+              </div>
+              <div>
+                <small>25th</small>
+                <strong>{projection?.summary.p75_round_total ?? "—"}</strong>
+              </div>
+              <div>
+                <small>Worst</small>
+                <strong className="stat-warn">{projection?.summary.worst_round_total ?? "—"}</strong>
+              </div>
+            </div>
+            {projection?.summary.optimal_over_par != null && (
+              <small className="note round-subnote">
+                Average{" "}
+                <strong>
+                  {projection.summary.optimal_over_par >= 0 ? "+" : ""}
+                  {projection.summary.optimal_over_par.toFixed(1)}
+                </strong>{" "}
+                vs par {projection.summary.total_par}
+              </small>
+            )}
+            <div className="round-strip__actions">
+              <button
+                type="button"
+                className="primary"
+                disabled={!online || projBusy}
+                onClick={() => void loadRoundProjection(!!projection)}
+              >
+                {projBusy ? "Simulating 18…" : projection ? "Re-run 18 holes" : "Simulate 18 holes"}
+              </button>
+              {projection && (
+                <button type="button" disabled={saveBusy} onClick={() => void saveAllBest()}>
+                  Save all 18
+                </button>
+              )}
+            </div>
+          </div>
+
+          {projection && (
+            <div className="round-card-wrap round-card-wrap--tall">
+              <table className="comparison round-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Club</th>
+                    <th>Best</th>
+                    <th>75th</th>
+                    <th>Avg</th>
+                    <th>25th</th>
+                    <th>Wst</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {projection.holes.map((h) => {
+                    const s = h.saved_strategy;
+                    const useSaved = h.using_saved && s;
+                    return (
+                      <tr key={h.hole} className={h.hole === hole ? "is-current" : useSaved ? "is-saved-row" : ""}>
+                        <th onClick={() => openProjectedHole(h)} style={{ cursor: "pointer" }}>
+                          {h.hole}
+                          {useSaved ? "✓" : ""}
+                        </th>
+                        <td onClick={() => openProjectedHole(h)} style={{ cursor: "pointer" }}>
+                          {useSaved ? s.label.replace(/^Plan [AB]: /, "") : (h.best_club_name ?? "—")}
+                        </td>
+                        <td onClick={() => openProjectedHole(h)} style={{ cursor: "pointer" }}>
+                          {(useSaved && s.best_score != null ? s.best_score : h.best_score) ?? "—"}
+                        </td>
+                        <td onClick={() => openProjectedHole(h)} style={{ cursor: "pointer" }}>
+                          {(useSaved && s.p25_score != null ? s.p25_score : h.p25_score) ?? "—"}
+                        </td>
+                        <td onClick={() => openProjectedHole(h)} style={{ cursor: "pointer" }}>
+                          <strong>
+                            {useSaved && s.expected_strokes != null
+                              ? s.expected_strokes.toFixed(2)
+                              : (h.optimal_expected_strokes?.toFixed(2) ?? "—")}
+                          </strong>
+                        </td>
+                        <td onClick={() => openProjectedHole(h)} style={{ cursor: "pointer" }}>
+                          {(useSaved && s.p75_score != null ? s.p75_score : h.p75_score) ?? "—"}
+                        </td>
+                        <td onClick={() => openProjectedHole(h)} style={{ cursor: "pointer" }}>
+                          {(useSaved && s.worst_score != null ? s.worst_score : h.worst_score) ?? "—"}
+                        </td>
+                        <td>
+                          {!useSaved && h.best_club_id && (
+                            <button
+                              type="button"
+                              className="tiny-btn"
+                              disabled={saveBusy}
+                              onClick={() => {
+                                void saveHoleStrategyApi({
+                                  player_id: playerId,
+                                  hole: h.hole,
+                                  par: h.par,
+                                  label: `Plan A: ${h.best_club_name}`,
+                                  source: "projected",
+                                  shot_clubs: [h.best_club_id],
+                                  aim_mode: "fairway",
+                                  best_score: h.best_score ?? null,
+                                  p25_score: h.p25_score ?? null,
+                                  expected_strokes: h.optimal_expected_strokes,
+                                  p75_score: h.p75_score ?? null,
+                                  worst_score: h.worst_score ?? null,
+                                  ideal_score: h.best_score ?? null,
+                                  trial_count: h.trial_count ?? projection.count ?? Number(count),
+                                  fairway_rate: h.fairway_rate,
+                                  water_rate: h.water_rate,
+                                  wind_speed_m_s: Number(wind) || 0,
+                                  wind_from_deg: Number(windFrom) || 0,
+                                }).then((next) => {
+                                  onSavedChange(next);
+                                  setSaveNote(
+                                    `Saved ${h.best_club_name} (${h.optimal_expected_strokes?.toFixed(2)} avg) for Hole ${h.hole}.`,
+                                  );
+                                });
+                              }}
+                            >
+                              Save
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              <small className="note">
+                Click any hole row to open it in <strong>Compare hole</strong> with its picked club, full tee →
+                approach → putt replay, and Best/Worst buttons.
+              </small>
+            </div>
+          )}
+
+          {/* My Saved Round Card */}
+          <div className="round-strip saved-round-card">
+            <div className="optimal-zones-card__head">
+              <div>
+                <small className="eyebrow">My saved round</small>
+                <strong>
+                  {savedStrategies?.saved_count ?? 0}/18 holes saved
+                  {savedStrategies?.saved_expected_sum != null && (
+                    <span className="saved-sum">
+                      {" "}
+                      · {savedStrategies.saved_expected_sum.toFixed(1)}
+                      {savedStrategies.saved_over_par != null
+                        ? ` (${savedStrategies.saved_over_par >= 0 ? "+" : ""}${savedStrategies.saved_over_par.toFixed(1)})`
+                        : ""}
+                    </span>
+                  )}
+                </strong>
+              </div>
+            </div>
+            {(savedStrategies?.saved_count ?? 0) > 0 && (
+              <>
+                <div className="round-strip__stats round-strip__stats--five">
+                  <div>
+                    <small>Best</small>
+                    <strong className="stat-good">
+                      {savedStrategies?.saved_best_sum != null ? Math.round(savedStrategies.saved_best_sum) : "—"}
+                    </strong>
+                  </div>
+                  <div>
+                    <small>75th</small>
+                    <strong>
+                      {savedStrategies?.saved_p25_sum != null ? Math.round(savedStrategies.saved_p25_sum) : "—"}
+                    </strong>
+                  </div>
+                  <div className="stat-main">
+                    <small>Avg</small>
+                    <strong>
+                      {savedStrategies?.saved_expected_sum != null ? savedStrategies.saved_expected_sum.toFixed(1) : "—"}
+                    </strong>
+                  </div>
+                  <div>
+                    <small>25th</small>
+                    <strong>
+                      {savedStrategies?.saved_p75_sum != null ? Math.round(savedStrategies.saved_p75_sum) : "—"}
+                    </strong>
+                  </div>
+                  <div>
+                    <small>Worst</small>
+                    <strong className="stat-warn">
+                      {savedStrategies?.saved_worst_sum != null ? Math.round(savedStrategies.saved_worst_sum) : "—"}
+                    </strong>
+                  </div>
+                </div>
+                <div className="round-card-wrap">
+                  <table className="comparison round-table">
+                    <thead>
+                      <tr>
+                        <th>#</th>
+                        <th>Saved plan</th>
+                        <th>Best</th>
+                        <th>75th</th>
+                        <th>Avg</th>
+                        <th>25th</th>
+                        <th>Wst</th>
+                        <th />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {Object.values(savedStrategies?.holes ?? {})
+                        .sort((a, b) => a.hole - b.hole)
+                        .map((s) => (
+                          <tr key={s.hole} className={s.hole === hole ? "is-current" : "is-saved-row"}>
+                            <th
+                              onClick={() => {
+                                setSubTab("hole");
+                                onSelectHole(s.hole);
+                              }}
+                              style={{ cursor: "pointer" }}
+                            >
+                              {s.hole}
+                            </th>
+                            <td
+                              onClick={() => {
+                                setSubTab("hole");
+                                onSelectHole(s.hole);
+                              }}
+                              style={{ cursor: "pointer" }}
+                            >
+                              <strong className="saved-label-cell">{s.label.replace(/^Plan [AB]: /, "")}</strong>
+                            </td>
+                            <td>{s.best_score ?? "—"}</td>
+                            <td>{s.p25_score ?? "—"}</td>
+                            <td>{s.expected_strokes != null ? s.expected_strokes.toFixed(2) : "—"}</td>
+                            <td>{s.p75_score ?? "—"}</td>
+                            <td>{s.worst_score ?? "—"}</td>
+                            <td>
+                              <button
+                                type="button"
+                                className="tiny-btn"
+                                title={`Remove saved plan for hole ${s.hole}`}
+                                disabled={saveBusy}
+                                onClick={() => void clearSavedHole(s.hole)}
+                              >
+                                ×
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </div>
+        </>
+      )}
     </section>
   );
 }

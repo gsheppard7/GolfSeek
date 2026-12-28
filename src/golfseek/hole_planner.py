@@ -157,6 +157,7 @@ def _play_custom_trial(
     *,
     aim_cache: dict[tuple[Any, ...], tuple[float, float, float | None, dict[str, Any] | None]],
     ideal_mode: bool = False,
+    par: int | None = None,
 ) -> dict[str, Any]:
     """Play one hole trial respecting optional per-shot club overrides.
 
@@ -299,11 +300,17 @@ def _play_custom_trial(
                 )
             break
 
+    raw_score = None if putts is None else swing + penalties + putts
+    max_score = (int(par) + 2) if par is not None else None
+    capped = bool(raw_score is not None and max_score is not None and raw_score > max_score)
+    final_score = max_score if capped else raw_score
     return {
         "shots": shots,
         "penalties": penalties,
         "putts": putts,
-        "score": None if putts is None else swing + penalties + putts,
+        "raw_score": raw_score,
+        "capped": capped,
+        "score": final_score,
     }
 
 
@@ -543,6 +550,7 @@ def plan_hole(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
                 env,
                 seed + i * 10,
                 aim_cache=aim_cache,
+                par=par,
             )
             for i in range(count)
         ]
@@ -830,6 +838,7 @@ def round_projection(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
                         env,
                         seed + i * 10,
                         aim_cache=aim_cache,
+                        par=par,
                     )
                     for i in range(count)
                 ]

@@ -1976,3 +1976,53 @@ summary {
 .quick-view-row button {
   flex: 1;
 }
+.projected-pick-badge {
+  border-left-color: #76f7dc;
+  background: #172729;
+}
+.planner-subtabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin: 6px 0 10px;
+  padding: 3px;
+  background: #13191f;
+  border: 1px solid #2d3842;
+  border-radius: 6px;
+}
+.planner-subtabs button {
+  padding: 6px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: #aeb8c0;
+}
+.planner-subtabs button[aria-selected="true"] {
+  background: #233329;
+  border-color: #6b9176;
+  color: #f4efe6;
+}
+.round-card-wrap--tall {
+  max-height: 460px;
+}
+.plan-setup--inline {
+  margin: 8px 0 10px;
+}
+.compact-env-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 6px 0;
+}
+.compact-env-row label {
+  font-size: 11px;
+  color: #b7c6bc;
+}
+.compact-env-row input,
+.compact-env-row select {
+  width: 100%;
+  padding: 3px 5px;
+  font-size: 12px;
+}

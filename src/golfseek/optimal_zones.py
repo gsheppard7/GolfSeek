@@ -852,61 +852,187 @@ def plan_target_zones(
     zones: list[dict[str, Any]] = []
     routes: list[dict[str, Any]] = []
 
+    def _water_or_bunker_near(runtime: Any, pt: tuple[float, float], radius_m: float = 15.0) -> bool:
+        """Check actual mapped surfaces around pt for water or bunkers."""
+        e0, n0 = pt
+        for angle_deg in range(0, 360, 45):
+            ang = math.radians(angle_deg)
+            for r in (0.0, radius_m * 0.5, radius_m):
+                cls = runtime.lookup.surface_class_at(e0 + r * math.cos(ang), n0 + r * math.sin(ang))
+                if cls in ("water", "wetland", "wetlands", "bunker"):
+                    return True
+        return False
+
+    def _par5_layup_for_plan(
+        *,
+        slot_id: str,
+        label: str,
+        color: str,
+        tee_center: tuple[float, float],
+        tee_zone_xz: dict[str, float],
+        pin_pt: tuple[float, float],
+        fairway: Any,
+        clubs: list[dict[str, Any]],
+        p: dict[str, Any],
+    ) -> dict[str, Any] | None:
+        """Layup rule for Par 5s:
+        - Only show a layup when the green requires a 4-iron or longer (beyond 5-iron reach).
+        - If a 5-iron or shorter reaches the green, skip layup completely.
+        - Default safe layup uses up to a 7-iron (gets as close as safely possible!).
+        - If a 5-iron lands in the fairway with no nearby water/bunkers, lay up with 5-iron.
+        """
+        if fairway is None or fairway.is_empty:
+            return None
+        iron5 = next((c for c in clubs if c.get("id") == "iron5"), None)
+        iron7 = next((c for c in clubs if c.get("id") == "iron7"), None)
+        if iron7 is None:
+            iron7 = _closest_club(clubs, 175.0 * YARD_M, allow_driver=False)
+        if iron7 is None:
+            return None
+
+        rem_to_pin_m = math.dist(tee_center, pin_pt)
+        iron5_reach_m = (
+            float(iron5.get("max_total_yd") or iron5.get("max_carry_yd") or iron5["typical_carry_yd"]) * YARD_M
+            if iron5
+            else 215.0 * YARD_M
+        )
+        # If the golfer can reach the green with a 5-iron or shorter, no layup needed!
+        if rem_to_pin_m <= iron5_reach_m + 3.0 * YARD_M:
+            return None
+
+        def _fairway_band_for_club(club: dict[str, Any]) -> tuple[Any, tuple[float, float], tuple[float, float]] | None:
+            typ_m = float(club["typical_carry_yd"]) * YARD_M
+            lo_m = max(40.0 * YARD_M, typ_m - 10.0 * YARD_M)
+            hi_m = typ_m + 8.0 * YARD_M
+            geom = fairway.intersection(_ring_band(tee_center, lo_m, hi_m))
+            if geom.is_empty or geom.area < 12.0:
+                return None
+            pt = _largest_centroid(geom)
+            if pt is None:
+                return None
+            # Must stay meaningfully short of the green to be a layup.
+            if math.dist(pt, pin_pt) < 18.0 * YARD_M:
+                return None
+            return geom, pt, (lo_m / YARD_M, hi_m / YARD_M)
+
+        chosen_club = iron7
+        chosen = _fairway_band_for_club(iron7)
+        reason = "7-iron safe layup"
+
+        # If 5-iron lands in the fairway with no nearby water or bunkers, allow 5-iron layup!
+        if iron5 is not None:
+            hit5 = _fairway_band_for_club(iron5)
+            if hit5 is not None:
+                _g5, pt5, _r5 = hit5
+                if not _water_or_bunker_near(runtime, pt5, radius_m=15.0):
+                    chosen_club = iron5
+                    chosen = hit5
+                    reason = "5-iron layup · fairway clear, no trouble"
+
+        if chosen is None:
+            return None
+        layup_geom, layup_pt, (lo_yd, hi_yd) = chosen
+        shot_dist_m = math.dist(tee_center, layup_pt)
+        shot_yd = shot_dist_m / YARD_M
+        rem_left_yd = math.dist(layup_pt, pin_pt) / YARD_M
+
+        lat_bias_m = float((p.get("miss") or {}).get("lateral_bias_yd") or 0.0) * YARD_M
+        dx, dy = layup_pt[0] - tee_center[0], layup_pt[1] - tee_center[1]
+        if shot_dist_m > 1.0 and abs(lat_bias_m) > 0.1:
+            rx, ry = dy / shot_dist_m, -dx / shot_dist_m
+            aim_e, aim_n = layup_pt[0] - rx * lat_bias_m, layup_pt[1] - ry * lat_bias_m
+        else:
+            aim_e, aim_n = layup_pt[0], layup_pt[1]
+        aim_xz = _xz_dict(runtime, aim_e, aim_n)
+
+        zone = _serialize_zone(
+            runtime,
+            zone_id=f"layup_{slot_id}",
+            kind="layup",
+            label=f"{label} Layup · Hit {chosen_club['name']}",
+            sublabel=f"Hit {round(shot_yd)} yd from tee → leaves ~{round(rem_left_yd)} yd ({reason})",
+            color=color,
+            dashed=True,
+            geom=layup_geom,
+            club=chosen_club,
+            origin=tee_center,
+            pin=pin_pt,
+            range_yd=(lo_yd, hi_yd),
+        )
+        if zone is None:
+            return None
+        zone["aim_point_xz"] = aim_xz
+        zone["slot"] = slot_id
+        zone["origin_xz"] = tee_zone_xz
+        return zone
+
     tee_dict = runtime.tee_points().get(hole)
+    pin = _pin_xy(runtime, hole)
     tee_xz = _xz_dict(runtime, tee_dict["easting"], tee_dict["northing"]) if tee_dict else None
+    crs = _crs(runtime)
+    fairway = numbered_fairway_union(runtime.features, hole, horizontal_crs=crs, geometry_crs="EPSG:4326")
+    clubs = _flight_clubs(p)
+    is_par5 = base.get("par") == 5
 
-    if club_a:
-        za = club_landing_zone(
+    for slot_id, label, color, cid in (
+        ("plan_a", "Plan A", "#76f7dc", club_a),
+        ("plan_b", "Plan B", "#ffb966", club_b),
+    ):
+        if not cid:
+            continue
+        z = club_landing_zone(
             runtime,
             hole,
-            club_id=club_a,
-            slot_id="plan_a",
-            label="Plan A Target",
-            color="#76f7dc",
+            club_id=cid,
+            slot_id=slot_id,
+            label=f"{label} Target",
+            color=color,
             player_id=player_id,
             player=p,
         )
-        if za:
-            zones.append(za)
-            if tee_xz:
-                routes.append(
-                    {
-                        "id": "aim_plan_a",
-                        "label": f"Plan A aim ({za['club_name']})",
-                        "color": "#76f7dc",
-                        "dashed": True,
-                        "points_xz": [tee_xz, za["aim_point_xz"]],
-                    }
-                )
-    if club_b:
-        zb = club_landing_zone(
-            runtime,
-            hole,
-            club_id=club_b,
-            slot_id="plan_b",
-            label="Plan B Target",
-            color="#ffb966",
-            player_id=player_id,
-            player=p,
-        )
-        if zb:
-            zones.append(zb)
-            if tee_xz:
-                routes.append(
-                    {
-                        "id": "aim_plan_b",
-                        "label": f"Plan B aim ({zb['club_name']})",
-                        "color": "#ffb966",
-                        "dashed": True,
-                        "points_xz": [tee_xz, zb["aim_point_xz"]],
-                    }
-                )
-
-    # Always keep the 10–15 ft approach pin zone (and par 5 layup / go-for-it zones).
-    for z in base["zones"]:
-        if z["kind"] in ("approach", "pin_inner", "layup"):
+        if z:
             zones.append(z)
-        elif z["kind"] == "go_for_it" and base.get("par") == 5:
+            if tee_xz:
+                routes.append(
+                    {
+                        "id": f"aim_{slot_id}",
+                        "label": f"{label} aim ({z['club_name']})",
+                        "color": color,
+                        "dashed": True,
+                        "points_xz": [tee_xz, z["aim_point_xz"]],
+                    }
+                )
+            if is_par5 and pin:
+                lz = _par5_layup_for_plan(
+                    slot_id=slot_id,
+                    label=label,
+                    color=color,
+                    tee_center=(z["center_easting"], z["center_northing"]),
+                    tee_zone_xz=z["center_xz"],
+                    pin_pt=(float(pin[0]), float(pin[1])),
+                    fairway=fairway,
+                    clubs=clubs,
+                    p=p,
+                )
+                if lz:
+                    zones.append(lz)
+                    routes.append(
+                        {
+                            "id": f"layup_aim_{slot_id}",
+                            "label": f"{label} layup ({lz['club_name']})",
+                            "color": color,
+                            "dashed": True,
+                            "points_xz": [z["center_xz"], lz["aim_point_xz"]],
+                        }
+                    )
+
+    # Always keep the 10–15 ft approach pin zone (and par 5 go-for-it green zone).
+    for z in base["zones"]:
+        if z["kind"] in ("approach", "pin_inner"):
+            zones.append(z)
+        elif z["kind"] == "layup" and is_par5 and not club_a and not club_b:
+            zones.append(z)
+        elif z["kind"] == "go_for_it" and is_par5:
             zones.append(z)
         elif z["kind"] == "tee" and not club_a and not club_b:
             zones.append(z)

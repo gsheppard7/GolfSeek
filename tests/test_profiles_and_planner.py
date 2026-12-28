@@ -229,6 +229,8 @@ def test_sand_ridge_hole_planner_and_browser_integration():
         assert "worst" in stats
         if stats["best"] is not None and stats["worst"] is not None:
             assert stats["best"] <= stats["p25"] <= stats["p75"] <= stats["worst"]
+            if res["par"] is not None:
+                assert stats["worst"] <= res["par"] + 2
     assert res["target_zones"]["zones"]
 
     tee = rt.tee_points()[10]

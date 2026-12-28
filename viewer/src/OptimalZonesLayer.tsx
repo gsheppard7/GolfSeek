@@ -113,12 +113,20 @@ function ZoneMesh({
                 : zone.kind === "tee"
                   ? "Tee"
                   : zone.kind === "layup"
-                    ? "Layup"
+                    ? zone.slot === "plan_a"
+                      ? "A Layup"
+                      : zone.slot === "plan_b"
+                        ? "B Layup"
+                        : "Layup"
                     : zone.kind === "go_for_it"
                       ? "Go for it"
                       : "10–15 ft"}
             </strong>
-            {zone.club_name ? ` · ${zone.club_name}` : ""}
+            {zone.club_name
+              ? zone.kind === "layup"
+                ? ` · Hit ${zone.club_name} (${Math.round(zone.distance_from_origin_yd)} yd)`
+                : ` · ${zone.club_name}`
+              : ""}
           </span>
         </Html>
       )}
