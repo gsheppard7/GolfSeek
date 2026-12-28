@@ -1,5 +1,6 @@
+import { Icon } from "./MapNav";
 import type { AppMode } from "./StatusDot";
-import { APP_MODES, StatusDot } from "./StatusDot";
+import { StatusDot } from "./StatusDot";
 
 export interface ScorecardHole {
   hole: number;
@@ -11,9 +12,6 @@ export interface ScorecardHole {
 
 export function TopBar({
   courseName,
-  courseDraft,
-  onCourseDraft,
-  onLoadCourse,
   holeLabel,
   teeSetId,
   teeSets,
@@ -26,11 +24,9 @@ export function TopBar({
   status,
   developer,
   onDeveloper,
+  onHome,
 }: {
   courseName: string;
-  courseDraft: string;
-  onCourseDraft: (value: string) => void;
-  onLoadCourse: () => void;
   holeLabel: string;
   teeSetId: string;
   teeSets: { id: string; name: string }[];
@@ -43,13 +39,28 @@ export function TopBar({
   status: "checking" | "online" | "offline" | "busy";
   developer: boolean;
   onDeveloper: () => void;
+  /** Opens the home view. Without it the brand is plain text, not a dead button. */
+  onHome?: () => void;
 }) {
-  return (
-    <header className="topbar">
-      <div className="topbar__brand">
+  const brand = (
+    <>
+      <Icon name="flag" />
+      <span className="topbar__names">
         <span className="eyebrow">GolfSeek</span>
         <strong>{courseName}</strong>
-      </div>
+      </span>
+    </>
+  );
+  return (
+    <header className="topbar">
+      {onHome ? (
+        <button type="button" className="topbar__brand" title="Course home" onClick={onHome}>
+          {brand}
+          <span className="sr-only">, course home</span>
+        </button>
+      ) : (
+        <div className="topbar__brand">{brand}</div>
+      )}
       <nav className="main-tabs" aria-label="Primary tools">
         <button type="button" aria-pressed={mode === "plan"} onClick={() => onMode("plan")}>
           Hole Planner
@@ -58,16 +69,9 @@ export function TopBar({
           Shot Simulator
         </button>
       </nav>
-      <button type="button" className="profile-btn" onClick={onOpenProfiles} title="Switch or edit golfer profiles">
-        <span className="profile-btn__label">Golfer</span>
-        <strong>
-          {playerName}
-          {driverCarryYd ? ` (${Math.round(driverCarryYd)} yd)` : ""}
-        </strong>
-      </button>
       <p className="topbar__hole">{holeLabel}</p>
       <label className="topbar__tees">
-        Tees
+        <span className="topbar__tees-label">Tees</span>
         <select value={teeSetId} onChange={(event) => onTeeSet(event.target.value)}>
           {teeSets.map((tee) => (
             <option key={tee.id} value={tee.id}>
@@ -76,35 +80,23 @@ export function TopBar({
           ))}
         </select>
       </label>
-      <form
-        className="topbar__course"
-        onSubmit={(event) => {
-          event.preventDefault();
-          onLoadCourse();
-        }}
-      >
-        <label>
-          Course
-          <input value={courseDraft} onChange={(event) => onCourseDraft(event.target.value)} />
-        </label>
-        <button type="submit">Load</button>
-      </form>
-      {developer && (
-        <label>
-          Legacy
-          <select value={mode} onChange={(event) => onMode(event.target.value as AppMode)}>
-            {APP_MODES.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.label}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      <button type="button" onClick={onDeveloper}>
-        {developer ? "Hide settings" : "Settings"}
+      <button type="button" className="profile-btn" onClick={onOpenProfiles} title="Switch or edit golfer profiles">
+        <Icon name="golfer" />
+        <span className="sr-only">Golfer: </span>
+        <span className="profile-btn__name">{playerName}</span>
+        {driverCarryYd ? <span className="profile-btn__carry">{Math.round(driverCarryYd)} yd</span> : null}
       </button>
       <StatusDot state={status} />
+      <button
+        type="button"
+        className="dev-toggle"
+        aria-pressed={developer}
+        aria-label="Developer tools"
+        title={developer ? "Hide developer tools" : "Show developer tools"}
+        onClick={onDeveloper}
+      >
+        <Icon name="code" />
+      </button>
     </header>
   );
 }

@@ -38,7 +38,7 @@ import {
   type LocalBoundsXZ,
 } from "./roundCamera";
 import { TerrainView } from "./Terrain";
-import { MapNav } from "./shell/MapNav";
+import { Icon, MapButton, MapNav } from "./shell/MapNav";
 import { mapKeyboardEffect, type OrbitKeyboardCommand } from "./orbitKeyboard";
 import {
   filterSurfacePolygonsForHoleView,
@@ -99,8 +99,8 @@ import {
 } from "./round";
 import { DevPanel } from "./shell/DevPanel";
 import { HoleRail } from "./shell/HoleRail";
-import { ResultsDrawer } from "./shell/ResultsDrawer";
-import type { AppMode } from "./shell/StatusDot";
+import { ResultsDrawer, ShellDrawer } from "./shell/ResultsDrawer";
+import { APP_MODES, type AppMode } from "./shell/StatusDot";
 import { TopBar } from "./shell/TopBar";
 import { CaddiePanel, type CaddieStep } from "./modes/CaddiePanel";
 import { ExplorePanel } from "./modes/ExplorePanel";
@@ -138,13 +138,18 @@ import {
   shouldIgnoreGreenReadClick,
   shouldIgnoreHoleBookClick,
 } from "./roundGreenBook";
-import { panelAsideClassName, togglePanelCollapsed } from "./layoutPanel";
+import { appLayoutClassName, panelAsideClassName, togglePanelCollapsed } from "./layoutPanel";
 import { MapHoleSwitcher } from "./holeMapSwitcherLayer";
 import { playServerOfflineMessage, type RoundActionState } from "./roundHints";
 import { formatRoundLastActionLine, type RoundLastAction } from "./roundLastAction";
 import { loadStoredTeeShotAttempt, storedTeeOverrideFromRoundState, type StoredTeeRoundAnchor } from "./roundTeeShot";
 
 const HOLE_NUMBERS = Array.from({ length: 18 }, (_, index) => index + 1);
+
+/** Narrow screens open on the map, with both sheets reduced to their handles. */
+function startsNarrow(): boolean {
+  return window.matchMedia("(max-width: 800px)").matches;
+}
 
 type Loaded = {
   manifest: Manifest;
@@ -315,6 +320,8 @@ export function App() {
   const compassRef = useRef<HTMLButtonElement>(null);
   const [orbitHoleBounds, setOrbitHoleBounds] = useState<LocalBoundsXZ | null>(null);
   const [panelCollapsed, setPanelCollapsed] = useState(false);
+  const [drawerCollapsed, setDrawerCollapsed] = useState(startsNarrow);
+  const [resultsCollapsed, setResultsCollapsed] = useState(startsNarrow);
   const [orbitNudgeSeq, setOrbitNudgeSeq] = useState(0);
   const [orbitNudge, setOrbitNudge] = useState<OrbitKeyboardCommand | null>(null);
   const [lastAction, setLastAction] = useState<RoundLastAction | null>(null);
@@ -1441,19 +1448,47 @@ export function App() {
         } yd to the pin`
       : null;
 
+  function loadDraftCourse() {
+    const next = draft.trim();
+    if (!next) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set("course", next);
+    window.location.assign(url);
+  }
+
+  function changeMode(mode: AppMode) {
+    if (mode === appMode) return;
+    setZone(0);
+    setShowDots(true);
+    setFound(null);
+    setStrategyResult(null);
+    setRoundReview(null);
+    setCaddieReview(null);
+    setPlayedShot(null);
+    setPlayedCloud(null);
+    stopRequest();
+    setMovePin(false);
+    setPlan(null);
+    setPlanBall(null);
+    setPlanMode("hole");
+    setShotOverlay(null);
+    setShotCloud(null);
+    setOptimalZones(null);
+    setAppMode(mode);
+    setPick(mode === "finder" ? "browse" : "start");
+    fitHole();
+  }
+
+  function toggleDeveloper() {
+    // Legacy modes are developer tools, so hiding the tools leaves them too.
+    if (developerMode && !planning && !shooting) changeMode("plan");
+    setDeveloperMode(!developerMode);
+  }
+
   return (
-    <div className={developerMode ? "app app--dev" : "app"}>
+    <div className={`${appLayoutClassName(drawerCollapsed)}${developerMode ? " app--dev" : ""}`}>
       <TopBar
         courseName={manifest?.course_name || courseId}
-        courseDraft={draft}
-        onCourseDraft={setDraft}
-        onLoadCourse={() => {
-          const next = draft.trim();
-          if (!next) return;
-          const url = new URL(window.location.href);
-          url.searchParams.set("course", next);
-          window.location.assign(url);
-        }}
         holeLabel={holeLabel}
         teeSetId={teeSetId}
         teeSets={
@@ -1469,34 +1504,13 @@ export function App() {
         }
         onTeeSet={setTeeSetId}
         mode={appMode}
-        onMode={(mode) => {
-          if (mode === appMode) return;
-          setZone(0);
-          setShowDots(true);
-          setFound(null);
-          setStrategyResult(null);
-          setRoundReview(null);
-          setCaddieReview(null);
-          setPlayedShot(null);
-          setPlayedCloud(null);
-          stopRequest();
-          setMovePin(false);
-          setPlan(null);
-          setPlanBall(null);
-          setPlanMode("hole");
-          setShotOverlay(null);
-          setShotCloud(null);
-          setOptimalZones(null);
-          setAppMode(mode);
-          setPick(mode === "finder" ? "browse" : "start");
-          fitHole();
-        }}
+        onMode={changeMode}
         playerName={playerName}
         driverCarryYd={playerClubs.find((c) => c.id === "driver")?.typical_carry_yd ?? null}
         onOpenProfiles={() => setProfilesOpen(true)}
         status={busy ? "busy" : playServerOk == null ? "checking" : playServerOk ? "online" : "offline"}
         developer={developerMode}
-        onDeveloper={() => setDeveloperMode((value) => !value)}
+        onDeveloper={toggleDeveloper}
       />
       <ProfilesModal
         open={profilesOpen}
@@ -1525,13 +1539,26 @@ export function App() {
         mapped={mappedHoles}
         onSelect={(hole) => applyHoleOverlaySelection(hole)}
       />
-      <aside className="mode-column">
-        {healthError && (
-          <div className="server-note" role="alert">
-            {healthError} <button onClick={() => setRetry((n) => n + 1)}>Retry</button>
-          </div>
-        )}
-        {error && <p className="error">{error}</p>}
+      <div className="shell-dock">
+      <ShellDrawer
+        id="mode-drawer-body"
+        className="mode-drawer"
+        name="Tools"
+        title={APP_MODES.find((item) => item.id === appMode)?.label ?? "Tools"}
+        collapsed={drawerCollapsed}
+        onToggle={() => setDrawerCollapsed(togglePanelCollapsed(drawerCollapsed))}
+        bodyClassName="mode-column"
+        notice={
+          <>
+            {healthError && (
+              <div className="server-note" role="alert">
+                {healthError} <button onClick={() => setRetry((n) => n + 1)}>Retry</button>
+              </div>
+            )}
+            {error && <p className="error shell-drawer__error">{error}</p>}
+          </>
+        }
+      >
         {planning &&
           (typeof selectedHole === "number" && playerClubs.length ? (
             <HolePlannerPanel
@@ -1846,11 +1873,32 @@ export function App() {
           </section>
         )}
         {viewShot && loaded && <ShotProfile shot={viewShot} grid={loaded} onHover={setHover} />}
-      </aside>
+      </ShellDrawer>
+      {!finder && (
+        <ResultsDrawer
+          label={
+            planStep && plan
+              ? `${planStep.decision ? "Shot " : plan.side ? "B" : "A"}${plan.shotNumber ?? plan.index + 1} · ${planStep.phase} · ${planStep.club} from ${planStep.lie}`
+              : undefined
+          }
+          shot={viewShot}
+          cloud={viewCloud}
+          comparisons={appMode === "shotlab" ? comparisons : []}
+          busy={busy}
+          collapsed={resultsCollapsed}
+          onToggle={() => setResultsCollapsed(togglePanelCollapsed(resultsCollapsed))}
+        />
+      )}
+      </div>
       {developerMode && (
         <div className="dev-column">
           <DevPanel
             courseId={courseId}
+            courseDraft={draft}
+            onCourseDraft={setDraft}
+            onLoadCourse={loadDraftCourse}
+            mode={appMode}
+            onMode={changeMode}
             manifest={manifest}
             sample={sample}
             featuresSource={loaded?.featuresSource ?? null}
@@ -1866,26 +1914,6 @@ export function App() {
               {panelCollapsed ? "Controls" : "Hide controls"}
             </button>
             <div className="panel-body">
-              <header>
-                <p className="eyebrow">GolfSeek</p>
-                <h1>{manifest?.course_name || courseId}</h1>
-              </header>
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  const next = draft.trim();
-                  if (!next) return;
-                  const url = new URL(window.location.href);
-                  url.searchParams.set("course", next);
-                  window.location.assign(url);
-                }}
-              >
-                <label>
-                  Course
-                  <input value={draft} onChange={(event) => setDraft(event.target.value)} />
-                </label>
-                <button type="submit">Load</button>
-              </form>
               {error && <p className="error">{error}</p>}
               {!error && !loaded && <p>Loading terrain…</p>}
               {manifest && (
@@ -2376,25 +2404,36 @@ export function App() {
       <main className="map-stage">
         {loaded && (
           <div className="map-pane">
-            <div className="map-toolbar">
-              <button aria-expanded={switcher} aria-controls="map-hole-switcher" onClick={() => setSwitcher(!switcher)}>
-                #{selectedHole} ▾
-              </button>
-              <button onClick={fitHole}>Fit hole</button>
+            <div className="map-toolbar" role="group" aria-label="Map view">
               <button
+                type="button"
+                title="Choose hole"
+                aria-expanded={switcher}
+                aria-controls="map-hole-switcher"
+                onClick={() => setSwitcher(!switcher)}
+              >
+                <span className="sr-only">Choose hole, now </span>#{selectedHole}
+                <Icon name="chevron" />
+              </button>
+              <MapButton icon="fit" label="Fit hole" onClick={fitHole} />
+              <MapButton
+                icon={topDown ? "cube" : "plan"}
+                label={topDown ? "3D view" : "Top down"}
                 onClick={() => {
                   setTopDown(!topDown);
                   setCameraView({ mode: "orbit" });
                   setOrbitFrameSeq((n) => n + 1);
                 }}
-              >
-                {topDown ? "3D view" : "Top down"}
-              </button>
-              <button onClick={() => setLayer(layer === "ortho" ? "hillshade" : "ortho")}>
-                {layer === "ortho" ? "Relief" : "Aerial"}
-              </button>
+              />
+              <MapButton
+                icon="layers"
+                label={layer === "ortho" ? "Relief" : "Aerial"}
+                onClick={() => setLayer(layer === "ortho" ? "hillshade" : "ortho")}
+              />
               <button
+                type="button"
                 title="Terrain height multiplier"
+                aria-label={`Terrain height multiplier ${exaggeration}×`}
                 onClick={() => {
                   setExaggeration(exaggeration === 1 ? 2 : 1);
                   setOrbitFrameSeq((n) => n + 1);
@@ -2403,23 +2442,23 @@ export function App() {
                 {exaggeration}×
               </button>
               {!!zoneView?.zones.length && (
-                <button
+                <MapButton
+                  icon="zones"
+                  label="Zoom zones"
                   onClick={() =>
                     focusPoints(zoneView.zones.flatMap((item) => item.polygons.flatMap((part) => part.outer)))
                   }
-                >
-                  Zoom zones
-                </button>
+                />
               )}
               {viewCloud && (
-                <button aria-pressed={showDots} onClick={() => setShowDots(!showDots)}>
-                  Dots
-                </button>
+                <MapButton icon="dots" label="Dots" pressed={showDots} onClick={() => setShowDots(!showDots)} />
               )}
               {!!viewShot?.trajectory?.length && (
-                <button aria-pressed={!!replayShot} onClick={() => setReplayShot(replayShot ? null : viewShot)}>
-                  {replayShot ? "Stop" : "▶ Replay"}
-                </button>
+                <MapButton
+                  icon={replayShot ? "stop" : "play"}
+                  label={replayShot ? "Stop" : "Replay"}
+                  onClick={() => setReplayShot(replayShot ? null : viewShot)}
+                />
               )}
             </div>
             {zoneView && (
@@ -2686,19 +2725,6 @@ export function App() {
         )}
         {!loaded && <div className="stage-message">{error ? "Terrain is not available." : "Loading…"}</div>}
       </main>
-      {!finder && (
-        <ResultsDrawer
-          label={
-            planStep && plan
-              ? `${planStep.decision ? "Shot " : plan.side ? "B" : "A"}${plan.shotNumber ?? plan.index + 1} · ${planStep.phase} · ${planStep.club} from ${planStep.lie}`
-              : undefined
-          }
-          shot={viewShot}
-          cloud={viewCloud}
-          comparisons={appMode === "shotlab" ? comparisons : []}
-          busy={busy}
-        />
-      )}
     </div>
   );
 }

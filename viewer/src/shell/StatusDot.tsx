@@ -20,7 +20,7 @@ export function StatusDot({ state }: { state: "checking" | "online" | "offline" 
   return (
     <span className={`status-dot status-dot--${state}`} title={label}>
       <span className="status-dot__mark" aria-hidden />
-      {label}
+      <span className="status-dot__label">{label}</span>
     </span>
   );
 }
