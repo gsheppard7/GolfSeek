@@ -1,5 +1,27 @@
 # Progress
 
+## Unified Hole Planner, Shot Simulator & Golfer Profiles, 2026-12-27
+
+Direct user request to consolidate the viewer's multiple overlapping tabs into two primary tools plus saved golfer profiles and per-hole saved strategies. No task statuses were changed (`T129` stays `in_progress`, `T130–T136` stay `todo`). No git commits were made, and `verified` stays `false`.
+
+- **Backend:**
+  - `src/golfseek/profiles.py` — local golfer profile CRUD in `players/<id>.json` with distance scaling, skill presets (`scratch`, `mid`, `high`), miss tendencies, and safe ID handling (`default` protected from deletion).
+  - `src/golfseek/saved_strategies.py` — per-course, per-golfer saved hole strategies in `data/local/saved-strategies/<course>__<player>.json`.
+  - `src/golfseek/hole_planner.py` — `plan_hole` (Plan A, Plan B with customizable per-shot club sequences, plus Optimal/Ideal 3rd option with well-struck centered execution path; Optimal never scores worse than Plan A/B on paired trials) and `round_projection` (18-hole score projection with optimal, ideal, and saved totals).
+  - `src/golfseek/shot_browser.py` — `browse_clubs` evaluates all eligible clubs from any valid course point, lie, slope, and wind to a pin or custom target, identifying the optimal club and ideal shot preview.
+  - `src/golfseek/play_server.py` — added `/api/profiles`, `/api/profiles/<id>`, `/api/saved-strategies`, `/api/saved-strategies/<hole>`, `/api/plan-hole`, `/api/round-projection`, `/api/browse-clubs`, `DELETE` support, and `player_id` on `GET /api/player`.
+  - `src/golfseek/planner.py` — `_conditions` now passes `body` to `_player` so `player_id` works across existing endpoints.
+- **Viewer:**
+  - Simplified `viewer/src/shell/TopBar.tsx` and `StatusDot.tsx` to two primary tabs (**Hole Planner** and **Shot Simulator**) plus a **Golfer** profile button. Legacy modes remain available under Settings.
+  - Added `viewer/src/plannerApi.ts`, `viewer/src/shell/ProfilesModal.tsx`, `viewer/src/modes/HolePlannerPanel.tsx`, and `viewer/src/modes/ShotSimulatorPanel.tsx`.
+  - Updated `viewer/src/App.tsx`, `viewer/src/DecisionMap.tsx`, `viewer/src/outcomes.ts` (added 3rd Optimal plan color `#a7f760`), and `viewer/src/styles.css`.
+- **Tests & verification:**
+  - Added `tests/test_profiles_and_planner.py`.
+  - `.venv/bin/python -m pytest tests/test_profiles_and_planner.py tests/test_play_api.py tests/test_planning.py tests/test_hole_strategy.py -q` — 29 passed in 20 s.
+  - `cd viewer && npm test` — 25 files, 175 tests passed.
+  - `cd viewer && npm run build` — passed cleanly in 1.88 s.
+  - Restarted `.venv/bin/python -m golfseek.dev --course sand-ridge` (`http://localhost:5173/`).
+
 ## T129–T136 repair 5, 2026-12-27
 
 The project owner reports that project checks now run with the prepared Mayfield and Sand Ridge files and that all pytest tests pass (exit 0, 2026-12-27). B7 is resolved for project checks, and the four failures in the repair 2 entry are historical. That run predates the edits below. The first writer ran no commands. The second writer ran focused checks below. A full post-edit pytest run remains pending.

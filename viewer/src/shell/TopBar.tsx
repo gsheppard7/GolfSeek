@@ -21,6 +21,8 @@ export function TopBar({
   mode,
   onMode,
   playerName,
+  driverCarryYd,
+  onOpenProfiles,
   status,
   developer,
   onDeveloper,
@@ -36,6 +38,8 @@ export function TopBar({
   mode: AppMode;
   onMode: (mode: AppMode) => void;
   playerName: string;
+  driverCarryYd?: number | null;
+  onOpenProfiles: () => void;
   status: "checking" | "online" | "offline" | "busy";
   developer: boolean;
   onDeveloper: () => void;
@@ -46,13 +50,32 @@ export function TopBar({
         <span className="eyebrow">GolfSeek</span>
         <strong>{courseName}</strong>
       </div>
-      <nav className="main-tabs" aria-label="Tools">
-        {(["finder", "plan", "shotlab"] as const).map((id, i) => (
-          <button key={id} aria-pressed={mode === id} onClick={() => onMode(id)}>
-            {["Find ball", "Plan hole", "Shot Lab"][i]}
-          </button>
-        ))}
+      <nav className="main-tabs" aria-label="Primary tools">
+        <button type="button" aria-pressed={mode === "plan"} onClick={() => onMode("plan")}>
+          Hole Planner
+        </button>
+        <button type="button" aria-pressed={mode === "shot"} onClick={() => onMode("shot")}>
+          Shot Simulator
+        </button>
       </nav>
+      <button type="button" className="profile-btn" onClick={onOpenProfiles} title="Switch or edit golfer profiles">
+        <span className="profile-btn__label">Golfer</span>
+        <strong>
+          {playerName}
+          {driverCarryYd ? ` (${Math.round(driverCarryYd)} yd)` : ""}
+        </strong>
+      </button>
+      <p className="topbar__hole">{holeLabel}</p>
+      <label className="topbar__tees">
+        Tees
+        <select value={teeSetId} onChange={(event) => onTeeSet(event.target.value)}>
+          {teeSets.map((tee) => (
+            <option key={tee.id} value={tee.id}>
+              {tee.name}
+            </option>
+          ))}
+        </select>
+      </label>
       <form
         className="topbar__course"
         onSubmit={(event) => {
@@ -66,31 +89,20 @@ export function TopBar({
         </label>
         <button type="submit">Load</button>
       </form>
-      <p className="topbar__hole">{holeLabel}</p>
-      <label>
-        Card tees
-        <select value={teeSetId} onChange={(event) => onTeeSet(event.target.value)}>
-          {teeSets.map((tee) => (
-            <option key={tee.id} value={tee.id}>
-              {tee.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        All tools
-        <select value={mode} onChange={(event) => onMode(event.target.value as AppMode)}>
-          {APP_MODES.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.label}
-              {item.ready ? "" : " (not yet)"}
-            </option>
-          ))}
-        </select>
-      </label>
-      <p className="topbar__player">{playerName}</p>
+      {developer && (
+        <label>
+          Legacy
+          <select value={mode} onChange={(event) => onMode(event.target.value as AppMode)}>
+            {APP_MODES.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <button type="button" onClick={onDeveloper}>
-        {developer ? "Hide diagnostics" : "Settings"}
+        {developer ? "Hide settings" : "Settings"}
       </button>
       <StatusDot state={status} />
     </header>

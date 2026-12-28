@@ -7,10 +7,14 @@ import { areaColors, dotIndexes, planColors, type XY, type Area } from "./outcom
 import { localGroundYOffset, type HoleShotCloud, type HoleShotResult } from "./shot";
 import type { PlanScene } from "./modes/PlanPanel";
 import { StrategyZonesLayer } from "./StrategyZonesLayer";
+import { OptimalZonesLayer } from "./OptimalZonesLayer";
 import type { ZoneScene } from "./strategyZones";
+import type { OptimalZonesResponse, ShotBrowserOverlay } from "./plannerApi";
 
 export interface DecisionLayers {
   zones: ZoneScene | null;
+  optimalZones?: OptimalZonesResponse | null;
+  shotBrowser?: ShotBrowserOverlay | null;
   showDots: boolean;
   plan: PlanScene | null;
   areas: Area[];
@@ -116,7 +120,50 @@ export function DecisionMap({ layers, grid }: { layers: DecisionLayers; grid: Gr
   const putting = plan?.trials[plan.side].shots[plan.index]?.phase === "Putt";
   return (
     <>
+      {layers.optimalZones && <OptimalZonesLayer data={layers.optimalZones} grid={grid} />}
       {layers.zones && <StrategyZonesLayer scene={layers.zones} grid={grid} />}
+      {layers.shotBrowser && (
+        <group>
+          {layers.shotBrowser.clubs.map((entry, idx) => (
+            <group key={idx}>
+              <Line
+                points={[
+                  [layers.shotBrowser!.start.x, ground(grid, layers.shotBrowser!.start) + 0.65, layers.shotBrowser!.start.z],
+                  [entry.target.x, ground(grid, entry.target) + 0.65, entry.target.z],
+                ]}
+                color={entry.color}
+                dashed={!entry.isOptimal}
+                dashSize={2.4}
+                gapSize={1.4}
+                lineWidth={entry.isOptimal ? 3.5 : 2.5}
+                depthTest={false}
+                transparent
+                renderOrder={21}
+              />
+              <Html
+                position={[entry.target.x, ground(grid, entry.target) + 0.9, entry.target.z]}
+                center
+                zIndexRange={[28, 22]}
+                style={{ pointerEvents: "none" }}
+              >
+                <span className="aim-target" style={{ color: entry.color }}>
+                  <b>{entry.label}</b>
+                </span>
+              </Html>
+            </group>
+          ))}
+          {layers.shotBrowser.idealShot?.trajectory?.length ? (
+            <Line
+              points={layers.shotBrowser.idealShot.trajectory.map((p) => [p.x, p.y + 0.7, p.z] as [number, number, number])}
+              color="#a7f760"
+              lineWidth={4}
+              depthTest={false}
+              transparent
+              renderOrder={25}
+            />
+          ) : null}
+        </group>
+      )}
       {areas.map((area, i) =>
         area.bands.map((band, j) => {
           const pts = band.points.map((p) => [p.x, ground(grid, p) + 0.45, p.z] as [number, number, number]);
@@ -178,6 +225,7 @@ export function DecisionMap({ layers, grid }: { layers: DecisionLayers; grid: Gr
       )}
       {!plan && layers.selectedShot?.drop && <DropLine shot={layers.selectedShot} grid={grid} active />}
       {plan?.trials.map((trial, i) => {
+        if (plan.visibleSides && plan.visibleSides[i] === false) return null;
         const finalShot = trial.shots[trial.shots.length - 1]?.shot;
         const last = finalShot?.drop ?? finalShot?.rest;
         const selectedStep = trial.shots[plan.index];
@@ -215,7 +263,7 @@ export function DecisionMap({ layers, grid }: { layers: DecisionLayers; grid: Gr
                     <b>
                       {decision
                         ? `Aim · ${decision.club}`
-                        : `${i ? "B" : "A"} target · ${plan.aims[i].target?.surface}`}
+                        : `${i === 0 ? "A" : i === 1 ? "B" : "Opt"} · ${plan.aims[i].target?.surface ?? ""}`}
                     </b>
                   </span>
                 </Html>
@@ -265,7 +313,7 @@ export function DecisionMap({ layers, grid }: { layers: DecisionLayers; grid: Gr
                         aria-pressed={selected}
                         onClick={() => plan.choose(i, j)}
                       >
-                        {plan.trials.length === 1 ? "" : i ? "B" : "A"}
+                        {plan.trials.length === 1 ? "" : i === 0 ? "A" : i === 1 ? "B" : "★"}
                         {plan.shotNumber ?? j + 1}
                       </button>
                     </Html>

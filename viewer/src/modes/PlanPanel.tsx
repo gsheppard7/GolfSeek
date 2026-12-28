@@ -61,6 +61,7 @@ export interface PlanScene {
   pin: XY;
   side: number;
   index: number;
+  visibleSides?: boolean[];
   cloud: HoleShotCloud | null;
   choose: (side: number, index: number) => void;
 }

@@ -11,8 +11,18 @@ import {
 } from "./outcomes";
 import { ShotProfile, SurfaceBar } from "./OutcomePanel";
 import type { PlanBall, PlanMode, PlanScene } from "./modes/PlanPanel";
+import { HolePlannerPanel } from "./modes/HolePlannerPanel";
+import { ShotSimulatorPanel } from "./modes/ShotSimulatorPanel";
+import { ProfilesModal } from "./shell/ProfilesModal";
+import {
+  fetchSavedStrategies,
+  type FullProfile,
+  type OptimalZonesResponse,
+  type SavedStrategiesResponse,
+  type ShotBrowserOverlay,
+} from "./plannerApi";
 import { pinDistanceText, strokesText, zoneAt, zoneStyle, type ZoneScene } from "./strategyZones";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { RoundPanel } from "./RoundPanel";
 import {
@@ -236,8 +246,6 @@ function loadTexture(url: string): Promise<THREE.Texture> {
   });
 }
 
-const PlanPanel = lazy(() => import("./modes/PlanPanel"));
-
 export function App() {
   const params = new URLSearchParams(window.location.search);
   const initialCourse = params.get("course") || "sand-ridge";
@@ -249,7 +257,7 @@ export function App() {
   const [planMode, setPlanMode] = useState<PlanMode>("hole");
   const [planBall, setPlanBall] = useState<PlanBall | null>(null);
   const [plan, setPlan] = useState<PlanScene | null>(null);
-  const [zoneScene, setZoneScene] = useState<ZoneScene | null>(null);
+  const [zoneScene] = useState<ZoneScene | null>(null);
   const [pick, setPick] = useState<"start" | "aim" | "confirm" | "browse">("start");
   const [found, setFound] = useState<Sample | null>(null);
   const [zone, setZone] = useState(0);
@@ -311,7 +319,17 @@ export function App() {
   const [orbitNudge, setOrbitNudge] = useState<OrbitKeyboardCommand | null>(null);
   const [lastAction, setLastAction] = useState<RoundLastAction | null>(null);
   const [storedTeeRoundAnchor, setStoredTeeRoundAnchor] = useState<StoredTeeRoundAnchor | null>(null);
-  const [appMode, setAppMode] = useState<AppMode>("finder");
+  const [appMode, setAppMode] = useState<AppMode>("plan");
+  const [profileId, setProfileId] = useState("default");
+  const [profilesOpen, setProfilesOpen] = useState(false);
+  const [savedStrategies, setSavedStrategies] = useState<SavedStrategiesResponse | null>(null);
+  const [shotBall, setShotBall] = useState<Sample | null>(null);
+  const [shotTarget, setShotTarget] = useState<Sample | null>(null);
+  const [shotTargetMode, setShotTargetMode] = useState<"pin" | "custom">("pin");
+  const [shotPickMode, setShotPickMode] = useState<"ball" | "target">("ball");
+  const [shotOverlay, setShotOverlay] = useState<ShotBrowserOverlay | null>(null);
+  const [shotCloud, setShotCloud] = useState<HoleShotCloud | null>(null);
+  const [optimalZones, setOptimalZones] = useState<OptimalZonesResponse | null>(null);
   const [developerMode, setDeveloperMode] = useState(() => new URLSearchParams(window.location.search).has("dev"));
   const [teeSetId, setTeeSetId] = useState("double_diamond");
   const [scorecard, setScorecard] = useState<{
@@ -558,6 +576,19 @@ export function App() {
       });
     return () => ctl.abort();
   }, [courseId, loaded, retry]);
+
+  useEffect(() => {
+    if (!playServerOk) return;
+    let stale = false;
+    fetchSavedStrategies(profileId)
+      .then((res) => {
+        if (!stale) setSavedStrategies(res);
+      })
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
+  }, [playServerOk, profileId, courseId]);
 
   useEffect(() => {
     if (!playServerOk) {
@@ -1207,26 +1238,31 @@ export function App() {
   }, [customAim, pinSample, keepFinderAim]);
 
   const planning = appMode === "plan";
+  const shooting = appMode === "shot";
   const autoShot = planning && planMode === "shot";
   // Never draw another hole's zones while the panel remounts.
   const zoneView = planning && planMode === "strategy" && zoneScene?.hole === selectedHole ? zoneScene : null;
   const pickedZone = zoneView?.zones.find((item) => item.id === zoneView.selected);
-  const showRoundMarkers = !planning && !roundReviewLine && !caddieReviewStep;
+  const showRoundMarkers = !planning && !shooting && !roundReviewLine && !caddieReviewStep;
   const planStep = planning && plan ? plan.trials[plan.side].shots[plan.index] : null;
   const viewShot = planning
     ? (planStep?.shot ?? null)
-    : finder
-      ? null
-      : appMode === "shotlab"
-        ? drawnShot
-        : focusedShot;
+    : shooting
+      ? (shotOverlay?.idealShot ?? shotCloud?.highlight ?? null)
+      : finder
+        ? null
+        : appMode === "shotlab"
+          ? drawnShot
+          : focusedShot;
   const viewCloud = planning
     ? (plan?.cloud ?? null)
-    : finder
-      ? finder.layers.holeShotCloud
-      : appMode === "shotlab"
-        ? drawnCloud
-        : focusedCloud;
+    : shooting
+      ? shotCloud
+      : finder
+        ? finder.layers.holeShotCloud
+        : appMode === "shotlab"
+          ? drawnCloud
+          : focusedCloud;
   const areas = viewCloud?.areas ?? [];
   const [pendingKey, setPendingKey] = useState("");
   const finderKeyRef = useRef(finderKey);
@@ -1448,14 +1484,39 @@ export function App() {
           setPlan(null);
           setPlanBall(null);
           setPlanMode("hole");
+          setShotOverlay(null);
+          setShotCloud(null);
+          setOptimalZones(null);
           setAppMode(mode);
           setPick(mode === "finder" ? "browse" : "start");
           fitHole();
         }}
         playerName={playerName}
+        driverCarryYd={playerClubs.find((c) => c.id === "driver")?.typical_carry_yd ?? null}
+        onOpenProfiles={() => setProfilesOpen(true)}
         status={busy ? "busy" : playServerOk == null ? "checking" : playServerOk ? "online" : "offline"}
         developer={developerMode}
         onDeveloper={() => setDeveloperMode((value) => !value)}
+      />
+      <ProfilesModal
+        open={profilesOpen}
+        activeId={profileId}
+        onClose={() => setProfilesOpen(false)}
+        onSelect={(profile: FullProfile) => {
+          setProfileId(profile.id);
+          setPlayerName(profile.name);
+          setPlayerClubs(profile.clubs || []);
+          if (profile.miss) {
+            setGolferMiss({
+              lateral_bias_yd: profile.miss.lateral_bias_yd ?? 0,
+              distance_bias_yd: profile.miss.distance_bias_yd ?? 0,
+              execution_rate: profile.miss.execution_rate ?? 0.7,
+            });
+          }
+          setPlan(null);
+          setShotOverlay(null);
+          setShotCloud(null);
+        }}
       />
       <HoleRail
         holes={railHoles}
@@ -1473,37 +1534,70 @@ export function App() {
         {error && <p className="error">{error}</p>}
         {planning &&
           (typeof selectedHole === "number" && playerClubs.length ? (
-            <Suspense fallback={<p>Loading hole planner…</p>}>
-              <PlanPanel
-                mode={planMode}
-                onMode={(mode) => {
-                  setPlan(null);
-                  setPlanBall(null);
-                  setPlanMode(mode);
-                }}
-                ball={planBall}
-                pin={pinSample}
-                onBall={(value) => {
-                  const point = value && sampleFromEasting(value.easting, value.northing);
-                  setPlan(null);
-                  setPlanBall(point && value ? { point, lie: value.surface_class } : null);
-                }}
-                clubs={playerClubs}
-                miss={golferMiss}
-                golfer={golferFields}
-                onWind={setWindSpeed}
-                onWindFrom={setWindFrom}
-                hole={selectedHole}
-                online={!!playServerOk}
-                onScene={setPlan}
-                onZones={setZoneScene}
-                onFit={fitHole}
-                wind={windSpeed}
-                windFrom={windFrom}
-              />
-            </Suspense>
+            <HolePlannerPanel
+              hole={selectedHole}
+              par={selectedScorecard?.par || null}
+              playerId={profileId}
+              playerName={playerName}
+              clubs={playerClubs}
+              wind={windSpeed}
+              windFrom={windFrom}
+              onWind={setWindSpeed}
+              onWindFrom={setWindFrom}
+              online={!!playServerOk}
+              onSelectHole={(h) => applyHoleOverlaySelection(h)}
+              onScene={setPlan}
+              onOptimalZones={setOptimalZones}
+              onFit={fitHole}
+              savedStrategies={savedStrategies}
+              onSavedChange={setSavedStrategies}
+            />
           ) : (
-            <p>Choose a mapped hole and connect its shot server to plan shots.</p>
+            <p>Choose a mapped hole and connect its shot server to plan holes.</p>
+          ))}
+        {shooting &&
+          (typeof selectedHole === "number" && playerClubs.length ? (
+            <ShotSimulatorPanel
+              hole={selectedHole}
+              par={selectedScorecard?.par || null}
+              playerId={profileId}
+              playerName={playerName}
+              ball={shotBall}
+              target={shotTargetMode === "pin" ? pinSample : shotTarget}
+              targetMode={shotTargetMode}
+              pickMode={shotPickMode}
+              onPickMode={setShotPickMode}
+              onTargetMode={setShotTargetMode}
+              onUseTee={() => {
+                if (!loaded || typeof selectedHole !== "number") return;
+                const attempt = loadStoredTeeShotAttempt(
+                  selectedHole,
+                  teeShotForHole(loaded.teeShots, selectedHole, 1),
+                  loaded.manifest,
+                  loaded.elevation,
+                  loaded.mask,
+                );
+                if (attempt.kind === "ok") {
+                  setShotBall(attempt.start);
+                  setShotPickMode("ball");
+                }
+              }}
+              onClearBall={() => {
+                setShotBall(null);
+                setShotOverlay(null);
+                setShotCloud(null);
+              }}
+              wind={windSpeed}
+              windFrom={windFrom}
+              onWind={setWindSpeed}
+              onWindFrom={setWindFrom}
+              online={!!playServerOk}
+              onOverlay={setShotOverlay}
+              onOptimalZones={setOptimalZones}
+              onPreviewCloud={setShotCloud}
+            />
+          ) : (
+            <p>Choose a mapped hole and connect its shot server to simulate shots.</p>
           ))}
         {appMode === "explore" && (
           <ExplorePanel
@@ -1744,7 +1838,7 @@ export function App() {
             error={finder.error}
           />
         )}
-        {!finder && !planning && viewCloud && viewCloud.surface_mix && (
+        {!finder && !planning && !shooting && viewCloud && viewCloud.surface_mix && (
           <section className="section">
             <h3>Shot outcomes · {viewCloud.trajectory_count_completed} draws</h3>
             <SurfaceBar counts={viewCloud.surface_mix.counts} />
@@ -2308,7 +2402,6 @@ export function App() {
               >
                 {exaggeration}×
               </button>
-              {planning && areas.length > 0 && <button onClick={() => selectArea(zone)}>Zoom rests</button>}
               {!!zoneView?.zones.length && (
                 <button
                   onClick={() =>
@@ -2377,8 +2470,8 @@ export function App() {
                 </span>
               </div>
             )}
-            {(finder || planning) && areas[zone] && (
-              <div className={"map-key region-key" + (planning ? " above" : "") + (planStep?.decision ? " auto-key" : "")}>
+            {finder && areas[zone] && (
+              <div className="map-key region-key">
                 {areas.length > 1 && (
                   <div>
                     {areas.map((a, i) => (
@@ -2447,8 +2540,10 @@ export function App() {
               featurePolygons={featurePolygons}
               decisions={{
                 zones: zoneView,
+                optimalZones: (planning || shooting) ? optimalZones : null,
+                shotBrowser: shooting ? shotOverlay : null,
                 plan: planning ? plan : null,
-                areas: finder || planning ? areas : [],
+                areas: finder ? areas : [],
                 active: zone,
                 onArea: autoShot || (finder && pick !== "browse") ? undefined : selectArea,
                 cursor: finder && found ? { x: found.xEast, z: found.zSouth } : hover,
@@ -2457,7 +2552,7 @@ export function App() {
                 showDots,
               }}
               holeOverlaySelection={selectedHole}
-              {...(planning
+              {...(planning || shooting
                 ? { holeShot: null, holeShotCloud: viewCloud, storedTeeShot: null, roundShots: [] }
                 : (finder?.layers ?? {
                     holeShot: drawnShot,
@@ -2476,9 +2571,17 @@ export function App() {
               }
               orbitNudgeSeq={orbitNudgeSeq}
               orbitNudge={orbitNudge}
-              roundStart={showRoundMarkers ? startPoint : planBall?.point ?? null}
-              roundAim={showRoundMarkers ? aimPoint : autoShot && planBall && !plan ? pinSample : null}
-              roundDistanceM={planning ? null : distanceM}
+              roundStart={showRoundMarkers ? startPoint : shooting ? shotBall : planBall?.point ?? null}
+              roundAim={
+                showRoundMarkers
+                  ? aimPoint
+                  : shooting
+                    ? (shotTargetMode === "pin" ? pinSample : shotTarget)
+                    : autoShot && planBall && !plan
+                      ? pinSample
+                      : null
+              }
+              roundDistanceM={planning || shooting ? null : distanceM}
               overlayOpacity={overlayOpacity}
               compassRef={compassRef}
               pin={planStep?.phase === "Putt" ? null : pinSample}
@@ -2496,6 +2599,14 @@ export function App() {
                 setSample(next);
                 setMeshElevation(mesh);
                 setSurfacePick(surface);
+                if (shooting) {
+                  if (shotPickMode === "target" && shotTargetMode === "custom") {
+                    setShotTarget(next);
+                  } else {
+                    setShotBall(next);
+                  }
+                  return;
+                }
                 if (autoShot) {
                   // Resolve against the entire course, as the server does for a miss across holes.
                   const picked = pickSurfacePolygon(featurePolygons, next.xEast, next.zSouth);

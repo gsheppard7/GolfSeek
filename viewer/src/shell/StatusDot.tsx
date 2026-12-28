@@ -1,12 +1,13 @@
-export type AppMode = "explore" | "shotlab" | "caddie" | "rounds" | "finder" | "plan";
+export type AppMode = "plan" | "shot" | "explore" | "shotlab" | "caddie" | "rounds" | "finder";
 
 export const APP_MODES: { id: AppMode; label: string; ready: boolean }[] = [
-  { id: "explore", label: "Explore", ready: true },
-  { id: "shotlab", label: "Shot Lab", ready: true },
-  { id: "caddie", label: "AI Caddie", ready: true },
-  { id: "rounds", label: "Round Simulator", ready: true },
-  { id: "plan", label: "Plan hole", ready: true },
-  { id: "finder", label: "Ball Finder", ready: true },
+  { id: "plan", label: "Hole Planner", ready: true },
+  { id: "shot", label: "Shot Simulator", ready: true },
+  { id: "finder", label: "Ball Finder (legacy)", ready: true },
+  { id: "shotlab", label: "Shot Lab (legacy)", ready: true },
+  { id: "caddie", label: "AI Caddie (legacy)", ready: true },
+  { id: "rounds", label: "Round Simulator (legacy)", ready: true },
+  { id: "explore", label: "Explore (legacy)", ready: true },
 ];
 
 export function StatusDot({ state }: { state: "checking" | "online" | "offline" | "busy" }) {

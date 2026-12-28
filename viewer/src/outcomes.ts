@@ -96,7 +96,7 @@ export function surfaceShares(counts: Record<string, number>) {
 }
 export const percent = (n: number) => (100 * n).toFixed(1).replace(/\.0$/, "") + "%";
 export const yard = (m: number) => Math.round(m / 0.9144);
-export const planColors = ["#76f7dc", "#ffb966"];
+export const planColors = ["#76f7dc", "#ffb966", "#a7f760"];
 export const areaColors = ["#a7f760", "#61dfff", "#ffb966", "#eeb5ff"];
 
 // Exclusive portions of the selected group, using actual outline counts.

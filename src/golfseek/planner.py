@@ -28,14 +28,24 @@ from golfseek.strategy import WATER_SURFACES, WEDGE_IDS, assumed_putts, lob_for_
 from golfseek.tee_aim import AIM_COUNT, AIM_SEED, choose_tee_line
 
 
+def _percentile(sorted_values: list[int | float], frac: float) -> int | float | None:
+    if not sorted_values:
+        return None
+    idx = max(0, min(len(sorted_values) - 1, math.ceil(frac * len(sorted_values)) - 1))
+    return sorted_values[idx]
+
+
 def summarize(trials, par):
     scores = sorted(t["score"] for t in trials if t["score"] is not None)
     n = len(scores)
     return {
         "finished": n,
         "unfinished": len(trials) - n,
+        "best": scores[0] if n else None,
+        "p25": _percentile(scores, 0.25),   # 75th best-case (good round: beats 75% of trials)
         "mean": statistics.mean(scores) if n else None,
-        "p90": scores[math.ceil(0.9 * n) - 1] if n else None,
+        "p75": _percentile(scores, 0.75),   # 25th worst-case (rough round: top 25% highest strokes)
+        "p90": _percentile(scores, 0.90),
         "worst": scores[-1] if n else None,
         "penalty_holes": sum(t["penalties"] > 0 for t in trials),
         "over_par": sum(s > par for s in scores) if par else None,
@@ -221,7 +231,7 @@ def _conditions(runtime, body, hole):
     pin = _pin_xy(runtime, hole)
     if not pin:
         raise ValueError("This hole needs a mapped green and pin.")
-    player = _player(runtime, {})
+    player = _player(runtime, body)
     card = scorecard_document(runtime)
     par = next((h["par"] for h in card["holes"] if h["hole"] == hole), None)
     env = {key: float(body.get(key, 0)) for key in ("wind_speed_m_s", "wind_from_deg")}

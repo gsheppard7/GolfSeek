@@ -38,6 +38,46 @@ def assumed_putts(distance_remaining_yd: float) -> int:
     return 1 if float(distance_remaining_yd) <= 6.0 else 2
 
 
+def sample_putts(
+    distance_remaining_yd: float,
+    rng: Any,
+    *,
+    execution_rate: float = 0.7,
+) -> int:
+    """Seeded distance-based putt outcome (1, 2, or 3 putts).
+
+    Includes realistic 3-putt risk on longer lag putts, scaled gently by the
+    golfer's execution rate. Not a green read or tour strokes-gained model.
+    """
+    dist = max(0.0, float(distance_remaining_yd))
+    rate = min(1.0, max(0.0, float(execution_rate)))
+    # Higher execution rate lowers 3-putt risk and raises make rate.
+    err_scale = max(0.45, min(1.75, 1.0 + (0.7 - rate) * 2.5))
+    make_scale = max(0.65, min(1.3, 1.0 + (rate - 0.7) * 0.9))
+
+    if dist <= 2.0:        # ≤ 6 ft
+        p1, p3 = 0.75 * make_scale, 0.0
+    elif dist <= 6.0:      # 6–18 ft
+        p1, p3 = 0.30 * make_scale, 0.02 * err_scale
+    elif dist <= 12.0:     # 18–36 ft
+        p1, p3 = 0.08 * make_scale, 0.08 * err_scale
+    elif dist <= 20.0:     # 36–60 ft
+        p1, p3 = 0.03 * make_scale, 0.18 * err_scale
+    else:                  # > 60 ft
+        p1, p3 = 0.01 * make_scale, 0.32 * err_scale
+
+    p1 = min(0.95, max(0.0, p1))
+    p3 = min(0.55, max(0.0, p3))
+    if p1 + p3 > 0.98:
+        p3 = max(0.0, 0.98 - p1)
+    u = rng.random()
+    if u < p1:
+        return 1
+    if u < p1 + p3:
+        return 3
+    return 2
+
+
 def choose_rest(
     rests: list[dict[str, Any]],
     *,

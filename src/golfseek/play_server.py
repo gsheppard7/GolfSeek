@@ -155,9 +155,33 @@ def make_handler(runtime: CourseRuntime):
         def do_OPTIONS(self) -> None:  # noqa: N802
             self.send_response(204)
             self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", "Content-Type")
             self.end_headers()
+
+        def do_DELETE(self) -> None:  # noqa: N802
+            from urllib.parse import parse_qs, urlparse
+
+            parsed = urlparse(self.path)
+            path = parsed.path
+            query = parse_qs(parsed.query)
+            try:
+                if path.startswith("/api/profiles/"):
+                    from golfseek.profiles import delete_profile
+
+                    profile_id = path.removeprefix("/api/profiles/").strip("/")
+                    self._send(200, delete_profile(runtime.root, profile_id))
+                    return
+                if path.startswith("/api/saved-strategies/"):
+                    from golfseek.saved_strategies import delete_hole_strategy
+
+                    hole_str = path.removeprefix("/api/saved-strategies/").strip("/")
+                    player_id = (query.get("player_id") or ["default"])[0]
+                    self._send(200, delete_hole_strategy(runtime.root, runtime.course_id, int(hole_str), player_id))
+                    return
+                self._send(404, error_payload("not_found", "not found"))
+            except (ValueError, KeyError, TypeError) as exc:
+                self._send(400, error_payload("invalid_input", str(exc) or "Invalid delete request."))
 
         def do_GET(self) -> None:  # noqa: N802
             path = self.path.split("?", 1)[0]
@@ -185,9 +209,64 @@ def make_handler(runtime: CourseRuntime):
                 self._send(200, runtime.bag or {"clubs": [], "assumptions": True, "verified": False, "note": "No bag file. Using the shared assumed launch."})
                 return
             if path == "/api/player":
-                from golfseek.player import load_player
+                from urllib.parse import parse_qs, urlparse
 
-                self._send(200, load_player(runtime.root / "players" / "default.json"))
+                from golfseek.profiles import load_profile
+
+                query = parse_qs(urlparse(self.path).query)
+                player_id = (query.get("player_id") or ["default"])[0]
+                self._send(200, load_profile(runtime.root, player_id))
+                return
+            if path == "/api/profiles":
+                from urllib.parse import parse_qs, urlparse
+
+                from golfseek.profiles import list_profiles
+
+                query = parse_qs(urlparse(self.path).query)
+                include_clubs = (query.get("clubs") or ["0"])[0] in ("1", "true")
+                self._send(200, list_profiles(runtime.root, include_clubs=include_clubs))
+                return
+            if path.startswith("/api/profiles/"):
+                from golfseek.profiles import load_profile
+
+                profile_id = path.removeprefix("/api/profiles/").strip("/")
+                try:
+                    self._send(200, load_profile(runtime.root, profile_id))
+                except ValueError as exc:
+                    self._send(404, error_payload("not_found", str(exc)))
+                return
+            if path == "/api/saved-strategies":
+                from urllib.parse import parse_qs, urlparse
+
+                from golfseek.saved_strategies import load_saved_strategies
+
+                query = parse_qs(urlparse(self.path).query)
+                player_id = (query.get("player_id") or ["default"])[0]
+                self._send(200, load_saved_strategies(runtime.root, runtime.course_id, player_id))
+                return
+            if path == "/api/optimal-zones":
+                from urllib.parse import parse_qs, urlparse
+
+                from golfseek.optimal_zones import all_holes_optimal_summary, plan_target_zones
+
+                query = parse_qs(urlparse(self.path).query)
+                player_id = (query.get("player_id") or ["default"])[0]
+                hole_param = (query.get("hole") or [None])[0]
+                club_a = (query.get("club_a") or [None])[0]
+                club_b = (query.get("club_b") or [None])[0]
+                if hole_param is not None:
+                    self._send(
+                        200,
+                        plan_target_zones(
+                            runtime,
+                            int(hole_param),
+                            player_id=player_id,
+                            club_a=club_a or None,
+                            club_b=club_b or None,
+                        ),
+                    )
+                else:
+                    self._send(200, all_holes_optimal_summary(runtime, player_id=player_id))
                 return
             if path == "/api/pins":
                 from golfseek.pins import pins_document
@@ -238,6 +317,16 @@ def make_handler(runtime: CourseRuntime):
 
                     self._send(200, save_player_ranges(runtime, body))
                     return
+                if self.path == "/api/profiles":
+                    from golfseek.profiles import save_profile
+
+                    self._send(200, save_profile(runtime.root, body))
+                    return
+                if self.path == "/api/saved-strategies":
+                    from golfseek.saved_strategies import save_hole_strategy
+
+                    self._send(200, save_hole_strategy(runtime.root, runtime.course_id, body))
+                    return
                 if self.path == "/api/lie":
                     self._send(200, _lie(runtime, body))
                 elif self.path == "/api/drop":
@@ -275,6 +364,15 @@ def make_handler(runtime: CourseRuntime):
                 elif self.path == "/api/compare":
                     from golfseek.planner import compare
                     self._send(200, compare(runtime, body))
+                elif self.path == "/api/plan-hole":
+                    from golfseek.hole_planner import plan_hole
+                    self._send(200, plan_hole(runtime, body))
+                elif self.path == "/api/round-projection":
+                    from golfseek.hole_planner import round_projection
+                    self._send(200, round_projection(runtime, body))
+                elif self.path == "/api/browse-clubs":
+                    from golfseek.shot_browser import browse_clubs
+                    self._send(200, browse_clubs(runtime, body))
                 elif self.path == "/api/strategy-zones":
                     self._send(200, zone_response(body))
                 elif self.path == "/api/strategy":
