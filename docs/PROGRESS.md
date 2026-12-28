@@ -1,5 +1,17 @@
 # Progress
 
+## T129–T136 repair 5, 2026-12-27
+
+The project owner reports that project checks now run with the prepared Mayfield and Sand Ridge files and that all pytest tests pass (exit 0, 2026-12-27). B7 is resolved for project checks, and the four failures in the repair 2 entry are historical. That run predates the edits below. This session ran no commands, so these edits and their new tests are unverified.
+
+- `src/golfseek/strategy_zones.py` keeps up to three separate avoid zones of each kind per stage, so water on both sides of a fairway is no longer cut to one. Greenside still lists one per side.
+- The same file rejects booleans, strings and non-finite values in metric golfer edits, and booleans in yard edits.
+- `evaluate()` in `src/golfseek/evaluate_positions.py` rejects `samples` below 1.
+- Added tests for each in `tests/test_strategy_zones.py`, `tests/test_strategy_zones_api.py` and `tests/test_evaluate_positions.py`. Updated `docs/ARCHITECTURE.md` and `docs/BLOCKERS.md`.
+- Marked the T133 timing and T135 synthetic results below as outdated. They have not been rerun with nine follow-up aims.
+
+No run is recorded for `npm test`, `npm run build`, `node scripts/viewer-smoke.mjs` or the Sand Ridge `evaluate_positions` command with the packages. T129 stays in_progress and T130–T136 stay todo. Next rerun pytest, then the three viewer checks for T129.
+
 ## T129–T136 repair 2, 2026-12-26
 
 The verification runner ran `.venv/bin/python -m pytest` after repair 1: 244 passed, 21 skipped, 4 failed in 37.59 s. The repair 1 import fix works, and its new position planning test passed. The HTTP socket failure listed in earlier entries did not recur.
@@ -27,6 +39,8 @@ Added `src/golfseek/evaluate_positions.py` and `tests/test_evaluate_positions.py
 
 Reproduce with `python3 -B -m golfseek.evaluate_positions --seed 50000000 --trials 10 --samples 3`. At 18 mapped holes this requests 720 pairs across the saved bag and three scaled driver-total profiles. Calm conditions, ordinary assumed putting and the existing swing cap apply. Ten seed slots per trial separate swings from other trials and planning. Wall times vary. Means use each mode's finishes. Positive paired differences flag worse holes. The SE uses the sample SD of complete-pair differences divided by the square root of their count. Penalties include unfinished attempts. Check asymmetric failures before interpreting a gain.
 
+**Outdated, rerun needed.** The synthetic results in the next two paragraphs used five follow-up aims. Position scoring now uses nine.
+
 Test-only smoke run via Python calling `evaluate(rt, 50000000, 2, 1)` on a flat synthetic par 4 with driver, 8-iron and lob wedge, 327 m from tee to pin. Both modes averaged 4, 5, 5 and 4 strokes respectively for own, 250, 275 and 300 yd. All eight pairs finished with zero penalties. No synthetic hole was worse. Each difference and observed SE was zero with just two pairs per profile, too few to infer equivalence. Preview averaged 1.21–1.61 seconds per hole across profiles and position_value 1.07–1.35. Concurrent tests make timings noisy.
 
 The separate check snaps the first distinct eligible own-profile preview follow-up starts to pin-centered 6 m and 9 m lattices. It replays preview to completion or cap with fresh seeds shared across steps. The lattice affects sampled positions only. Bias is estimated minus mean completed strokes, grouped by surface and pin distance. Spearman uses average tied ranks. With one synthetic position per step and two completed replays each, rank was undefined and bias was +0.251 and +0.154 strokes respectively. Canopy cost is already off. A hypothetical 0.25 stroke surcharge on flagged sight lines had no effect here. Neither sensitivity test tunes the planner.
@@ -50,6 +64,8 @@ move, because it blocks pin writes. T129–T133 also still need verification.
 ## T133 — Position-aware shot planning, 2026-12-26
 
 Updated `src/golfseek/hole_strategy.py` and `src/golfseek/planner.py`, added `tests/test_position_planning.py`, and recorded D100 in `docs/DECISIONS.md`. The synthetic shorter line leaves less next-shot water exposure. Tests also cover ranking sensitivity, fallback, penalties, validation, Auto shot and Auto plan agreement, comparison and seed separation.
+
+**Timing outdated, rerun needed.** The timing below used five follow-up aims. Position scoring now uses nine.
 
 Using framework Python 3.12 with `PYTHONPATH=.:src`, ran `python3 -B -m pytest -p no:cacheprovider tests/test_position_planning.py -s --tb=short` (15 passed). Three paired runs of the synthetic par 3 at seed 27 gave medians of 0.7621 s for preview and 0.7654 s for position_value, about 3.3 ms more per hole. This small difference may be timing noise and does not measure Sand Ridge or multi-trial Compare. Ran `python3 -B -m pytest -p no:cacheprovider --tb=line` (233 passed, 21 skipped, 5 failed). The three Mayfield asset checks, Sand Ridge viewer publication check and HTTP socket permission failure remain. Ruff format, `ruff check --no-cache --ignore C408` on the changed Python files and `git diff --check` passed. Unfiltered Ruff flags dict() style.
 

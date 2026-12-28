@@ -25,6 +25,7 @@ from golfseek.shot_api import _pin_xy, scorecard_document
 from golfseek.strategy import WATER_SURFACES
 
 DRAWS = 512
+AVOID_PER_KIND = 3
 PROFILE_ASSUMPTION = (
     "Assumption: scale all club carries, totals and standard deviations "
     "by the driver total ratio. Keep bias and mishit rates unchanged."
@@ -236,12 +237,13 @@ def _rank(data, greenside=False):
             -z["finish_probability"],
         )
     )
-    selected = []
+    # One miss per side of the green. Elsewhere keep separate hazards of a kind,
+    # such as water on both sides of a fairway.
+    group_by, limit = ("side", 1) if greenside else ("kind", AVOID_PER_KIND)
+    selected, seen = [], Counter()
     for zone in avoid:
-        if not any(
-            (z["side"] == zone["side"] if greenside else z["kind"] == zone["kind"])
-            for z in selected
-        ):
+        seen[zone[group_by]] += 1
+        if seen[zone[group_by]] <= limit:
             selected.append(zone)
     return {"typical_strokes": typical, "best": best[:3], "avoid": selected}
 
@@ -373,10 +375,14 @@ def _planner_edits(values):
         if isinstance(value, dict):
             value = _planner_edits(value)
         elif key.endswith("_m"):
+            if type(value) not in (int, float) or not math.isfinite(value):
+                raise ValueError(f"{key} must be a finite number.")
             key = key[:-2] + "_yd"
             if key in values:
                 raise ValueError("Supply only one unit for each golfer setting.")
-            value = float(value) / YARD_M
+            value = value / YARD_M
+        elif key.endswith("_yd") and type(value) is bool:
+            raise ValueError(f"{key} must be a number.")
         edits[key] = value
     return edits
 

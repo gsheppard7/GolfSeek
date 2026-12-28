@@ -2,17 +2,18 @@
 
 import json
 import math
+from collections import Counter
 from pathlib import Path
 from time import perf_counter
 
 import pytest
-from shapely import Point, box
+from shapely import Point, box, union_all
 from shapely.geometry import shape
 
 from golfseek.hole_strategy import HoleStrategy
 from golfseek.play_server import CourseRuntime
 from golfseek.player import load_player
-from golfseek.strategy_zones import course_zones, generate_zones
+from golfseek.strategy_zones import AVOID_PER_KIND, course_zones, generate_zones
 from golfseek.surface_lookup import SurfacePolygonLookup
 from tests.test_localize import _test_runtime
 
@@ -95,6 +96,17 @@ def test_profiles(monkeypatch):
     assert short["best"][0]["distance_from_start_m"] < 250
     assert approach["best"] and approach["start_m"] == own["best"][0]["point_m"]
     assert any(a["kind"] == "water" for a in medium["avoid"])
+
+
+def test_water_on_both_sides(monkeypatch):
+    lakes = union_all([box(320, 411, 400, 440), box(320, 360, 400, 389)])
+    model = synthetic(monkeypatch, 4, lakes)
+    result = generate_zones(model, START, driver_totals_yd=())
+    check(result, lakes)
+    avoid = result["stages"][0]["avoid"]
+    water = [z["point_m"][1] for z in avoid if z["kind"] == "water"]
+    assert min(water) < 400 < max(water)
+    assert max(Counter(z["kind"] for z in avoid).values()) <= AVOID_PER_KIND
 
 
 def test_par5_and_terrain(monkeypatch):

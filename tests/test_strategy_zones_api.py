@@ -87,6 +87,29 @@ def test_invalid(monkeypatch):
     assert post(easting=100, northing=400)[0] == 400
 
 
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"club_ranges": {"driver": {"typical_carry_m": True}}},
+        {"club_ranges": {"driver": {"typical_carry_yd": True}}},
+        {"club_ranges": {"driver": {"typical_carry_m": float("nan")}}},
+        {"club_ranges": {"driver": {"typical_carry_m": "220"}}},
+        {"club_ranges": {"driver": {"typical_carry_m": 220, "typical_carry_yd": 240}}},
+        {"miss": {"lateral_bias_m": False}},
+        {"miss": {"lateral_bias_yd": False}},
+        {"miss": {"lateral_bias_m": float("nan")}},
+        {"miss": {"lateral_bias_yd": 2, "lateral_bias_m": 2}},
+    ],
+)
+def test_invalid_golfer_edits(monkeypatch, options):
+    _, post = endpoint(monkeypatch)
+    generate = Mock(return_value={"stages": []})
+    monkeypatch.setattr(strategy_zones, "generate_zones", generate)
+    status, data = post(**options)
+    assert status == 400 and data["code"] == "invalid_input"
+    generate.assert_not_called()
+
+
 def test_cache(monkeypatch):
     model, post = endpoint(monkeypatch)
     generate = Mock(return_value={"stages": []})

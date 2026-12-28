@@ -155,6 +155,8 @@ def sample_positions(model, starts, step, limit, execution):
 
 
 def evaluate(runtime, base, trials, samples):
+    if samples < 1:
+        raise ValueError("samples must be positive")
     tees = runtime.tee_points()
     holes = sorted(
         h

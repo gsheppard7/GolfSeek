@@ -93,6 +93,12 @@ def test_pairing(monkeypatch):
             ev.seeds(seed, 1)
 
 
+@pytest.mark.parametrize("samples", [0, -1])
+def test_samples_must_be_positive(samples):
+    with pytest.raises(ValueError, match="samples must be positive"):
+        ev.evaluate(None, 1000000, 2, samples)
+
+
 def test_missing(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(ev, "find_root", lambda: tmp_path)
     monkeypatch.setattr("sys.argv", ["evaluate_positions"])

@@ -102,7 +102,8 @@ in projected course meters to override the tee. The opening lie remains a tee.
 Wind defaults to calm and accepts 0–40 m/s and a finite direction in degrees.
 Club and miss settings follow simulate-hole, with metric `_m` fields converted
 to the planner's internal `_yd` edit format. Existing viewer `_yd` inputs also
-work. Use one unit per setting. Driver totals default to 228.6, 251.46 and
+work. Use one unit per setting. Metric edits must be finite JSON numbers, and
+booleans are rejected in either unit. Driver totals default to 228.6, 251.46 and
 274.32 m. An empty array selects only the saved bag. To bound computation,
 supply at most eight positive totals up to 500 m and a lattice step of 1–30 m
 (default 6 m, independent of the render mesh). Missing required mapping,
@@ -115,7 +116,9 @@ The response includes course ID, hole, par, CRS, wind, profiles, `step_m`,
 [easting, northing] meters. Corresponding `start_xz`, `pin_xz`, `point_xz`
 and `polygon_xz` rings use viewer [x east, z south] meters from the grid origin.
 Each stage identifies its profile and origin and lists ranked `best` and
-`avoid` zones or a reason for missing targets. Zones include distances,
+`avoid` zones or a reason for missing targets. A stage lists up to three
+separate avoid zones of each kind, so water on both sides of a fairway can
+appear. Greenside lists one per side of the pin. Zones include distances,
 club, aim, expected strokes, difference from the stage median, reasons,
 confidence and factors such as room, canopy and next-shot surface shares.
 Unknown stroke values are null. Finish probabilities estimate a particular
