@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Club } from "../round";
-import type { HoleShotCloud } from "../shot";
+import { SHOT_ASSUMPTION_WARNING, type HoleShotCloud } from "../shot";
 import { planColors, percent, yard, dropLabel } from "../outcomes";
 import { SurfaceBar } from "../OutcomePanel";
+import { InfoDisclosure } from "./InfoDisclosure";
+import "./panels.css";
 import type { PlanScene } from "./PlanPanel";
 import {
   deleteHoleStrategyApi,
@@ -307,6 +309,12 @@ export function HolePlannerPanel({
     await runCompareWith(hole, clubsA, clubsB, aimA, aimB, overrideSeed ?? seed, Number(count));
   }
 
+  function rerunWithNewSeed() {
+    const nextSeed = seed + 1;
+    setSeed(nextSeed);
+    void runCompare(nextSeed);
+  }
+
   function openProjectedHole(h: RoundProjectionResponse["holes"][number]) {
     const saved = savedStrategies?.holes?.[String(h.hole)];
     const d = defaultPlansForHole(flightClubs, h.par);
@@ -480,7 +488,9 @@ export function HolePlannerPanel({
         </div>
         {list.map((cid, idx) => (
           <div className="club-slot" key={idx}>
-            <span className="club-slot__num">S{idx + 1}</span>
+            <span className="club-slot__num" style={{ boxShadow: `inset 0 0 0 1px ${color}` }}>
+              {idx + 1}
+            </span>
             <select
               aria-label={`${label} shot ${idx + 1} club`}
               value={cid}
@@ -498,6 +508,7 @@ export function HolePlannerPanel({
                 type="button"
                 className="icon-btn"
                 title="Remove shot"
+                aria-label={`Remove ${label} shot ${idx + 1}`}
                 onClick={() => setList(list.filter((_, j) => j !== idx))}
               >
                 ×
@@ -519,7 +530,7 @@ export function HolePlannerPanel({
   }
 
   return (
-    <section className="mode-panel planner">
+    <section className="mode-panel planner gs-panel">
       <div className="kicker">
         Hole {hole}
         {par ? ` · par ${par} (double bogey cap ${par + 2})` : ""} · {playerName}
@@ -561,6 +572,54 @@ export function HolePlannerPanel({
       {/* ==================== TAB 1: COMPARE HOLE ==================== */}
       {subTab === "hole" && (
         <>
+          {/* Recommendation first */}
+          {result && (
+            <div className="verdict">
+              <div className="kicker">Recommended · {result.recommended.label}</div>
+              <strong>{result.recommended.name}</strong>
+              <div className="gs-lead">
+                <b className="gs-num">{result.recommended.mean?.toFixed(2) ?? "—"}</b>
+                <span>Expected score{result.par ? ` · par ${result.par}` : ""}</span>
+              </div>
+              <div className="plan-rates">
+                <span>
+                  <b>{result.recommended.best ?? "—"}</b>Best
+                </span>
+                <span>
+                  <b>{result.recommended.p25 ?? "—"}</b>75th
+                </span>
+                <span>
+                  <b>{result.recommended.p75 ?? "—"}</b>25th
+                </span>
+                <span>
+                  <b>{result.recommended.worst ?? "—"}</b>Worst
+                </span>
+              </div>
+              <small>
+                Paired scoring · {result.recommended.a_vs_b.pairs}/{result.count} pairs
+              </small>
+              <div className="controls">
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={saveBusy}
+                  onClick={() => {
+                    const recIdx = result.recommended.key === "plan_a" ? 0 : 1;
+                    void saveOption(result.plans[recIdx], result.recommended.key);
+                  }}
+                >
+                  Save best for Hole {result.hole}
+                </button>
+                <button type="button" disabled={busy || !online} onClick={rerunWithNewSeed}>
+                  {busy ? "Simulating…" : "New random draw"}
+                </button>
+              </div>
+            </div>
+          )}
+          {!result && !savedForHole && !projectedForHole?.best_club_id && (
+            <p className="note gs-empty">Compare Plan A and Plan B to see a recommendation and expected score.</p>
+          )}
+
           {savedForHole && (
             <div className="saved-badge">
               <div>
@@ -588,7 +647,7 @@ export function HolePlannerPanel({
               <div>
                 <strong>18-hole pick:</strong> {projectedForHole.best_club_name}
                 {projectedForHole.alternatives?.[0] && (
-                  <small style={{ color: "#b7c6bc" }}>
+                  <small>
                     {" "}
                     (vs {projectedForHole.alternatives[0].club_name}{" "}
                     {projectedForHole.alternatives[0].expected_strokes?.toFixed(2) ?? "—"})
@@ -617,7 +676,55 @@ export function HolePlannerPanel({
             </div>
           )}
 
-          {/* Compact map layer toggles */}
+          {/* Plan A & B club + strategy controls (always visible for quick swaps!) */}
+          <div className="plan-setup plan-setup--inline">
+            <div className="plan-builders">
+              {renderClubSequence("Plan A", planColors[0], clubsA, setClubsA, aimA, setAimA)}
+              {renderClubSequence("Plan B", planColors[1], clubsB, setClubsB, aimB, setAimB)}
+            </div>
+            <div className="controls">
+              <button type="button" className="primary" disabled={!online || busy} onClick={() => void runCompare()}>
+                {busy ? "Simulating both…" : result ? "Re-simulate" : "Compare plans"}
+              </button>
+              {busy && (
+                <button type="button" onClick={() => abortRef.current?.abort()}>
+                  Cancel
+                </button>
+              )}
+            </div>
+            <details className="section">
+              <summary>
+                Wind {wind || 0} m/s from {windFrom || 0}° · {count} trials · seed {seed}
+              </summary>
+              <div className="compact-env-row">
+                <label>
+                  Wind · m/s
+                  <input type="number" min="0" max="40" value={wind} onChange={(e) => onWind(e.target.value)} />
+                </label>
+                <label>
+                  From · deg
+                  <input type="number" value={windFrom} onChange={(e) => onWindFrom(e.target.value)} />
+                </label>
+                <label>
+                  Trials
+                  <select aria-label="Trials per plan" value={count} onChange={(e) => setCount(e.target.value)}>
+                    {[12, 24, 36, 50].map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              {result && (
+                <button type="button" disabled={!online || busy} onClick={rerunWithNewSeed}>
+                  New seed ({seed})
+                </button>
+              )}
+            </details>
+          </div>
+
+          <h3>Show on map</h3>
           <div className="map-layer-toggles" role="group" aria-label="Show on map">
             <button
               type="button"
@@ -640,111 +747,9 @@ export function HolePlannerPanel({
             </button>
           </div>
 
-          {/* Plan A & B club + strategy controls (always visible for quick swaps!) */}
-          <div className="plan-setup plan-setup--inline">
-            <div className="plan-builders">
-              {renderClubSequence("Plan A", planColors[0], clubsA, setClubsA, aimA, setAimA)}
-              {renderClubSequence("Plan B", planColors[1], clubsB, setClubsB, aimB, setAimB)}
-            </div>
-            <div className="compact-env-row">
-              <label>
-                Wind
-                <input type="number" min="0" max="40" value={wind} onChange={(e) => onWind(e.target.value)} />
-              </label>
-              <label>
-                Dir°
-                <input type="number" value={windFrom} onChange={(e) => onWindFrom(e.target.value)} />
-              </label>
-              <label>
-                Trials
-                <select aria-label="Trials per plan" value={count} onChange={(e) => setCount(e.target.value)}>
-                  {[12, 24, 36, 50].map((n) => (
-                    <option key={n} value={n}>
-                      {n}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <div className="controls">
-              <button type="button" className="primary" disabled={!online || busy} onClick={() => void runCompare()}>
-                {busy ? "Simulating both…" : result ? "Re-simulate" : "Compare plans"}
-              </button>
-              {result && (
-                <button
-                  type="button"
-                  disabled={!online || busy}
-                  onClick={() => {
-                    const nextSeed = seed + 1;
-                    setSeed(nextSeed);
-                    void runCompare(nextSeed);
-                  }}
-                >
-                  New seed ({seed})
-                </button>
-              )}
-              {busy && (
-                <button type="button" onClick={() => abortRef.current?.abort()}>
-                  Cancel
-                </button>
-              )}
-            </div>
-          </div>
-
           {result && (
             <>
-              {/* Recommendation Verdict */}
-              <div className="verdict">
-                <div className="kicker">
-                  Paired scoring · {result.recommended.a_vs_b.pairs}/{result.count} pairs
-                </div>
-                <strong>
-                  Recommended: {result.recommended.label} ({result.recommended.name})
-                </strong>
-                <div className="plan-rates">
-                  <span>
-                    <b>{result.recommended.best ?? "—"}</b>Best
-                  </span>
-                  <span>
-                    <b>{result.recommended.p25 ?? "—"}</b>75th
-                  </span>
-                  <span>
-                    <b>{result.recommended.mean?.toFixed(2) ?? "—"}</b>Avg
-                  </span>
-                  <span>
-                    <b>{result.recommended.p75 ?? "—"}</b>25th
-                  </span>
-                  <span>
-                    <b>{result.recommended.worst ?? "—"}</b>Worst
-                  </span>
-                </div>
-                <div className="controls">
-                  <button
-                    type="button"
-                    className="primary"
-                    disabled={saveBusy}
-                    onClick={() => {
-                      const recIdx = result.recommended.key === "plan_a" ? 0 : 1;
-                      void saveOption(result.plans[recIdx], result.recommended.key);
-                    }}
-                  >
-                    Save best for Hole {result.hole}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy || !online}
-                    onClick={() => {
-                      const nextSeed = seed + 1;
-                      setSeed(nextSeed);
-                      void runCompare(nextSeed);
-                    }}
-                  >
-                    {busy ? "Simulating…" : "Re-simulate"}
-                  </button>
-                </div>
-              </div>
-
-              {/* Full Shot-by-Shot Replay RIGHT AT THE TOP (Best / Worst / Tee / Approach / Chip / Putts) */}
+              {/* Full Shot-by-Shot Replay (Best / Worst / Tee / Approach / Chip / Putts) */}
               <h3>View shots</h3>
               <div className="quick-view-row" role="group" aria-label="Quick view">
                 <button
@@ -889,7 +894,7 @@ export function HolePlannerPanel({
                     ["Unmapped tee", (p: PlannedOption) => percent((p.stats.tee_surfaces.unknown ?? 0) / result.count)],
                     ["Unfinished", (p: PlannedOption) => p.stats.unfinished],
                   ].map(([label, fn]) => (
-                    <tr key={label as string}>
+                    <tr key={label as string} className={label === "Average" ? "is-lead" : undefined}>
                       <th>{label as string}</th>
                       {result.plans.map((p, i) => (
                         <td key={i}>{(fn as (p: PlannedOption) => string | number)(p)}</td>
@@ -929,16 +934,6 @@ export function HolePlannerPanel({
                   </div>
                 ))}
                 <SurfaceBar counts={result.plans[side].stats.tee_surfaces} />
-                <button
-                  type="button"
-                  onClick={() => {
-                    const nextSeed = seed + 1;
-                    setSeed(nextSeed);
-                    void runCompare(nextSeed);
-                  }}
-                >
-                  New random draw (seed {seed})
-                </button>
               </details>
             </>
           )}
@@ -1238,6 +1233,11 @@ export function HolePlannerPanel({
           </div>
         </>
       )}
+
+      <InfoDisclosure badge="Model estimate" label="Assumptions" tone="warn">
+        <p>{SHOT_ASSUMPTION_WARNING}</p>
+        <p>Model estimates based on unverified mapping.</p>
+      </InfoDisclosure>
     </section>
   );
 }

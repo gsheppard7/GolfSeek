@@ -2,6 +2,8 @@ import { useMemo } from "react";
 import { areaColors, elevationProfile, percent, surfaceShares, yard, type Area, type XY } from "./outcomes";
 import type { Manifest } from "./geo";
 import type { HoleShotResult } from "./shot";
+import { InfoDisclosure } from "./modes/InfoDisclosure";
+import "./modes/panels.css";
 
 const colors: Record<string, string> = {
   holed: "#c5ff88",
@@ -17,8 +19,8 @@ const colors: Record<string, string> = {
 export function SurfaceBar({ counts }: { counts: Record<string, number> }) {
   const shares = surfaceShares(counts);
   return (
-    <div className="surface-mix">
-      <div className="mix-track">
+    <div className="surface-mix gs-outcome">
+      <div className="mix-track" aria-hidden="true">
         {shares.map((s) => (
           <i key={s.name} style={{ width: percent(s.share), background: colors[s.name] ?? "#ccb4ff" }} />
         ))}
@@ -45,12 +47,15 @@ export function AreaList({
   onSelect: (i: number) => void;
 }) {
   return (
-    <section className="finder-bands">
+    <section className="finder-bands gs-outcome">
       <h3>Search order</h3>
       {areas.map((a, i) => (
         <button type="button" className="zone" key={i} aria-pressed={i === active} onClick={() => onSelect(i)}>
           <span className="zone-title">
-            <b style={{ color: areaColors[i] }}>Area {i + 1}</b> {yard(a.near_m)}–{yard(a.far_m)} yd{" "}
+            <b style={{ color: areaColors[i] }}>Area {i + 1}</b>{" "}
+            <span className="gs-num">
+              {yard(a.near_m)}–{yard(a.far_m)} yd
+            </span>{" "}
             <strong>{percent(a.share)}</strong>
           </span>
           <SurfaceBar counts={a.surfaces} />
@@ -67,9 +72,11 @@ export function AreaList({
           {a.sparse && <small>Few unique rests · high uncertainty</small>}
         </button>
       ))}
-      <p className="note">
-        Each share uses all weighted draws. The outer outline includes the core. Percentages describe the model only.
-      </p>
+      <InfoDisclosure badge="Model only" label="What the shares mean">
+        <p>
+          Each share uses all weighted draws. The outer outline includes the core. Percentages describe the model only.
+        </p>
+      </InfoDisclosure>
     </section>
   );
 }
@@ -100,15 +107,16 @@ export function ShotProfile({
     : [{ x: shot.first_contact.local_x_m, z: shot.first_contact.local_z_m }];
   return (
     <details
-      className="section"
+      className="section gs-outcome"
       onToggle={(e) => {
         if (!e.currentTarget.open) onHover(null);
       }}
     >
       <summary>
-        {shot.model === "practice_putt"
-          ? "Roll & terrain · " + dist.toFixed(1) + " m"
-          : "Flight & terrain · " + yard(dist) + " yd"}
+        {shot.model === "practice_putt" ? "Roll & terrain · " : "Flight & terrain · "}
+        <span className="gs-num">
+          {shot.model === "practice_putt" ? dist.toFixed(1) + " m" : yard(dist) + " yd"}
+        </span>
       </summary>
       <svg
         viewBox="0 0 320 125"

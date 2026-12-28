@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Club, GolferMiss } from "../round";
+import { InfoDisclosure } from "../modes/InfoDisclosure";
+import "../modes/panels.css";
 import {
   deleteProfileApi,
   fetchProfile,
@@ -9,6 +11,14 @@ import {
   type ProfileSummary,
   type SkillPreset,
 } from "../plannerApi";
+
+const YARD_COLUMNS = [
+  ["typical_carry_yd", "Carry (yd)"],
+  ["typical_total_yd", "Total (yd)"],
+  ["max_carry_yd", "Max carry"],
+  ["carry_std_yd", "Carry ±"],
+  ["lateral_std_yd", "Side ±"],
+] as const;
 
 export function ProfilesModal({
   open,
@@ -163,8 +173,14 @@ export function ProfilesModal({
   const flightClubs = editing?.clubs.filter((c) => c.flight !== "not_modeled") ?? [];
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Golfer profiles" onClick={onClose}>
-      <div className="modal-card profiles-modal" onClick={(e) => e.stopPropagation()}>
+    <div
+      className="modal-backdrop gs-modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Golfer profiles"
+      onClick={onClose}
+    >
+      <div className="modal-card profiles-modal gs-panel" onClick={(e) => e.stopPropagation()}>
         <header className="modal-header">
           <div>
             <span className="eyebrow">Golfer Profiles</span>
@@ -208,6 +224,7 @@ export function ProfilesModal({
                       type="button"
                       className="profile-delete"
                       title={`Delete ${p.name}`}
+                      aria-label={`Delete ${p.name}`}
                       disabled={busy}
                       onClick={() => void removeProfile(p.id)}
                     >
@@ -217,10 +234,12 @@ export function ProfilesModal({
                 </li>
               ))}
             </ul>
-            <p className="note">
-              Profiles are saved locally in <code>players/</code> and switch distances and dispersion everywhere in the
-              app.
-            </p>
+            <InfoDisclosure badge="Local" label="Where profiles are saved">
+              <p>
+                Profiles are saved locally in <code>players/</code> and switch distances and dispersion everywhere in
+                the app.
+              </p>
+            </InfoDisclosure>
           </aside>
 
           <div className="profiles-main">
@@ -355,11 +374,9 @@ export function ProfilesModal({
                     <thead>
                       <tr>
                         <th>Club</th>
-                        <th>Carry (yd)</th>
-                        <th>Total (yd)</th>
-                        <th>Max carry</th>
-                        <th>Carry ±</th>
-                        <th>Side ±</th>
+                        {YARD_COLUMNS.map(([key, label]) => (
+                          <th key={key}>{label}</th>
+                        ))}
                         <th>Mishit %</th>
                       </tr>
                     </thead>
@@ -367,44 +384,20 @@ export function ProfilesModal({
                       {flightClubs.map((club) => (
                         <tr key={club.id}>
                           <th>{club.name}</th>
-                          <td>
+                          {YARD_COLUMNS.map(([key, label]) => (
+                            <td key={key} data-label={label}>
+                              <input
+                                type="number"
+                                aria-label={`${club.name} ${label}`}
+                                value={club[key] ?? ""}
+                                onChange={(e) => updateClub(club.id, key, Number(e.target.value))}
+                              />
+                            </td>
+                          ))}
+                          <td data-label="Mishit %">
                             <input
                               type="number"
-                              value={club.typical_carry_yd ?? ""}
-                              onChange={(e) => updateClub(club.id, "typical_carry_yd", Number(e.target.value))}
-                            />
-                          </td>
-                          <td>
-                            <input
-                              type="number"
-                              value={club.typical_total_yd ?? ""}
-                              onChange={(e) => updateClub(club.id, "typical_total_yd", Number(e.target.value))}
-                            />
-                          </td>
-                          <td>
-                            <input
-                              type="number"
-                              value={club.max_carry_yd ?? ""}
-                              onChange={(e) => updateClub(club.id, "max_carry_yd", Number(e.target.value))}
-                            />
-                          </td>
-                          <td>
-                            <input
-                              type="number"
-                              value={club.carry_std_yd ?? ""}
-                              onChange={(e) => updateClub(club.id, "carry_std_yd", Number(e.target.value))}
-                            />
-                          </td>
-                          <td>
-                            <input
-                              type="number"
-                              value={club.lateral_std_yd ?? ""}
-                              onChange={(e) => updateClub(club.id, "lateral_std_yd", Number(e.target.value))}
-                            />
-                          </td>
-                          <td>
-                            <input
-                              type="number"
+                              aria-label={`${club.name} Mishit %`}
                               min="0"
                               max="100"
                               value={Math.round((club.mishit_probability ?? 0) * 100)}
