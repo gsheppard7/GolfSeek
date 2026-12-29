@@ -297,6 +297,7 @@ describe("briefing derivation", () => {
     const pinAim: SavedHoleStrategy = { ...saved, aim_mode: "pin" };
     const offset = [{ ...par5[0], aim_offset_deg: 6.5 }, par5[1], par5[2]];
     const model = derive({
+      pin: { x: 0, z: -500 },
       saved: { ...pinAim, shot_clubs: ["driver", "iron7", "iron7"] },
       optimal: holeZones(5, 500, offset),
     });
@@ -308,6 +309,23 @@ describe("briefing derivation", () => {
     expect(derive({ saved: pinAim, optimal: holeZones(5, 500, offset) }).steps).toHaveLength(1);
     const straight = [{ ...par5[0], aim_offset_deg: 0.1 }, par5[1], par5[2]];
     expect(derive({ saved: pinAim, optimal: holeZones(5, 500, straight) }).steps[0].line).not.toBeNull();
+  });
+
+  it("draws a pin-aim approach to the pin, not to the center of a clipped zone", () => {
+    const pin = { x: 0, z: -500 };
+    // Test-only approach zone whose center sits 3 m right and 2 m short of the pin.
+    const displaced = { ...par5[2], center_xz: { x: 3, z: -498 } };
+    const extra = {
+      saved: { ...saved, aim_mode: "pin", shot_clubs: ["driver", "iron7", "iron7"] } as SavedHoleStrategy,
+      optimal: holeZones(5, 500, [par5[0], par5[1], displaced]),
+    };
+    const step = derive({ ...extra, pin }).steps[2];
+    expect(step.line).toEqual({ from: { x: 0, z: -380 }, to: pin });
+    expect(step.distanceM).toBeCloseTo(120);
+    expect(step.points).toContainEqual(pin);
+    expect(step.points).not.toContainEqual(displaced.center_xz);
+    // Without the pin's own position there is no target to claim.
+    expect(derive(extra).steps[2]).toMatchObject({ target: null, line: null, distanceM: null, points: [] });
   });
 
   it("shows one full shot on a par 3", () => {

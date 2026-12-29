@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { SHOT_SIMULATION_OFFLINE } from "../api";
+import type { XY } from "../outcomes";
 import {
   fetchOptimalZones,
   planHoleApi,
@@ -10,7 +11,7 @@ import {
 import type { Club, GolferMiss } from "../round";
 import { profileRanges, startZoneLoad, zoneRequest, type ZoneMap } from "../strategyZones";
 import {
-  briefingOptimalZones,
+  briefingOverlay,
   deriveBriefing,
   savedForHole,
   type HoleBriefingModel,
@@ -81,6 +82,8 @@ export interface HoleBriefingInputs {
   windFrom: string;
   /** The server reads the pin itself. Pass it so a moved pin reloads the briefing. */
   pin?: { easting: number; northing: number } | null;
+  /** The same pin in local meters, for pin-aim target lines. */
+  pinLocal?: XY | null;
 }
 
 export interface HoleBriefingData {
@@ -163,6 +166,8 @@ export function useHoleBriefing(input: HoleBriefingInputs): HoleBriefingData {
     );
   }
 
+  const pinX = input.pinLocal?.x;
+  const pinZ = input.pinLocal?.z;
   const model = useMemo(
     () =>
       hole == null
@@ -175,16 +180,19 @@ export function useHoleBriefing(input: HoleBriefingInputs): HoleBriefingData {
             online,
             clubs,
             saved,
+            pin: pinX == null || pinZ == null ? null : { x: pinX, z: pinZ },
             optimal,
             zones,
             plan,
           }),
-    [hole, holes, teeSet, mapped, online, clubs, saved, optimal, zones, plan],
+    [hole, holes, teeSet, mapped, online, clubs, saved, pinX, pinZ, optimal, zones, plan],
   );
+  // Keep one object per result, because the map overlay updates whenever this changes.
+  const optimalZones = useMemo(() => model && briefingOverlay(model, optimal, plan), [model, optimal, plan]);
 
   return {
     model,
-    optimalZones: hole == null ? null : briefingOptimalZones(hole, optimal, plan),
+    optimalZones,
     zoneMap: zones.status === "ready" ? zones.data : null,
     runPlan,
     cancelPlan,

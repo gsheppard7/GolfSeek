@@ -1691,6 +1691,7 @@ export function App() {
                 ? { easting: pinRecord.easting, northing: pinRecord.northing }
                 : null
             }
+            pinLocal={pinSample ? { x: pinSample.xEast, z: pinSample.zSouth } : null}
             notice={notice}
             onSelectHole={(hole) => applyHoleOverlaySelection(hole)}
             onFocusStep={(points) => focusPoints(points)}

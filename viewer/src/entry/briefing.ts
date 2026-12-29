@@ -58,6 +58,8 @@ export interface BriefingStep {
   points: XY[];
   detail: string | null;
   source: BriefingSource;
+  /** The target zone this step plays to, when it uses one. */
+  zoneId?: string;
 }
 export interface BriefingZone {
   stage: ZoneStageId;
@@ -106,6 +108,8 @@ export interface BriefingInput {
   clubs: Club[];
   /** Null means none saved. Undefined means the saved list is not available. */
   saved: SavedHoleStrategy | null | undefined;
+  /** The pin itself in local meters. Zone centers can sit away from it. */
+  pin?: XY | null;
   optimal: SourceState<OptimalZonesResponse>;
   zones: SourceState<ZoneMap>;
   plan: SourceState<PlanHoleResponse>;
@@ -176,6 +180,39 @@ export function briefingOptimalZones(
   return dataFor(optimal, hole);
 }
 
+/**
+ * Target zones to draw. With a saved strategy the map shows only the targets its steps use,
+ * so it never draws an aim that the briefing reports as unavailable.
+ */
+export function briefingOverlay(
+  model: HoleBriefingModel,
+  optimal: SourceState<OptimalZonesResponse>,
+  plan: SourceState<PlanHoleResponse>,
+): OptimalZonesResponse | null {
+  const targets = briefingOptimalZones(model.hole, optimal, plan);
+  if (!targets || model.strategy !== "saved") return targets;
+  const used = targets.zones.flatMap((zone) => {
+    const line = model.steps.find((step) => step.zoneId === zone.id)?.line;
+    return line ? [{ zone, line }] : [];
+  });
+  const approach = used.some(({ zone }) => zone.kind === "approach");
+  return {
+    ...targets,
+    zones: [
+      ...used.map(({ zone, line }) => (zone.aim_point_xz ? { ...zone, aim_point_xz: line.to } : zone)),
+      ...targets.zones.filter((zone) => zone.kind === "pin_inner" && approach),
+    ],
+    routes: targets.routes.flatMap((route) => {
+      const [from, to] = route.points_xz.slice(-2);
+      if (!from || !to) return [];
+      const match = used.find(
+        ({ zone }) => apart(from, zone.origin_xz) < 0.1 && apart(to, zone.aim_point_xz ?? zone.center_xz) < 0.1,
+      );
+      return match ? [{ ...route, points_xz: [...route.points_xz.slice(0, -1), match.line.to] }] : [];
+    }),
+  };
+}
+
 function recommendedOption(plan: PlanHoleResponse): PlannedOption | null {
   return plan.plans[plan.recommended.key === "plan_a" ? 0 : 1] ?? null;
 }
@@ -225,9 +262,14 @@ const ZONE_TITLES: Partial<Record<OptimalTargetZone["kind"], string>> = {
   approach: "Approach",
 };
 
-function zoneStep(zone: OptimalTargetZone, zones: OptimalZonesResponse, previous: OptimalTargetZone | null): BriefingStep {
+function zoneStep(
+  zone: OptimalTargetZone,
+  zones: OptimalZonesResponse,
+  previous: OptimalTargetZone | null,
+  aimAt: XY = zone.aim_point_xz ?? zone.center_xz,
+): BriefingStep {
   const tee = isTeeShot(zone, zones);
-  const line = lineBetween(zone.origin_xz, zone.aim_point_xz ?? zone.center_xz);
+  const line = lineBetween(zone.origin_xz, aimAt);
   const toGreen = zone.kind === "approach" || zone.kind === "go_for_it" || zone.target_surface === "green";
   return {
     id: `zone-${zone.id}`,
@@ -245,6 +287,7 @@ function zoneStep(zone: OptimalTargetZone, zones: OptimalZonesResponse, previous
         ? "Measured from the model's default landing spot, not from the previous target."
         : null,
     source: "optimal",
+    zoneId: zone.id,
   };
 }
 
@@ -289,25 +332,37 @@ function zonesForShot(shot: number, zones: OptimalZonesResponse): OptimalTargetZ
   return later.filter((zone) => shot === (zone.kind === "approach" ? approachAt : 1));
 }
 
-/** The planner's pin aim is a straight line at the pin, so an offset or landing-area target does not fit it. */
-function fitsAim(zone: OptimalTargetZone, aim: SavedHoleStrategy["aim_mode"]): boolean {
-  if (aim !== "pin" || zone.kind === "approach") return true;
+/**
+ * Where a saved shot aims within a zone, or null when the zone does not fit the saved aim.
+ * The planner's pin aim is a straight line at the pin, so offset and landing-area targets do not fit it.
+ */
+function aimIn(zone: OptimalTargetZone, aim: SavedHoleStrategy["aim_mode"], pin: XY | null): XY | null {
+  const modeled = zone.aim_point_xz ?? zone.center_xz;
+  if (aim !== "pin") return modeled;
+  // An approach zone is clipped to the green, so its center can sit away from the pin.
+  if (zone.kind === "approach") return pin;
   // The server labels anything under 0.2° as "aim at pin".
-  return zone.aim_offset_deg != null && Math.abs(zone.aim_offset_deg) < 0.2;
+  if (zone.aim_offset_deg == null || Math.abs(zone.aim_offset_deg) >= 0.2) return null;
+  return zone.target_surface === "green" ? pin : modeled;
 }
 
-function savedSteps(saved: SavedHoleStrategy, clubs: Club[], zones: OptimalZonesResponse | null): BriefingStep[] {
+function savedSteps(
+  saved: SavedHoleStrategy,
+  clubs: Club[],
+  zones: OptimalZonesResponse | null,
+  pin: XY | null,
+): BriefingStep[] {
   let previous: OptimalTargetZone | null = null;
   let atGreen = false;
   const steps = saved.shot_clubs.map((clubId, i): BriefingStep => {
     // Borrow a target only when the zone model used the same club and aim for this shot in the order.
     const found =
       clubId && zones && !atGreen
-        ? zonesForShot(i, zones).filter((zone) => zone.club_id === clubId && fitsAim(zone, saved.aim_mode))
+        ? zonesForShot(i, zones).filter((zone) => zone.club_id === clubId && aimIn(zone, saved.aim_mode, pin))
         : [];
     // Tee zones are listed best first. For a later shot, two matches mean the choice is unknown.
     const zone = i === 0 || found.length === 1 ? found[0] : undefined;
-    const match = zone && zones ? zoneStep(zone, zones, null) : null;
+    const match = zone && zones ? zoneStep(zone, zones, null, aimIn(zone, saved.aim_mode, pin) ?? undefined) : null;
     const follows = i === 0 || (!!zone && !!previous && apart(previous.center_xz, zone.origin_xz) <= SAME_SPOT_M);
     // No full shot follows one that already targets the green.
     if (zone && (zone.target_surface === "green" || zone.kind === "approach" || zone.kind === "go_for_it")) atGreen = true;
@@ -331,14 +386,14 @@ function savedSteps(saved: SavedHoleStrategy, clubs: Club[], zones: OptimalZones
           ? "Your saved strategy aims at the pin. The zone model has no matching target for this shot."
           : "Your saved strategy lists this club without a position.",
       source: "saved",
+      zoneId: match?.zoneId,
     };
   });
+  // The model's route plays to landing areas, so it never fills in for a pin-aim plan.
+  if (saved.aim_mode === "pin") return steps;
   if (!steps.length) return zoneSteps(zones);
-  // A saved tee club says nothing about later shots. Fill those in from the zone model,
-  // unless the plan aims at the pin, because the model's route plays to landing areas.
-  return steps.length === 1 && saved.aim_mode !== "pin"
-    ? [...steps, ...zoneSteps(zones).filter((step) => step.stage !== "tee")]
-    : steps;
+  // A saved tee club says nothing about later shots. Fill those in from the zone model.
+  return steps.length === 1 ? [...steps, ...zoneSteps(zones).filter((step) => step.stage !== "tee")] : steps;
 }
 
 const penaltyText = (rate: number) => `${percent(rate)} of simulated holes had a penalty.`;
@@ -454,7 +509,11 @@ export function deriveBriefing(input: BriefingInput): HoleBriefingModel {
             ...(zoneMap?.reason ? [`${zoneMap.reason}.`] : []),
           ],
     strategy,
-    steps: option ? planSteps(option) : saved ? savedSteps(saved, clubs, targets) : zoneSteps(targets),
+    steps: option
+      ? planSteps(option)
+      : saved
+        ? savedSteps(saved, clubs, targets, input.pin && finite(input.pin) ? input.pin : null)
+        : zoneSteps(targets),
     best,
     avoid,
     hazards,

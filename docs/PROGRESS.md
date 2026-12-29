@@ -1,5 +1,16 @@
 # Progress
 
+## Entry flow repair 2, 2026-12-29
+
+Fixed three review findings in the hole briefing and Spot View. No Python, course data, task statuses, blockers or `verified` flags changed.
+
+**No commands were run in this session.** Still to run: `npm --prefix viewer test`, `npm --prefix viewer run build` and `.venv/bin/python -m pytest`.
+
+- **Pin aim:** saved pin-aim shots at the green now end at the pin itself, not the center of the clipped green zone. If the pin position is missing, the target shows as unavailable.
+- **Map overlay:** with a saved strategy, the map draws only the target zones, aim markers and routes that the briefing steps use. With nothing saved it still draws the whole zone model.
+- **Spot View:** the diagram description says "tee at the bottom" only when the tee line is drawn.
+- **Files, all in `viewer/src`:** `App.tsx`, and in `entry/`: `briefing.ts`, `useHoleBriefing.ts`, `SpotView.tsx`, `briefing.test.ts`, `spotView.test.ts` and the new `briefingOverlay.test.ts`.
+
 ## Entry flow repair 1, 2026-12-29
 
 Fixed two review findings in the hole briefing. No Python, course data, task statuses, blockers or `verified` flags changed.

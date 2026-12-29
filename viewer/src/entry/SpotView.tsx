@@ -92,7 +92,10 @@ function SpotDialog({
   // The briefing can finish loading while this is open, with fewer steps than before.
   const shown = Math.max(0, Math.min(shot, briefing.steps.length - 1));
   const card = spotCard(briefing, shown);
-  const route = routeDiagram(briefing.steps.flatMap((step) => (step.line && !step.optional ? [step.line] : [])));
+  const drawn = briefing.steps.filter((step) => step.line && !step.optional);
+  const route = routeDiagram(drawn.flatMap((step) => (step.line ? [step.line] : [])));
+  // The tee shot can have no target line, and then the diagram starts at a later shot.
+  const routeStart = drawn[0]?.stage === "tee" ? "tee" : "start of the first available line";
 
   return (
     <dialog
@@ -158,7 +161,11 @@ function SpotDialog({
         </div>
         <figure className="gs-entry-spot-route">
           {route.length > 0 && (
-            <svg viewBox="0 0 120 160" role="img" aria-label="Overhead diagram of the target line, tee at the bottom">
+            <svg
+              viewBox="0 0 120 160"
+              role="img"
+              aria-label={`Overhead diagram of the target line, ${routeStart} at the bottom`}
+            >
               {route.map((line, i) => (
                 <g key={i}>
                   <line {...line} />

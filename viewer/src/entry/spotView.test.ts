@@ -161,6 +161,15 @@ describe("spot view", () => {
     expect(appSource).toContain("spotBriefing(spotOpen, view, briefing)");
   });
 
+  it("says the diagram starts at the tee only when the tee line is drawn", () => {
+    expect(render(briefing)).toContain("target line, tee at the bottom");
+    const [tee] = briefing.steps;
+    const approach = { ...tee, id: "two", title: "Approach", stage: "approach" as const };
+    const html = render({ ...briefing, steps: [{ ...tee, line: null }, approach] });
+    expect(html).toContain("target line, start of the first available line at the bottom");
+    expect(html).not.toContain("tee at the bottom");
+  });
+
   it("draws the route from bottom to top at one scale", () => {
     const [first, second] = routeDiagram([
       { from: { x: 0, z: 0 }, to: { x: 100, z: 0 } },
