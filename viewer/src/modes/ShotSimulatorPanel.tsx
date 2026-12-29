@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import type { Sample } from "../geo";
 import { percent, planColors, yard } from "../outcomes";
 import { requestCloud } from "../round";
-import type { HoleShotCloud } from "../shot";
+import { SHOT_ASSUMPTION_WARNING, type HoleShotCloud } from "../shot";
+import { InfoDisclosure } from "./InfoDisclosure";
+import "./panels.css";
 import {
   browseClubsApi,
   type BrowsedClub,
@@ -206,55 +208,59 @@ export function ShotSimulatorPanel({
     return val == null ? "—" : `${yard(val)} yd`;
   }
 
+  function renderCompareSlots(club: BrowsedClub) {
+    return (
+      <div className="club-row__slots">
+        <button
+          type="button"
+          aria-label={`Compare ${club.club_name} as club A`}
+          aria-pressed={compareA === club.club_id}
+          style={{ borderColor: planColors[0] }}
+          onClick={() => setCompareA(club.club_id)}
+        >
+          A
+        </button>
+        <button
+          type="button"
+          aria-label={`Compare ${club.club_name} as club B`}
+          aria-pressed={compareB === club.club_id}
+          style={{ borderColor: planColors[1] }}
+          onClick={() => setCompareB(club.club_id)}
+        >
+          B
+        </button>
+      </div>
+    );
+  }
+
+  const otherClubs = result?.clubs.filter((c) => !c.optimal) ?? [];
+
   return (
-    <section className="mode-panel planner">
+    <section className="mode-panel planner gs-panel">
       <div className="kicker">
         Hole {hole}
         {par ? ` · par ${par}` : ""} · {playerName}
       </div>
       <h2>Shot Simulator</h2>
-      <p className="note">
-        Click anywhere on the course to set your ball location, then browse every club side-by-side and see the optimal
-        shot.
-      </p>
 
-      {/* Pick Ball & Target Controls */}
-      <div className="pick-grid">
-        <button
-          type="button"
-          aria-pressed={pickMode === "ball"}
-          onClick={() => onPickMode("ball")}
-        >
-          {ball ? "Move ball" : "1. Pick ball"}
-        </button>
-        <button
-          type="button"
-          aria-pressed={pickMode === "target"}
-          onClick={() => {
-            onTargetMode("custom");
-            onPickMode("target");
-          }}
-        >
-          {targetMode === "custom" && target ? "Move target" : "Aim custom target"}
-        </button>
-        <button type="button" onClick={onUseTee}>
-          Use tee
-        </button>
-        {ball && (
-          <button type="button" onClick={onClearBall}>
-            Clear
+      <div className="gs-step">
+        <h3>
+          <span className="gs-step__num">1</span> Ball
+          <span className="gs-step__state">{ball ? "Placed" : "Not placed"}</span>
+        </h3>
+        <div className="pick-grid">
+          <button type="button" aria-pressed={pickMode === "ball"} onClick={() => onPickMode("ball")}>
+            {ball ? "Move ball" : "Pick ball"}
           </button>
-        )}
-      </div>
-
-      <div className="two">
-        <label>
-          Target
-          <select value={targetMode} onChange={(e) => onTargetMode(e.target.value as "pin" | "custom")}>
-            <option value="pin">Hole {hole} pin</option>
-            <option value="custom">Custom point</option>
-          </select>
-        </label>
+          <button type="button" onClick={onUseTee}>
+            Use tee
+          </button>
+          {ball && (
+            <button type="button" onClick={onClearBall}>
+              Clear
+            </button>
+          )}
+        </div>
         <label>
           Lie
           <select value={lieOverride} onChange={(e) => setLieOverride(e.target.value)}>
@@ -266,27 +272,63 @@ export function ShotSimulatorPanel({
             <option value="bunker">Bunker</option>
           </select>
         </label>
-        <label>
-          Wind · m/s
-          <input type="number" min="0" max="40" value={wind} onChange={(e) => onWind(e.target.value)} />
-        </label>
-        <label>
-          From · deg
-          <input type="number" value={windFrom} onChange={(e) => onWindFrom(e.target.value)} />
-        </label>
       </div>
 
-      <label>
-        Aim strategy
-        <select value={aimMode} onChange={(e) => setAimMode(e.target.value as "fairway" | "pin")}>
-          <option value="fairway">Smart safe line (avoid hazards)</option>
-          <option value="pin">Direct at target</option>
-        </select>
-      </label>
+      <div className="gs-step">
+        <h3>
+          <span className="gs-step__num">2</span> Target
+          <span className="gs-step__state">
+            {targetMode === "pin" ? `Hole ${hole} pin` : target ? "Custom point" : "Tap the map"}
+          </span>
+        </h3>
+        <div className="pick-grid">
+          <button
+            type="button"
+            aria-pressed={pickMode === "target"}
+            onClick={() => {
+              onTargetMode("custom");
+              onPickMode("target");
+            }}
+          >
+            {targetMode === "custom" && target ? "Move target" : "Aim custom target"}
+          </button>
+        </div>
+        <div className="two">
+          <label>
+            Target
+            <select value={targetMode} onChange={(e) => onTargetMode(e.target.value as "pin" | "custom")}>
+              <option value="pin">Hole {hole} pin</option>
+              <option value="custom">Custom point</option>
+            </select>
+          </label>
+          <label>
+            Aim strategy
+            <select value={aimMode} onChange={(e) => setAimMode(e.target.value as "fairway" | "pin")}>
+              <option value="fairway">Smart safe line (avoid hazards)</option>
+              <option value="pin">Direct at target</option>
+            </select>
+          </label>
+        </div>
+        <details className="section">
+          <summary>
+            Wind · {wind || 0} m/s from {windFrom || 0}°
+          </summary>
+          <div className="two">
+            <label>
+              Wind · m/s
+              <input type="number" min="0" max="40" value={wind} onChange={(e) => onWind(e.target.value)} />
+            </label>
+            <label>
+              From · deg
+              <input type="number" value={windFrom} onChange={(e) => onWindFrom(e.target.value)} />
+            </label>
+          </div>
+        </details>
+      </div>
 
       {ball && (
         <div className="shot-context">
-          <span>
+          <span className="shot-context__main">
             <strong>{distYd != null ? `${distYd} yd` : "—"}</strong> to {targetMode === "pin" ? "pin" : "target"}
           </span>
           {result?.elevation_change_m != null && (
@@ -323,6 +365,7 @@ export function ShotSimulatorPanel({
         )}
       </div>
 
+      {!online && <small className="risk-note">Connect the matching course server to run simulations.</small>}
       {!ball && <small className="note">Tap the map or click “Use tee” to place your ball.</small>}
       {error && (
         <p className="error" role="alert">
@@ -342,10 +385,13 @@ export function ShotSimulatorPanel({
                 ? ` · ${Math.round(result.optimal.carry_target_yd)} yd swing`
                 : ` · ${renderDist(result.optimal.median_carry_m)} carry`}
             </strong>
-            <span>Aim {angleLabel(result.optimal.offset_deg)}</span>
+            <div className="gs-lead">
+              <b className="gs-num">{result.optimal.expected_strokes?.toFixed(2) ?? "—"}</b>
+              <span>Est. strokes</span>
+            </div>
             <div className="plan-rates">
               <span>
-                <b>{result.optimal.expected_strokes?.toFixed(2) ?? "—"}</b>Est. strokes
+                <b>{angleLabel(result.optimal.offset_deg)}</b>Aim
               </span>
               <span>
                 <b>{renderRate(result.optimal.green_rate)}</b>Green
@@ -354,94 +400,107 @@ export function ShotSimulatorPanel({
                 <b>{renderRate(result.optimal.water_rate)}</b>Water
               </span>
             </div>
-            <button
-              type="button"
-              aria-pressed={showIdeal}
-              onClick={() => setShowIdeal((v) => !v)}
-            >
-              {showIdeal ? "Showing ideal shot line" : "Show ideal shot line"}
-            </button>
+            <div className="gs-best-actions">
+              <button
+                type="button"
+                aria-pressed={activeClub === result.optimal.club_id}
+                onClick={() => setActiveClub(result.optimal.club_id)}
+              >
+                Show dispersion
+              </button>
+              <button type="button" aria-pressed={showIdeal} onClick={() => setShowIdeal((v) => !v)}>
+                {showIdeal ? "Showing ideal shot line" : "Show ideal shot line"}
+              </button>
+              {renderCompareSlots(result.optimal)}
+            </div>
+            {cloudBusy && <small role="status">Loading dispersion cloud…</small>}
           </div>
+
+          <InfoDisclosure badge="Model estimate" label="Assumptions" tone="warn">
+            <p>{SHOT_ASSUMPTION_WARNING}</p>
+            <p>Model estimates based on unverified mapping.</p>
+          </InfoDisclosure>
 
           {/* Side-by-side comparison: Club A vs Club B */}
-          <h3>Side-by-side comparison</h3>
-          <div className="two">
-            <label>
-              <span style={{ color: planColors[0] }}>Club A</span>
-              <select value={compareA} onChange={(e) => setCompareA(e.target.value)}>
-                {result.clubs.map((c) => (
-                  <option key={c.club_id} value={c.club_id}>
-                    {c.club_name}
-                    {c.optimal ? " ★" : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              <span style={{ color: planColors[1] }}>Club B</span>
-              <select value={compareB} onChange={(e) => setCompareB(e.target.value)}>
-                {result.clubs.map((c) => (
-                  <option key={c.club_id} value={c.club_id}>
-                    {c.club_name}
-                    {c.optimal ? " ★" : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+          <details className="section">
+            <summary>
+              Side-by-side comparison
+              {entryA && entryB ? ` · ${entryA.club_name} vs ${entryB.club_name}` : ""}
+            </summary>
+            <div className="two">
+              <label>
+                <span style={{ color: planColors[0] }}>Club A</span>
+                <select value={compareA} onChange={(e) => setCompareA(e.target.value)}>
+                  {result.clubs.map((c) => (
+                    <option key={c.club_id} value={c.club_id}>
+                      {c.club_name}
+                      {c.optimal ? " ★" : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <span style={{ color: planColors[1] }}>Club B</span>
+                <select value={compareB} onChange={(e) => setCompareB(e.target.value)}>
+                  {result.clubs.map((c) => (
+                    <option key={c.club_id} value={c.club_id}>
+                      {c.club_name}
+                      {c.optimal ? " ★" : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
 
-          {entryA && entryB && (
-            <table className="comparison comparison--three">
-              <thead>
-                <tr>
-                  <th>Metric</th>
-                  <th style={{ color: planColors[0] }}>{entryA.club_name}</th>
-                  <th style={{ color: planColors[1] }}>{entryB.club_name}</th>
-                  <th style={{ color: planColors[2] }}>★ Best</th>
-                </tr>
-              </thead>
-              <tbody>
-                {[
-                  ["Est. strokes", (c: BrowsedClub) => c.expected_strokes?.toFixed(2) ?? "—"],
-                  ["Aim", (c: BrowsedClub) => angleLabel(c.offset_deg)],
-                  ["Carry", (c: BrowsedClub) => renderDist(c.median_carry_m)],
-                  ["Total", (c: BrowsedClub) => renderDist(c.median_total_m)],
-                  ["Remaining", (c: BrowsedClub) => renderDist(c.median_remaining_m)],
-                  ["Green", (c: BrowsedClub) => renderRate(c.green_rate)],
-                  ["Fairway", (c: BrowsedClub) => renderRate(c.fairway_rate)],
-                  ["Bunker", (c: BrowsedClub) => renderRate(c.bunker_rate)],
-                  ["Water", (c: BrowsedClub) => renderRate(c.water_rate)],
-                ].map(([label, fn]) => (
-                  <tr key={label as string}>
-                    <th>{label as string}</th>
-                    <td>{(fn as (c: BrowsedClub) => string)(entryA)}</td>
-                    <td>{(fn as (c: BrowsedClub) => string)(entryB)}</td>
-                    <td>{(fn as (c: BrowsedClub) => string)(result.optimal)}</td>
+            {entryA && entryB && (
+              <table className="comparison comparison--three">
+                <thead>
+                  <tr>
+                    <th>Metric</th>
+                    <th style={{ color: planColors[0] }}>{entryA.club_name}</th>
+                    <th style={{ color: planColors[1] }}>{entryB.club_name}</th>
+                    <th style={{ color: planColors[2] }}>★ Best</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+                </thead>
+                <tbody>
+                  {[
+                    ["Est. strokes", (c: BrowsedClub) => c.expected_strokes?.toFixed(2) ?? "—"],
+                    ["Aim", (c: BrowsedClub) => angleLabel(c.offset_deg)],
+                    ["Carry", (c: BrowsedClub) => renderDist(c.median_carry_m)],
+                    ["Total", (c: BrowsedClub) => renderDist(c.median_total_m)],
+                    ["Remaining", (c: BrowsedClub) => renderDist(c.median_remaining_m)],
+                    ["Green", (c: BrowsedClub) => renderRate(c.green_rate)],
+                    ["Fairway", (c: BrowsedClub) => renderRate(c.fairway_rate)],
+                    ["Bunker", (c: BrowsedClub) => renderRate(c.bunker_rate)],
+                    ["Water", (c: BrowsedClub) => renderRate(c.water_rate)],
+                  ].map(([label, fn]) => (
+                    <tr key={label as string}>
+                      <th>{label as string}</th>
+                      <td>{(fn as (c: BrowsedClub) => string)(entryA)}</td>
+                      <td>{(fn as (c: BrowsedClub) => string)(entryB)}</td>
+                      <td>{(fn as (c: BrowsedClub) => string)(result.optimal)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </details>
 
-          {/* Full Bag Club Browser */}
-          <h3>All clubs ({result.clubs.length})</h3>
+          {/* The best club is already shown above. */}
+          <h3>Other clubs ({otherClubs.length})</h3>
           <small className="note">
             Click a club to show its dispersion cloud on the map. Use A/B to compare side-by-side.
           </small>
-          {cloudBusy && <small>Loading dispersion cloud…</small>}
           <div className="club-browser">
-            {result.clubs.map((c) => (
-              <div
-                key={c.club_id}
-                className={`club-row${c.club_id === activeClub ? " is-selected" : ""}${c.optimal ? " is-optimal" : ""}`}
-              >
+            {otherClubs.map((c) => (
+              <div key={c.club_id} className={`club-row${c.club_id === activeClub ? " is-selected" : ""}`}>
                 <button
                   type="button"
                   className="club-row__main"
+                  aria-pressed={c.club_id === activeClub}
                   onClick={() => setActiveClub(c.club_id)}
                 >
                   <strong>
-                    {c.optimal ? "★ " : ""}
                     {c.club_name}
                     {c.is_partial && c.carry_target_yd ? ` (${Math.round(c.carry_target_yd)} yd)` : ""}
                   </strong>
@@ -450,24 +509,7 @@ export function ShotSimulatorPanel({
                     {c.physics_scored ? ` · ${c.expected_strokes?.toFixed(2)} est` : " · screened"}
                   </small>
                 </button>
-                <div className="club-row__slots">
-                  <button
-                    type="button"
-                    aria-pressed={compareA === c.club_id}
-                    style={{ borderColor: planColors[0] }}
-                    onClick={() => setCompareA(c.club_id)}
-                  >
-                    A
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={compareB === c.club_id}
-                    style={{ borderColor: planColors[1] }}
-                    onClick={() => setCompareB(c.club_id)}
-                  >
-                    B
-                  </button>
-                </div>
+                {renderCompareSlots(c)}
               </div>
             ))}
           </div>

@@ -14,7 +14,9 @@ import {
   type ZoneReply,
   type ZoneStageId,
 } from "../strategyZones";
+import { InfoDisclosure } from "./InfoDisclosure";
 import type { PlanProps } from "./PlanPanel";
+import "./panels.css";
 
 const groups = [
   ["best", "Best"],
@@ -70,15 +72,17 @@ export function StrategyMapPanel({
   useEffect(() => () => onZones(null), [onZones]);
 
   return (
-    <section className="mode-panel planner strategy-map" data-state={state} data-hole={hole}>
+    <section className="mode-panel planner strategy-map gs-panel"data-state={state} data-hole={hole}>
       <div className="kicker">
         Hole {hole} · mapped tee{map?.par ? ` · par ${map.par}` : ""}
       </div>
       <h2>Course strategy</h2>
-      <p className="note">
-        Model estimates based on unverified mapping. Trees add no strokes. They may be unmapped and heights are unknown,
-        so check for a clear line yourself.
-      </p>
+      <InfoDisclosure badge="Unverified map" label="Trees are not scored" tone="warn">
+        <p>
+          Model estimates based on unverified mapping. Trees add no strokes. They may be unmapped and heights are
+          unknown, so check for a clear line yourself.
+        </p>
+      </InfoDisclosure>
       <h3>Shot</h3>
       <div className="segment" role="group" aria-label="Shot stage">
         {ZONE_STAGES.map(([id, name]) => (
@@ -167,7 +171,7 @@ export function StrategyMapPanel({
             if (!show[group]) return null;
             const items = zones.filter((zone) => zone.group === group);
             return (
-              <div key={group} data-list={group}>
+              <div key={group} className="zone-group" data-list={group}>
                 <h3>{name} places</h3>
                 {!items.length && <small>None found for this shot.</small>}
                 <ol className="zone-list">

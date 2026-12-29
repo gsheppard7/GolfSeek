@@ -1,0 +1,813 @@
+/*
+ * Mode panels, golfer profiles and outcome readouts.
+ *
+ * styles.css loads after this file, so each root class is doubled to outrank
+ * its legacy rules. Every rule sits under .gs-panel, .gs-outcome, .gs-info or
+ * .gs-modal-backdrop so nothing leaks into the shell.
+ */
+
+/* ---------- Shared disclosure ---------- */
+.gs-info.gs-info {
+  margin: 10px 0;
+  border: 1px solid var(--gs-line, rgba(214, 232, 220, 0.16));
+  border-radius: var(--gs-radius-sm, 10px);
+  background: var(--gs-glass, rgba(16, 32, 26, 0.72));
+}
+.gs-info.gs-info > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 6px 12px;
+  list-style: none;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--gs-text-muted, #a9bdb3);
+}
+.gs-info.gs-info > summary::-webkit-details-marker {
+  display: none;
+}
+.gs-info.gs-info > summary::after {
+  content: "+";
+  margin-left: auto;
+  font: 600 16px/1 var(--gs-mono, ui-monospace, "SF Mono", Menlo, monospace);
+}
+.gs-info.gs-info[open] > summary::after {
+  content: "−";
+}
+.gs-info.gs-info > summary:focus-visible {
+  outline: 2px solid var(--gs-turf-300, #a8dc8a);
+  outline-offset: 2px;
+  border-radius: var(--gs-radius-sm, 10px);
+}
+.gs-info.gs-info .gs-info__badge {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--gs-turf-300, #a8dc8a);
+  background: rgba(168, 220, 138, 0.14);
+}
+.gs-info.gs-info[data-tone="warn"] .gs-info__badge {
+  color: var(--gs-warn, #ffd08a);
+  background: rgba(255, 208, 138, 0.14);
+}
+.gs-info.gs-info .gs-info__body {
+  padding: 0 12px 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--gs-text, #eef6ef);
+}
+.gs-info.gs-info .gs-info__body p {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: inherit;
+}
+.gs-info.gs-info .gs-info__body p:last-child {
+  margin-bottom: 0;
+}
+
+/* ---------- Panel base ---------- */
+.gs-panel.gs-panel {
+  min-width: 0;
+  color: var(--gs-text, #eef6ef);
+  font-family: var(--gs-font, "Avenir Next", system-ui, sans-serif);
+  overflow-wrap: break-word;
+}
+.gs-panel.gs-panel .kicker,
+.gs-panel.gs-panel .eyebrow {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: none;
+  color: var(--gs-turf-300, #a8dc8a);
+}
+.gs-panel.gs-panel h2 {
+  margin: 2px 0 14px;
+  font-size: 24px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+.gs-panel.gs-panel h3 {
+  margin: 20px 0 8px;
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--gs-text, #eef6ef);
+}
+.gs-panel.gs-panel small,
+.gs-panel.gs-panel .note {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--gs-text-muted, #a9bdb3);
+}
+.gs-panel.gs-panel .risk-note {
+  color: var(--gs-warn, #ffd08a);
+}
+.gs-panel.gs-panel .error {
+  color: var(--gs-danger, #ff9c8a);
+}
+.gs-panel.gs-panel .ok {
+  color: var(--gs-turf-300, #a8dc8a);
+}
+.gs-panel.gs-panel .gs-empty {
+  margin: 0 0 14px;
+  padding: 14px;
+  border: 1px dashed var(--gs-line, rgba(214, 232, 220, 0.24));
+  border-radius: var(--gs-radius-sm, 10px);
+  font-size: 13px;
+}
+
+/* Controls */
+.gs-panel.gs-panel button {
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--gs-line, rgba(214, 232, 220, 0.16));
+  border-radius: var(--gs-radius-sm, 10px);
+  background: var(--gs-pine-800, #18352a);
+  color: var(--gs-text, #eef6ef);
+  font-size: 13px;
+  font-weight: 600;
+}
+.gs-panel.gs-panel button:hover:not(:disabled),
+.gs-panel.gs-panel button[aria-pressed="true"] {
+  border-color: var(--gs-turf-500, #5fa64f);
+}
+.gs-panel.gs-panel button[aria-pressed="true"] {
+  background: rgba(95, 166, 79, 0.24);
+}
+.gs-panel.gs-panel button:focus-visible,
+.gs-panel.gs-panel input:focus-visible,
+.gs-panel.gs-panel select:focus-visible,
+.gs-panel.gs-panel summary:focus-visible {
+  outline: 2px solid var(--gs-turf-300, #a8dc8a);
+  outline-offset: 2px;
+}
+.gs-panel.gs-panel button.primary,
+.gs-panel.gs-panel button.primary:hover:not(:disabled) {
+  min-height: 46px;
+  border-color: transparent;
+  background: var(--gs-turf-300, #a8dc8a);
+  color: var(--gs-pine-950, #0b1f17);
+  font-size: 14px;
+  font-weight: 700;
+}
+.gs-panel.gs-panel button.primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.gs-panel.gs-panel button.tiny-btn,
+.gs-panel.gs-panel button.icon-btn {
+  min-height: 36px;
+  min-width: 36px;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+.gs-panel.gs-panel label {
+  gap: 5px;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--gs-text-muted, #a9bdb3);
+}
+.gs-panel.gs-panel input,
+.gs-panel.gs-panel select {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 7px 10px;
+  border: 1px solid var(--gs-line, rgba(214, 232, 220, 0.16));
+  border-radius: var(--gs-radius-sm, 10px);
+  background: var(--gs-pine-950, #0b1f17);
+  color: var(--gs-text, #eef6ef);
+  font-size: 14px;
+}
+.gs-panel.gs-panel input[type="number"] {
+  font-family: var(--gs-mono, ui-monospace, "SF Mono", Menlo, monospace);
+  font-variant-numeric: tabular-nums;
+}
+.gs-panel.gs-panel .controls {
+  align-items: stretch;
+  margin: 12px 0;
+}
+.gs-panel.gs-panel .controls .primary {
+  flex: 1 1 160px;
+}
+.gs-panel.gs-panel .two,
+.gs-panel.gs-panel .compact-env-row {
+  gap: 10px;
+  margin: 10px 0;
+}
+
+/* Every yardage, score and rate uses the same figures. */
+.gs-panel.gs-panel .gs-num,
+.gs-panel.gs-panel .plan-rates b,
+.gs-panel.gs-panel .comparison td,
+.gs-panel.gs-panel .saved-badge__metrics,
+.gs-panel.gs-panel .round-strip__stats strong,
+.gs-panel.gs-panel .saved-sum,
+.gs-panel.gs-panel .shot-jump b,
+.gs-panel.gs-panel .score-row,
+.gs-panel.gs-panel .shot-context strong,
+.gs-panel.gs-panel .club-row__main small,
+.gs-panel.gs-panel .zone-list .shot-jump small,
+.gs-panel.gs-panel .profile-item small {
+  font-family: var(--gs-mono, ui-monospace, "SF Mono", Menlo, monospace);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Secondary disclosures */
+.gs-panel.gs-panel details.section,
+.gs-panel.gs-panel details.plan-setup {
+  margin: 12px 0 0;
+  padding: 0;
+  border: 0;
+  border-top: 1px solid var(--gs-line, rgba(214, 232, 220, 0.16));
+}
+.gs-panel.gs-panel details.section > summary,
+.gs-panel.gs-panel details.plan-setup > summary {
+  padding: 12px 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--gs-text, #eef6ef);
+}
+
+/* Segmented switches */
+.gs-panel.gs-panel .segment,
+.gs-panel.gs-panel .planner-subtabs {
+  gap: 4px;
+  margin: 0 0 12px;
+  padding: 4px;
+  border: 1px solid var(--gs-line, rgba(214, 232, 220, 0.16));
+  border-radius: var(--gs-radius, 14px);
+  background: var(--gs-pine-950, #0b1f17);
+}
+.gs-panel.gs-panel .segment button,
+.gs-panel.gs-panel .planner-subtabs button {
+  min-width: 0;
+  padding: 6px 4px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--gs-text-muted, #a9bdb3);
+  font-size: 12px;
+}
+.gs-panel.gs-panel .segment button[aria-pressed="true"],
+.gs-panel.gs-panel .planner-subtabs button[aria-selected="true"] {
+  background: var(--gs-pine-800, #18352a);
+  border-color: var(--gs-line, rgba(214, 232, 220, 0.24));
+  color: var(--gs-text, #eef6ef);
+}
+
+/* ---------- Recommendation ---------- */
+.gs-panel.gs-panel .verdict {
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 16px;
+  border: 1px solid var(--gs-turf-500, #5fa64f);
+  border-radius: var(--gs-radius, 14px);
+  background: var(--gs-pine-800, #18352a);
+}
+.gs-panel.gs-panel .verdict > strong {
+  font-size: 20px;
+  line-height: 1.2;
+}
+.gs-panel.gs-panel .gs-lead {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  color: var(--gs-text-muted, #a9bdb3);
+  font-size: 13px;
+}
+.gs-panel.gs-panel .gs-lead b {
+  font-size: 38px;
+  font-weight: 650;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  color: var(--gs-text, #eef6ef);
+}
+.gs-panel.gs-panel .plan-rates {
+  gap: 8px;
+  padding-block: 10px;
+  border-block: 1px solid var(--gs-line, rgba(214, 232, 220, 0.16));
+  font-size: 12px;
+  color: var(--gs-text-muted, #a9bdb3);
+}
+.gs-panel.gs-panel .plan-rates b {
+  font-size: 17px;
+  color: var(--gs-text, #eef6ef);
+}
+.gs-panel.gs-panel .verdict .controls {
+  margin: 4px 0 0;
+}
+
+/* ---------- Hole planner ---------- */
+.gs-panel.gs-panel .saved-badge {
+  gap: 12px;
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--gs-line, rgba(214, 232, 220, 0.16));
+  border-radius: var(--gs-radius-sm, 10px);
+  background: var(--gs-glass, rgba(16, 32, 26, 0.72));
+  font-size: 13px;
+}
+.gs-panel.gs-panel .saved-badge > button {
+  flex: none;
+}
+.gs-panel.gs-panel .saved-badge__metrics {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--gs-text-muted, #a9bdb3);
+}
+.gs-panel.gs-panel .saved-badge__metrics b {
+  color: var(--gs-text, #eef6ef);
+}
+.gs-panel.gs-panel .plan-builders {
+  gap: 10px;
+  margin: 0 0 12px;
+}
+.gs-panel.gs-panel .plan-card {
+  padding: 12px;
+  border: 1px solid var(--gs-line, rgba(214, 232, 220, 0.16));
+  border-top-width: 3px;
+  border-radius: var(--gs-radius, 14px);
+  background: var(--gs-glass, rgba(16, 32, 26, 0.72));
+}
+.gs-panel.gs-panel .plan-card__head strong {
+  font-size: 15px;
+  white-space: nowrap;
+}
+.gs-panel.gs-panel .plan-card__head select {
+  width: auto;
+}
+.gs-panel.gs-panel .club-slot {
+  gap: 8px;
+  margin: 6px 0;
+}
+.gs-panel.gs-panel .club-slot__num {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--gs-pine-950, #0b1f17);
+  color: var(--gs-text, #eef6ef);
+  font: 650 12px/1 var(--gs-mono, ui-monospace, "SF Mono", Menlo, monospace);
+}
+.gs-panel.gs-panel .club-slot select {
+  font-size: 15px;
+  font-weight: 600;
+}
+.gs-panel.gs-panel .add-shot-btn {
+  border-style: dashed;
+  background: transparent;
+  color: var(--gs-text-muted, #a9bdb3);
+}
+.gs-panel.gs-panel .map-layer-toggles button {
+  opacity: 1;
+  background: transparent;
+  color: var(--gs-text-muted, #a9bdb3);
+}
+.gs-panel.gs-panel .map-layer-toggles button[aria-pressed="true"] {
+  background: var(--gs-pine-800, #18352a);
+  color: var(--gs-text, #eef6ef);
+}
+.gs-panel.gs-panel .quick-view-row {
+  gap: 6px;
+  margin: 0 0 8px;
+}
+.gs-panel.gs-panel .quick-view-row button {
+  flex: 1 0 auto;
+}
+.gs-panel.gs-panel .plan-tabs button {
+  min-width: 0;
+}
+.gs-panel.gs-panel .trial-picker {
+  flex-direction: row;
+  gap: 10px;
+  margin: 10px 0;
+}
+.gs-panel.gs-panel .trial {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.gs-panel.gs-panel .shot-jump {
+  margin: 0 0 6px;
+  padding: 10px 12px;
+  background: var(--gs-glass, rgba(16, 32, 26, 0.72));
+  font-size: 13px;
+  text-align: left;
+}
+.gs-panel.gs-panel .shot-jump[aria-pressed="true"] {
+  outline: none;
+  border-color: var(--gs-turf-300, #a8dc8a);
+  background: var(--gs-pine-800, #18352a);
+}
+.gs-panel.gs-panel .shot-jump:focus-visible {
+  outline: 2px solid var(--gs-turf-300, #a8dc8a);
+}
+.gs-panel.gs-panel .shot-jump b {
+  font-size: 15px;
+}
+.gs-panel.gs-panel .score-row i {
+  height: 10px;
+}
+
+/* Tables */
+.gs-panel.gs-panel .comparison {
+  font-size: 13px;
+}
+.gs-panel.gs-panel .comparison td,
+.gs-panel.gs-panel .comparison th {
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--gs-line, rgba(214, 232, 220, 0.16));
+}
+.gs-panel.gs-panel .comparison tbody tr:first-child {
+  font-size: 13px;
+  font-weight: inherit;
+  color: inherit;
+}
+.gs-panel.gs-panel .comparison tbody tr.is-lead td {
+  font-size: 16px;
+  font-weight: 700;
+}
+.gs-panel.gs-panel .round-card-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.gs-panel.gs-panel .round-table {
+  min-width: 340px;
+  font-size: 12px;
+  overflow-wrap: normal;
+}
+.gs-panel.gs-panel .round-table td:nth-child(2) {
+  font-family: inherit;
+  text-align: left;
+}
+.gs-panel.gs-panel .round-table tr.is-current {
+  background: var(--gs-pine-800, #18352a);
+}
+.gs-panel.gs-panel .round-table tr.is-saved-row {
+  background: rgba(95, 166, 79, 0.12);
+}
+.gs-panel.gs-panel .saved-label-cell {
+  font-size: 12px;
+  color: var(--gs-turf-300, #a8dc8a);
+}
+.gs-panel.gs-panel .round-strip {
+  margin: 0 0 14px;
+  padding: 14px;
+  border: 1px solid var(--gs-line, rgba(214, 232, 220, 0.16));
+  border-radius: var(--gs-radius, 14px);
+  background: var(--gs-glass, rgba(16, 32, 26, 0.72));
+}
+.gs-panel.gs-panel .round-strip__stats small {
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.gs-panel.gs-panel .round-strip__stats strong {
+  font-size: 16px;
+}
+.gs-panel.gs-panel .round-strip__stats .stat-main strong {
+  font-size: 19px;
+  color: var(--gs-turf-300, #a8dc8a);
+}
+.gs-panel.gs-panel .round-strip__stats .stat-good {
+  color: var(--gs-text, #eef6ef);
+}
+.gs-panel.gs-panel .round-strip__stats .stat-warn {
+  color: var(--gs-danger, #ff9c8a);
+}
+
+/* ---------- Shot simulator ---------- */
+.gs-panel.gs-panel .gs-step {
+  margin: 0 0 12px;
+  padding: 12px;
+  border: 1px solid var(--gs-line, rgba(214, 232, 220, 0.16));
+  border-radius: var(--gs-radius, 14px);
+  background: var(--gs-glass, rgba(16, 32, 26, 0.72));
+}
+.gs-panel.gs-panel .gs-step h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+.gs-panel.gs-panel .gs-step__num {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--gs-sand-300, #e8d3a2);
+  color: var(--gs-pine-950, #0b1f17);
+  font: 700 12px/1 var(--gs-mono, ui-monospace, "SF Mono", Menlo, monospace);
+}
+.gs-panel.gs-panel .gs-step__state {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--gs-text-muted, #a9bdb3);
+}
+.gs-panel.gs-panel .pick-grid {
+  grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+  gap: 6px;
+  margin: 0 0 10px;
+}
+.gs-panel.gs-panel .shot-context {
+  align-items: baseline;
+  gap: 6px 18px;
+  margin: 0 0 12px;
+  padding: 4px 2px;
+  background: transparent;
+  color: var(--gs-text-muted, #a9bdb3);
+}
+.gs-panel.gs-panel .shot-context strong {
+  font-size: 15px;
+  color: var(--gs-text, #eef6ef);
+}
+.gs-panel.gs-panel .shot-context__main strong {
+  font-size: 36px;
+  font-weight: 650;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+}
+.gs-panel.gs-panel .gs-best-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.gs-panel.gs-panel .gs-best-actions > button {
+  flex: 1 1 120px;
+}
+.gs-panel.gs-panel .club-browser {
+  gap: 6px;
+  max-height: none;
+  overflow: visible;
+}
+.gs-panel.gs-panel .club-row__main {
+  min-width: 0;
+  padding: 8px 12px;
+  background: var(--gs-glass, rgba(16, 32, 26, 0.72));
+}
+.gs-panel.gs-panel .club-row__main small {
+  margin: 0;
+}
+.gs-panel.gs-panel .club-row.is-selected .club-row__main {
+  border-color: var(--gs-turf-300, #a8dc8a);
+  background: var(--gs-pine-800, #18352a);
+}
+.gs-panel.gs-panel .club-row__slots button {
+  min-width: 40px;
+  padding: 0 8px;
+}
+
+/* ---------- Strategy map ---------- */
+.gs-panel.gs-panel .zone-group {
+  margin-top: 16px;
+  padding-left: 12px;
+  border-left: 3px solid #7ff7ff;
+}
+.gs-panel.gs-panel .zone-group[data-list="avoid"] {
+  border-left-color: #ff7a66;
+}
+.gs-panel.gs-panel .zone-group h3 {
+  margin-top: 0;
+  font-size: 16px;
+}
+.gs-panel.gs-panel .zone-detail {
+  padding: 2px 12px 10px;
+}
+
+/* ---------- Golfer profiles ---------- */
+.gs-modal-backdrop.gs-modal-backdrop {
+  background: rgba(6, 16, 12, 0.72);
+  -webkit-backdrop-filter: blur(var(--gs-blur, 14px));
+  backdrop-filter: blur(var(--gs-blur, 14px));
+}
+.gs-panel.gs-panel.profiles-modal {
+  border: 1px solid var(--gs-line, rgba(214, 232, 220, 0.16));
+  border-radius: var(--gs-radius, 14px);
+  background: var(--gs-slate-900, #131c1b);
+  box-shadow: var(--gs-shadow, 0 18px 50px rgba(0, 0, 0, 0.45));
+}
+.gs-panel.gs-panel .modal-header {
+  gap: 12px;
+  padding: 14px 18px;
+  border-color: var(--gs-line, rgba(214, 232, 220, 0.16));
+  background: transparent;
+}
+.gs-panel.gs-panel .modal-header h2 {
+  margin: 0;
+  font-size: 20px;
+}
+.gs-panel.gs-panel .profiles-layout {
+  grid-template-columns: 250px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.gs-panel.gs-panel .profiles-sidebar {
+  min-width: 0;
+  padding: 16px;
+  border-color: var(--gs-line, rgba(214, 232, 220, 0.16));
+  background: var(--gs-pine-950, #0b1f17);
+}
+.gs-panel.gs-panel .profiles-main {
+  min-width: 0;
+  padding: 18px;
+}
+.gs-panel.gs-panel .profile-item {
+  min-width: 0;
+  padding: 10px 12px;
+  background: transparent;
+}
+.gs-panel.gs-panel .profile-item.is-active {
+  border-color: var(--gs-turf-300, #a8dc8a);
+  background: var(--gs-pine-800, #18352a);
+}
+.gs-panel.gs-panel .profile-delete {
+  min-width: 40px;
+  background: transparent;
+  color: var(--gs-danger, #ff9c8a);
+}
+.gs-panel.gs-panel .profile-editor h3:first-child,
+.gs-panel.gs-panel .profile-create h3:first-child {
+  margin-top: 0;
+}
+.gs-panel.gs-panel .club-table-wrap {
+  max-height: none;
+  border-color: var(--gs-line, rgba(214, 232, 220, 0.16));
+  border-radius: var(--gs-radius-sm, 10px);
+}
+.gs-panel.gs-panel .club-table th,
+.gs-panel.gs-panel .club-table td {
+  padding: 6px;
+  border-color: var(--gs-line, rgba(214, 232, 220, 0.16));
+}
+.gs-panel.gs-panel .club-table tbody th {
+  padding-left: 12px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.gs-panel.gs-panel .club-table thead th {
+  background: var(--gs-pine-950, #0b1f17);
+  color: var(--gs-text-muted, #a9bdb3);
+}
+.gs-panel.gs-panel .club-table input {
+  width: 100%;
+  min-width: 60px;
+  padding: 5px 8px;
+}
+.gs-panel.gs-panel .profile-editor > .controls {
+  position: sticky;
+  bottom: 0;
+  margin: 0;
+  padding: 12px 0;
+  background: var(--gs-slate-900, #131c1b);
+}
+
+/* ---------- Outcome readouts ---------- */
+.gs-outcome.gs-outcome .mix-track {
+  height: 12px;
+  border-radius: 6px;
+  background: var(--gs-pine-950, #0b1f17);
+}
+.gs-outcome.gs-outcome .mix-key {
+  gap: 6px 16px;
+  font-size: 13px;
+  color: var(--gs-text, #eef6ef);
+}
+.gs-outcome.gs-outcome .mix-key b,
+.gs-outcome.gs-outcome .zone-title strong,
+.gs-outcome.gs-outcome .coverage,
+.gs-outcome.gs-outcome .gs-num {
+  font-family: var(--gs-mono, ui-monospace, "SF Mono", Menlo, monospace);
+  font-variant-numeric: tabular-nums;
+}
+.gs-outcome.gs-outcome .mix-key b {
+  margin-left: 4px;
+  font-weight: 700;
+}
+.gs-outcome.gs-outcome .zone {
+  border-radius: var(--gs-radius, 14px);
+  border-color: var(--gs-line, rgba(214, 232, 220, 0.16));
+  background: var(--gs-glass, rgba(16, 32, 26, 0.72));
+}
+.gs-outcome.gs-outcome .zone[aria-pressed="true"] {
+  border-color: var(--gs-turf-300, #a8dc8a);
+}
+.gs-outcome.gs-outcome > summary {
+  padding: 4px 0 10px;
+}
+.gs-outcome.gs-outcome svg {
+  border-radius: var(--gs-radius-sm, 10px);
+  background: var(--gs-pine-950, #0b1f17);
+}
+.gs-outcome.gs-outcome svg text {
+  font-family: var(--gs-mono, ui-monospace, "SF Mono", Menlo, monospace);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Narrow screens ---------- */
+@media (max-width: 800px) {
+  /* 16px stops iOS Safari from zooming the page when a field takes focus. */
+  .gs-panel.gs-panel input,
+  .gs-panel.gs-panel select,
+  .gs-panel.gs-panel .club-slot select {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  .gs-panel.gs-panel button,
+  .gs-panel.gs-panel button.tiny-btn,
+  .gs-panel.gs-panel button.icon-btn {
+    min-height: 44px;
+  }
+  .gs-panel.gs-panel .round-card-wrap {
+    max-height: none;
+  }
+}
+@media (max-width: 720px) {
+  .gs-modal-backdrop.gs-modal-backdrop {
+    padding: 0;
+  }
+  .gs-panel.gs-panel.profiles-modal {
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+  }
+  .gs-panel.gs-panel .profiles-layout {
+    display: block;
+    overflow: hidden auto;
+  }
+  .gs-panel.gs-panel .profiles-sidebar {
+    overflow: visible;
+    border-right: 0;
+    border-bottom: 1px solid var(--gs-line, rgba(214, 232, 220, 0.16));
+  }
+  .gs-panel.gs-panel .profile-list {
+    flex-direction: row;
+    overflow-x: auto;
+    padding-bottom: 6px;
+  }
+  .gs-panel.gs-panel .profile-list li {
+    flex: 0 0 min(240px, 80%);
+  }
+  .gs-panel.gs-panel .profiles-main {
+    overflow: visible;
+    padding: 16px;
+  }
+  .gs-panel.gs-panel .form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+  }
+  /* One card per club instead of a seven-column table. */
+  .gs-panel.gs-panel .club-table-wrap {
+    border: 0;
+    overflow: visible;
+  }
+  .gs-panel.gs-panel .club-table,
+  .gs-panel.gs-panel .club-table tbody {
+    display: block;
+  }
+  .gs-panel.gs-panel .club-table thead {
+    display: none;
+  }
+  .gs-panel.gs-panel .club-table tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 10px;
+    padding: 12px;
+    border: 1px solid var(--gs-line, rgba(214, 232, 220, 0.16));
+    border-radius: var(--gs-radius-sm, 10px);
+  }
+  .gs-panel.gs-panel .club-table tbody th,
+  .gs-panel.gs-panel .club-table td {
+    display: block;
+    padding: 0;
+    border: 0;
+  }
+  .gs-panel.gs-panel .club-table tbody th {
+    grid-column: 1 / -1;
+    font-size: 15px;
+  }
+  .gs-panel.gs-panel .club-table td::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 4px;
+    font-size: 11px;
+    color: var(--gs-text-muted, #a9bdb3);
+  }
+  .gs-panel.gs-panel .club-table input {
+    min-width: 0;
+  }
+}
