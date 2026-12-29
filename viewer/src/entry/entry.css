@@ -225,7 +225,7 @@
   gap: calc(var(--e-space) * 2);
   width: min(1040px, 100%);
   margin: -36px auto 0;
-  padding: 0 24px 40px;
+  padding: 0 24px max(40px, env(safe-area-inset-bottom));
 }
 .gs-entry-summary {
   padding: 20px;
@@ -318,17 +318,34 @@
   color: var(--e-pine-800);
 }
 
-/* Panels over the map */
-.gs-entry-panel {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  z-index: 20;
+/* Panels over the map. The dock takes the tool drawer's place in the shell grid. */
+.gs-entry-dock {
+  z-index: 3;
   display: flex;
   flex-direction: column;
+  grid-area: panel;
+  align-self: start;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+  max-height: 100%;
+}
+.gs-entry-dock:focus,
+.gs-entry-landing:focus {
+  outline: none;
+}
+.gs-entry .server-note {
+  flex: none;
+  max-width: none;
+  padding: 10px 12px;
+  background: #3b1a12;
+}
+.gs-entry-panel {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
   gap: 12px;
-  width: min(360px, calc(100% - 24px));
-  max-height: calc(100% - 24px);
+  min-height: 0;
   padding: 16px;
   overflow: auto;
   overscroll-behavior: contain;
@@ -395,6 +412,25 @@
 }
 
 /* Briefing */
+.gs-entry-briefing {
+  padding-bottom: 0;
+}
+.gs-entry-briefing > :last-child {
+  padding-bottom: 16px;
+}
+/* The three ways on stay in reach while the briefing scrolls. */
+.gs-entry-briefing > .gs-entry-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin-inline: -16px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--e-line);
+  background: var(--e-pine-950);
+}
+.gs-entry-briefing > .gs-entry-actions .gs-entry-btn {
+  padding-inline: 8px;
+}
 .gs-entry .gs-entry-hole-title {
   display: flex;
   flex: 1;
@@ -666,7 +702,7 @@
   font-size: 13px;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 800px) {
   .gs-entry-summary dl,
   .gs-entry-launch {
     grid-template-columns: 1fr 1fr;
@@ -679,13 +715,9 @@
   .gs-entry-hero-text {
     padding-inline: 16px;
   }
-  .gs-entry-panel {
-    top: auto;
-    right: 8px;
-    bottom: 8px;
-    left: 8px;
-    width: auto;
-    max-height: 58%;
+  .gs-entry-dock {
+    flex: 0 1 auto;
+    align-self: stretch;
   }
   .gs-entry-spot-card {
     max-width: none;

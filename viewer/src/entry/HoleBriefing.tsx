@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { yard, type XY } from "../outcomes";
 import type { OptimalZonesResponse } from "../plannerApi";
 import {
@@ -16,6 +16,8 @@ import { shown, UNAVAILABLE } from "./landing";
 import { useHoleBriefing, type HoleBriefingInputs } from "./useHoleBriefing";
 
 export interface HoleBriefingProps extends HoleBriefingInputs {
+  /** Course or server problems, shown above the panel. */
+  notice?: ReactNode;
   onSelectHole: (hole: number) => void;
   /** Local meters to frame on the map. */
   onFocusStep: (points: XY[]) => void;
@@ -27,7 +29,7 @@ export interface HoleBriefingProps extends HoleBriefingInputs {
   onClose: () => void;
 }
 
-/** The Play a Hole flow. Mount it inside the positioned map pane. */
+/** The Play a Hole flow. Mount it in the shell dock, where the tool drawer otherwise sits. */
 export function HoleBriefing(props: HoleBriefingProps) {
   const { hole, playerId } = props;
   const { model, optimalZones, zoneMap, runPlan, cancelPlan, retry } = useHoleBriefing(props);
@@ -37,6 +39,8 @@ export function HoleBriefing(props: HoleBriefingProps) {
   const [zoneId, setZoneId] = useState<string | null>(null);
 
   useEffect(() => {
+    // The hole strip can also change the hole while the picker is open.
+    setPicking(false);
     setActiveStep(null);
     setWantedStage("tee");
     setZoneId(null);
@@ -69,8 +73,15 @@ export function HoleBriefing(props: HoleBriefingProps) {
     [],
   );
 
-  if (!model || picking)
-    return (
+  const dock = useRef<HTMLDivElement>(null);
+  const showPicker = !model || picking;
+  useEffect(() => {
+    // Swapping panels removes the control that was used. Keep keyboard focus here.
+    if (document.activeElement === document.body) dock.current?.focus({ preventScroll: true });
+  }, [showPicker, hole]);
+
+  const panel =
+    !model || picking ? (
       <HolePicker
         holes={props.holes}
         teeSet={props.teeSet}
@@ -84,31 +95,36 @@ export function HoleBriefing(props: HoleBriefingProps) {
         }}
         onClose={model ? () => setPicking(false) : props.onClose}
       />
+    ) : (
+      <BriefingCard
+        model={model}
+        activeStep={activeStep}
+        stage={stage?.id ?? null}
+        selectedZone={scene?.selected ?? null}
+        onStep={(step) => {
+          setActiveStep(step.id);
+          setWantedStage(step.stage);
+          if (step.points.length) props.onFocusStep(step.points);
+        }}
+        onStage={setWantedStage}
+        onZone={setZoneId}
+        onRunPlan={runPlan}
+        onCancelPlan={cancelPlan}
+        onRetry={retry}
+        onPickHole={() => setPicking(true)}
+        onSelectHole={props.onSelectHole}
+        onOpenPlanner={() => props.onOpenPlanner(model.hole)}
+        onOpenSimulator={() => props.onOpenSimulator(model.hole)}
+        onOpenSpotView={() => props.onOpenSpotView(model)}
+        onClose={props.onClose}
+      />
     );
 
   return (
-    <BriefingCard
-      model={model}
-      activeStep={activeStep}
-      stage={stage?.id ?? null}
-      selectedZone={scene?.selected ?? null}
-      onStep={(step) => {
-        setActiveStep(step.id);
-        setWantedStage(step.stage);
-        if (step.points.length) props.onFocusStep(step.points);
-      }}
-      onStage={setWantedStage}
-      onZone={setZoneId}
-      onRunPlan={runPlan}
-      onCancelPlan={cancelPlan}
-      onRetry={retry}
-      onPickHole={() => setPicking(true)}
-      onSelectHole={props.onSelectHole}
-      onOpenPlanner={() => props.onOpenPlanner(model.hole)}
-      onOpenSimulator={() => props.onOpenSimulator(model.hole)}
-      onOpenSpotView={() => props.onOpenSpotView(model)}
-      onClose={props.onClose}
-    />
+    <div ref={dock} className="gs-entry gs-entry-dock" tabIndex={-1}>
+      {props.notice}
+      {panel}
+    </div>
   );
 }
 

@@ -31,7 +31,8 @@ export function TopBar({
   teeSetId: string;
   teeSets: { id: string; name: string }[];
   onTeeSet: (id: string) => void;
-  mode: AppMode;
+  /** Null while the landing view or a briefing is open, so neither tool looks active. */
+  mode: AppMode | null;
   onMode: (mode: AppMode) => void;
   playerName: string;
   driverCarryYd?: number | null;

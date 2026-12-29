@@ -102,6 +102,23 @@ import { HoleRail } from "./shell/HoleRail";
 import { ResultsDrawer, ShellDrawer } from "./shell/ResultsDrawer";
 import { APP_MODES, type AppMode } from "./shell/StatusDot";
 import { TopBar } from "./shell/TopBar";
+import {
+  changeView,
+  followHole,
+  frameBounds,
+  HoleBriefing,
+  LANDING,
+  LandingView,
+  mapClicksEdit,
+  mapInsets,
+  mapShortcutsActive,
+  SpotView,
+  visibleOverlays,
+  type AppView,
+  type EntryHole,
+  type HoleBriefingModel,
+  type ViewAction,
+} from "./entry";
 import { CaddiePanel, type CaddieStep } from "./modes/CaddiePanel";
 import { ExplorePanel } from "./modes/ExplorePanel";
 import { GolferFields } from "./modes/GolferFields";
@@ -145,6 +162,8 @@ import { formatRoundLastActionLine, type RoundLastAction } from "./roundLastActi
 import { loadStoredTeeShotAttempt, storedTeeOverrideFromRoundState, type StoredTeeRoundAnchor } from "./roundTeeShot";
 
 const HOLE_NUMBERS = Array.from({ length: 18 }, (_, index) => index + 1);
+/** Stable while the scorecard is missing, so the briefing does not recompute on every render. */
+const NO_HOLES: EntryHole[] = [];
 
 /** Narrow screens open on the map, with both sheets reduced to their handles. */
 function startsNarrow(): boolean {
@@ -262,7 +281,10 @@ export function App() {
   const [planMode, setPlanMode] = useState<PlanMode>("hole");
   const [planBall, setPlanBall] = useState<PlanBall | null>(null);
   const [plan, setPlan] = useState<PlanScene | null>(null);
-  const [zoneScene] = useState<ZoneScene | null>(null);
+  const [view, setView] = useState<AppView>(LANDING);
+  const [zoneScene, setZoneScene] = useState<ZoneScene | null>(null);
+  /** The briefing Spot View was opened from. Null while it is closed. */
+  const [spot, setSpot] = useState<HoleBriefingModel | null>(null);
   const [pick, setPick] = useState<"start" | "aim" | "confirm" | "browse">("start");
   const [found, setFound] = useState<Sample | null>(null);
   const [zone, setZone] = useState(0);
@@ -465,7 +487,17 @@ export function App() {
       setAimPoint(null);
       setCustomAim(false);
       setStrategyResult(null);
+      setZoneScene(null);
+      setOptimalZones(null);
+      setSpot(null);
+      setShotBall(null);
+      setShotTarget(null);
+      setShotTargetMode("pin");
+      setShotPickMode("ball");
+      setShotOverlay(null);
+      setShotCloud(null);
     }
+    setView((current) => followHole(current, next));
     setSwitcher(false);
     setSelectedHole(next);
     setStoredTeeRoundAnchor(null);
@@ -606,8 +638,9 @@ export function App() {
     }
   }, [playServerOk]);
 
+  const shortcuts = mapShortcutsActive(view, profilesOpen || spot != null);
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded || !shortcuts) return;
     function onKeyDown(event: KeyboardEvent) {
       const effect = mapKeyboardEffect(event.key, document.activeElement);
       if (effect.type === "none") return;
@@ -634,7 +667,19 @@ export function App() {
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [loaded]);
+  }, [loaded, shortcuts]);
+
+  // A view change removes the control that caused it. Move focus on instead of losing it.
+  // The briefing does this itself, because it also swaps between its picker and card.
+  const lastScreen = useRef(view.screen);
+  useEffect(() => {
+    if (lastScreen.current === view.screen) return;
+    lastScreen.current = view.screen;
+    if (view.screen === "briefing" || document.activeElement !== document.body) return;
+    document
+      .querySelector<HTMLElement>(view.screen === "landing" ? ".gs-entry-landing" : ".mode-drawer .shell-drawer__toggle")
+      ?.focus({ preventScroll: true });
+  }, [view.screen]);
 
   useEffect(() => {
     if (!startPoint || !aimPoint) {
@@ -1247,8 +1292,11 @@ export function App() {
   const planning = appMode === "plan";
   const shooting = appMode === "shot";
   const autoShot = planning && planMode === "shot";
-  // Never draw another hole's zones while the panel remounts.
-  const zoneView = planning && planMode === "strategy" && zoneScene?.hole === selectedHole ? zoneScene : null;
+  // Never draw another hole's zones while a panel remounts or a late reply arrives.
+  const { zones: zoneView, optimalZones: shownOptimalZones } = visibleOverlays(view, appMode, selectedHole, {
+    zones: zoneScene,
+    optimalZones,
+  });
   const pickedZone = zoneView?.zones.find((item) => item.id === zoneView.selected);
   const showRoundMarkers = !planning && !shooting && !roundReviewLine && !caddieReviewStep;
   const planStep = planning && plan ? plan.trials[plan.side].shots[plan.index] : null;
@@ -1456,8 +1504,35 @@ export function App() {
     window.location.assign(url);
   }
 
+  function placeShotOnTee() {
+    if (!loaded || typeof selectedHole !== "number") return;
+    const attempt = loadStoredTeeShotAttempt(
+      selectedHole,
+      teeShotForHole(loaded.teeShots, selectedHole, 1),
+      loaded.manifest,
+      loaded.elevation,
+      loaded.mask,
+    );
+    if (attempt.kind === "ok") {
+      setShotBall(attempt.start);
+      setShotPickMode("ball");
+    }
+  }
+
+  function go(action: ViewAction) {
+    const next = changeView(view, appMode, action);
+    if (!next) return;
+    resetTools(next.mode);
+    setView(next.view);
+    if (next.openDrawer) setDrawerCollapsed(false);
+    if (next.fromTee) placeShotOnTee();
+  }
+
   function changeMode(mode: AppMode) {
-    if (mode === appMode) return;
+    go({ type: "tool", mode });
+  }
+
+  function resetTools(mode: AppMode) {
     setZone(0);
     setShowDots(true);
     setFound(null);
@@ -1474,6 +1549,9 @@ export function App() {
     setShotOverlay(null);
     setShotCloud(null);
     setOptimalZones(null);
+    setZoneScene(null);
+    setSpot(null);
+    setSwitcher(false);
     setAppMode(mode);
     setPick(mode === "finder" ? "browse" : "start");
     fitHole();
@@ -1485,8 +1563,41 @@ export function App() {
     setDeveloperMode(!developerMode);
   }
 
+  const onLanding = view.screen === "landing";
+  const inTools = view.screen === "tools";
+  const notice = (
+    <>
+      {healthError && (
+        <div className="server-note" role="alert">
+          {healthError} <button onClick={() => setRetry((n) => n + 1)}>Retry</button>
+        </div>
+      )}
+      {error && (
+        <p className="server-note" role="alert">
+          {error}
+        </p>
+      )}
+    </>
+  );
+  // Frame around the panels, so a hole does not sit behind the briefing or an open drawer.
+  const framedBounds =
+    orbitHoleBounds && topDown
+      ? frameBounds(
+          orbitHoleBounds,
+          window.innerWidth,
+          window.innerHeight,
+          mapInsets(window.innerWidth, window.innerHeight, {
+            view,
+            drawer: !drawerCollapsed,
+            developer: developerMode,
+          }),
+        )
+      : orbitHoleBounds;
+
   return (
-    <div className={`${appLayoutClassName(drawerCollapsed)}${developerMode ? " app--dev" : ""}`}>
+    <div
+      className={`${appLayoutClassName(inTools && drawerCollapsed)}${developerMode ? " app--dev" : ""}${onLanding ? " app--landing" : ""}`}
+    >
       <TopBar
         courseName={manifest?.course_name || courseId}
         holeLabel={holeLabel}
@@ -1503,7 +1614,8 @@ export function App() {
               ]
         }
         onTeeSet={setTeeSetId}
-        mode={appMode}
+        onHome={() => go({ type: "home" })}
+        mode={inTools ? appMode : null}
         onMode={changeMode}
         playerName={playerName}
         driverCarryYd={playerClubs.find((c) => c.id === "driver")?.typical_carry_yd ?? null}
@@ -1532,13 +1644,63 @@ export function App() {
           setShotCloud(null);
         }}
       />
-      <HoleRail
-        holes={railHoles}
-        teeSetId={teeSetId}
-        selected={selectedHole === "all" ? 1 : selectedHole}
-        mapped={mappedHoles}
-        onSelect={(hole) => applyHoleOverlaySelection(hole)}
-      />
+      {spot && <SpotView open briefing={spot} onClose={() => setSpot(null)} />}
+      {onLanding ? (
+        <LandingView
+          scorecard={scorecard}
+          manifest={manifest ?? null}
+          teeSetId={teeSetId}
+          mappedHoles={loaded ? mappedHoles : null}
+          savedStrategies={savedStrategies}
+          playerId={profileId}
+          playerName={playerName}
+          notice={notice}
+          onPlayHole={() => go({ type: "play" })}
+          onPlanHole={() => go({ type: "tool", mode: "plan" })}
+          onSimulateShot={() => go({ type: "tool", mode: "shot" })}
+          onOpenProfile={() => setProfilesOpen(true)}
+        />
+      ) : (
+        <HoleRail
+          holes={railHoles}
+          teeSetId={teeSetId}
+          selected={selectedHole === "all" ? 1 : selectedHole}
+          mapped={mappedHoles}
+          onSelect={(hole) => applyHoleOverlaySelection(hole)}
+        />
+      )}
+      {view.screen === "briefing" && (
+        <div className="shell-dock shell-dock--briefing">
+          <HoleBriefing
+            hole={view.hole}
+            holes={scorecard?.holes ?? NO_HOLES}
+            teeSet={scorecard?.tee_sets?.find((tee) => tee.id === teeSetId) ?? null}
+            mappedHoles={loaded ? mappedHoles : null}
+            savedStrategies={savedStrategies}
+            online={playServerOk}
+            playerId={profileId}
+            clubs={playerClubs}
+            miss={golferMiss}
+            wind={windSpeed}
+            windFrom={windFrom}
+            pin={
+              pinRecord?.easting != null && pinRecord.northing != null
+                ? { easting: pinRecord.easting, northing: pinRecord.northing }
+                : null
+            }
+            notice={notice}
+            onSelectHole={(hole) => applyHoleOverlaySelection(hole)}
+            onFocusStep={(points) => focusPoints(points)}
+            onZones={setZoneScene}
+            onOptimalZones={setOptimalZones}
+            onOpenPlanner={() => go({ type: "tool", mode: "plan" })}
+            onOpenSimulator={() => go({ type: "tool", mode: "shot" })}
+            onOpenSpotView={setSpot}
+            onClose={() => go({ type: "home" })}
+          />
+        </div>
+      )}
+      {inTools && (
       <div className="shell-dock">
       <ShellDrawer
         id="mode-drawer-body"
@@ -1548,16 +1710,7 @@ export function App() {
         collapsed={drawerCollapsed}
         onToggle={() => setDrawerCollapsed(togglePanelCollapsed(drawerCollapsed))}
         bodyClassName="mode-column"
-        notice={
-          <>
-            {healthError && (
-              <div className="server-note" role="alert">
-                {healthError} <button onClick={() => setRetry((n) => n + 1)}>Retry</button>
-              </div>
-            )}
-            {error && <p className="error shell-drawer__error">{error}</p>}
-          </>
-        }
+        notice={notice}
       >
         {planning &&
           (typeof selectedHole === "number" && playerClubs.length ? (
@@ -1595,20 +1748,7 @@ export function App() {
               pickMode={shotPickMode}
               onPickMode={setShotPickMode}
               onTargetMode={setShotTargetMode}
-              onUseTee={() => {
-                if (!loaded || typeof selectedHole !== "number") return;
-                const attempt = loadStoredTeeShotAttempt(
-                  selectedHole,
-                  teeShotForHole(loaded.teeShots, selectedHole, 1),
-                  loaded.manifest,
-                  loaded.elevation,
-                  loaded.mask,
-                );
-                if (attempt.kind === "ok") {
-                  setShotBall(attempt.start);
-                  setShotPickMode("ball");
-                }
-              }}
+              onUseTee={placeShotOnTee}
               onClearBall={() => {
                 setShotBall(null);
                 setShotOverlay(null);
@@ -1890,6 +2030,7 @@ export function App() {
         />
       )}
       </div>
+      )}
       {developerMode && (
         <div className="dev-column">
           <DevPanel
@@ -2401,7 +2542,8 @@ export function App() {
           </aside>
         </div>
       )}
-      <main className="map-stage">
+      {/* React 18 has no typed inert prop. The attribute keeps focus off the covered map. */}
+      <main className="map-stage" {...(onLanding ? { inert: "" } : {})}>
         {loaded && (
           <div className="map-pane">
             <div className="map-toolbar" role="group" aria-label="Map view">
@@ -2579,7 +2721,7 @@ export function App() {
               featurePolygons={featurePolygons}
               decisions={{
                 zones: zoneView,
-                optimalZones: (planning || shooting) ? optimalZones : null,
+                optimalZones: shownOptimalZones,
                 shotBrowser: shooting ? shotOverlay : null,
                 plan: planning ? plan : null,
                 areas: finder ? areas : [],
@@ -2604,9 +2746,9 @@ export function App() {
               orbitFrameSeq={orbitFrameSeq}
               northResetSeq={northResetSeq}
               orbitHoleBounds={
-                orbitHoleBounds?.groundY != null
-                  ? { ...orbitHoleBounds, groundY: orbitHoleBounds.groundY * exaggeration }
-                  : orbitHoleBounds
+                framedBounds?.groundY != null
+                  ? { ...framedBounds, groundY: framedBounds.groundY * exaggeration }
+                  : framedBounds
               }
               orbitNudgeSeq={orbitNudgeSeq}
               orbitNudge={orbitNudge}
@@ -2638,6 +2780,12 @@ export function App() {
                 setSample(next);
                 setMeshElevation(mesh);
                 setSurfacePick(surface);
+                if (!mapClicksEdit(view)) {
+                  // A briefing tap can pick a zone. It never places a ball or changes a plan.
+                  const hit = zoneView && zoneAt(zoneView.zones, next.xEast, next.zSouth);
+                  if (hit) zoneView.choose(hit.id);
+                  return;
+                }
                 if (shooting) {
                   if (shotPickMode === "target" && shotTargetMode === "custom") {
                     setShotTarget(next);
@@ -2651,11 +2799,6 @@ export function App() {
                   const picked = pickSurfacePolygon(featurePolygons, next.xEast, next.zSouth);
                   setPlan(null);
                   setPlanBall({ point: next, lie: picked?.canonicalClass ?? "unknown" });
-                  return;
-                }
-                if (zoneView) {
-                  const hit = zoneAt(zoneView.zones, next.xEast, next.zSouth);
-                  if (hit) zoneView.choose(hit.id);
                   return;
                 }
                 if (planning || roundReviewLine || caddieReviewStep) return;

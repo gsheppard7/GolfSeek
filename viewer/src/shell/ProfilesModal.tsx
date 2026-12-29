@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Club, GolferMiss } from "../round";
 import { InfoDisclosure } from "../modes/InfoDisclosure";
 import "../modes/panels.css";
@@ -59,6 +59,45 @@ export function ProfilesModal({
       })
       .catch((err) => setError(String(err)));
   }, [open, activeId]);
+
+  // Focus moves in on open, stays inside, and returns to the control that opened the dialog.
+  const card = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    if (!open) return;
+    const opener = document.activeElement;
+    card.current?.focus();
+    function onKeyDown(event: KeyboardEvent) {
+      // Map shortcuts listen on the window, one step above the document.
+      event.stopPropagation();
+      if (event.key === "Escape") {
+        event.preventDefault();
+        close.current();
+        return;
+      }
+      if (event.key !== "Tab" || !card.current) return;
+      const items = [...card.current.querySelectorAll<HTMLElement>("button, input, select, summary")].filter(
+        (item) => !item.matches(":disabled") && item.getClientRects().length > 0,
+      );
+      if (!items.length) return;
+      const [first, last] = [items[0], items[items.length - 1]];
+      const active = document.activeElement;
+      const outside = !card.current.contains(active);
+      if (event.shiftKey && (outside || active === first || active === card.current)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (outside || active === last)) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    };
+  }, [open]);
 
   if (!open) return null;
 
@@ -174,13 +213,13 @@ export function ProfilesModal({
 
   return (
     <div
-      className="modal-backdrop gs-modal-backdrop"
+      className="gs-modal-backdrop"
       role="dialog"
       aria-modal="true"
       aria-label="Golfer profiles"
       onClick={onClose}
     >
-      <div className="modal-card profiles-modal gs-panel" onClick={(e) => e.stopPropagation()}>
+      <div ref={card} className="profiles-modal gs-panel" tabIndex={-1} onClick={(e) => e.stopPropagation()}>
         <header className="modal-header">
           <div>
             <span className="eyebrow">Golfer Profiles</span>

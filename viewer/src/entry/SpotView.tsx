@@ -49,11 +49,14 @@ function SpotDialog({
 
   useEffect(() => {
     const element = dialog.current;
+    const opener = document.activeElement;
     session.dispatch({ type: "open" });
     if (element && !element.open) element.showModal();
     return () => {
       session.dispatch({ type: "close" });
       element?.close();
+      // The dialog is already out of the page here, so the browser does not restore focus itself.
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };
   }, [session]);
 

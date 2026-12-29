@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import "./entry.css";
 import { LAUNCH_CARDS, landingSummary, launchDelay, shown, UNAVAILABLE, type LandingInput, type LaunchId } from "./landing";
 
 export interface LandingViewProps extends LandingInput {
   playerName?: string | null;
+  /** Course or server problems, shown above the summary. */
+  notice?: ReactNode;
   onPlayHole: () => void;
   onPlanHole: () => void;
   onSimulateShot: () => void;
@@ -59,7 +61,7 @@ export function LandingView(props: LandingViewProps) {
   ];
 
   return (
-    <div className={leaving ? "gs-entry gs-entry-landing is-leaving" : "gs-entry gs-entry-landing"}>
+    <div className={leaving ? "gs-entry gs-entry-landing is-leaving" : "gs-entry gs-entry-landing"} tabIndex={-1}>
       <header className="gs-entry-hero">
         <div className="gs-entry-hero-art" aria-hidden="true">
           <i className="gs-entry-hill gs-entry-hill--far" />
@@ -75,6 +77,7 @@ export function LandingView(props: LandingViewProps) {
       </header>
 
       <div className="gs-entry-landing-body">
+        {props.notice}
         <section className="gs-entry-summary" aria-label="Course summary">
           <dl>
             {stats.map(([label, value, note]) => (

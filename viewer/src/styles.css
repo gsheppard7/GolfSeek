@@ -2,8 +2,11 @@
  * GolfSeek base styles.
  *
  * 1 Tokens   2 Base elements   3 Shell layout   4 Shell controls
- * 5 Map overlays and markers   6 Mode panels   7 Golfer profiles
+ * 5 Map overlays and markers   6 Mode panels   7 Landing
  * 8 Narrow screens   9 Reduced motion
+ *
+ * modes/panels.css styles the planner, simulator and golfer profiles.
+ * entry/entry.css styles the landing, briefing and Spot View.
  *
  * Token use: blur(var(--gs-blur)), calc(var(--gs-space) * 2).
  */
@@ -477,7 +480,6 @@ main {
   animation: gs-slide-over 0.2s ease-out;
 }
 
-.shell-drawer__error,
 .shell-drawer .server-note {
   flex: none;
   margin: 0 12px 12px;
@@ -1301,10 +1303,6 @@ main {
   font-size: 15px;
 }
 
-.full-width {
-  width: 100%;
-}
-
 .section,
 .finder-bands {
   margin-top: 14px;
@@ -1355,11 +1353,7 @@ main {
 .plan-card,
 .verdict,
 .trial,
-.shot-jump,
-.round-strip,
-.optimal-zones-card,
-.saved-badge,
-.shot-context {
+.shot-jump {
   border: 1px solid var(--gs-line);
   border-radius: 12px;
   background: rgba(218, 236, 225, 0.05);
@@ -1460,24 +1454,6 @@ main {
   margin-bottom: 5px;
 }
 
-.plan-card__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  margin-bottom: 6px;
-}
-
-.plan-card__head select {
-  width: auto;
-}
-
-.plan-builders {
-  display: grid;
-  gap: 8px;
-  margin: 8px 0;
-}
-
 .plan-setup {
   margin: 0 0 14px;
 }
@@ -1485,41 +1461,6 @@ main {
 .plan-setup > summary {
   padding: 8px 0;
   color: var(--gs-turf-300);
-}
-
-.plan-setup--inline {
-  margin: 8px 0 10px;
-}
-
-.club-slot {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin: 4px 0;
-}
-
-.club-slot__num {
-  width: 20px;
-  color: var(--gs-text-muted);
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.club-slot select {
-  flex: 1;
-}
-
-.add-shot-btn {
-  width: 100%;
-  margin-top: 4px;
-  padding: 4px 6px;
-  font-size: 12px;
-}
-
-.icon-btn,
-.tiny-btn {
-  padding: 3px 8px;
-  font-size: 12px;
 }
 
 .verdict {
@@ -1599,13 +1540,6 @@ main {
   font-size: 13px;
 }
 
-.comparison--three th .plan-sub {
-  display: block;
-  color: var(--gs-text-muted);
-  font-size: 11px;
-  font-weight: 400;
-}
-
 .score-row {
   display: flex;
   align-items: center;
@@ -1637,365 +1571,8 @@ main {
   border-color: var(--gs-turf-300);
 }
 
-.plan-tabs {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 4px;
-  margin: 6px 0;
-}
-
-.plan-tabs--two {
-  grid-template-columns: repeat(2, 1fr);
-}
-
-.plan-tabs button {
-  padding: 5px 4px;
-  border-bottom: 3px solid transparent;
-}
-
-.trial-picker {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 6px;
-  font-size: 13px;
-}
-
-.trial-picker select {
-  flex: 1;
-}
-
-.planner-subtabs {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px;
-  margin: 6px 0 10px;
-  padding: 3px;
-  border: 1px solid var(--gs-line);
-  border-radius: 12px;
-  background: rgba(0, 0, 0, 0.25);
-}
-
-.planner-subtabs button {
-  padding: 6px 8px;
-  border-color: transparent;
-  color: var(--gs-text-muted);
-  background: transparent;
-  font-size: 12px;
-}
-
-.planner-subtabs button[aria-selected="true"] {
-  border-color: var(--gs-turf-500);
-  color: var(--gs-text);
-  background: var(--gs-pine-800);
-}
-
-.compact-env-row {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-  margin: 6px 0;
-}
-
-.compact-env-row input,
-.compact-env-row select {
-  width: 100%;
-  padding: 5px 6px;
-}
-
-.map-layer-toggles {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 4px;
-  margin: 6px 0;
-}
-
-.map-layer-toggles button {
-  padding: 4px 5px;
-  font-size: 11px;
-  opacity: 0.65;
-}
-
-.map-layer-toggles button[aria-pressed="true"] {
-  opacity: 1;
-}
-
-.quick-view-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin: 4px 0 6px;
-}
-
-.quick-view-row button {
-  flex: 1;
-}
-
-.inspect-btns {
-  display: flex;
-  gap: 4px;
-}
-
-.round-strip,
-.optimal-zones-card {
-  margin: 8px 0 12px;
-  padding: 10px;
-}
-
-.round-strip__stats {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  margin-bottom: 8px;
-}
-
-.round-strip__stats small {
-  font-size: 10px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.round-strip__stats strong {
-  font-family: var(--gs-mono);
-  font-size: 17px;
-  font-variant-numeric: tabular-nums;
-}
-
-.round-strip__stats--five {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 4px;
-  text-align: center;
-}
-
-.round-strip__stats--five strong {
-  font-size: 14px;
-}
-
-.round-strip__stats--five .stat-good,
-.round-strip__stats--five .stat-main strong,
-.round-delta,
-.saved-sum {
-  color: var(--gs-turf-300);
-}
-
-.round-strip__stats--five .stat-warn {
-  color: var(--gs-danger);
-}
-
-.round-delta {
-  font-size: 12px;
-}
-
-.saved-sum {
-  font-size: 13px;
-}
-
-.round-subnote {
-  display: block;
-  margin-bottom: 6px;
-  text-align: center;
-}
-
-.round-strip__actions {
-  display: flex;
-  gap: 6px;
-}
-
-.round-strip__actions button {
-  flex: 1;
-}
-
 .round-card {
   margin: 0.7rem 0;
-}
-
-.round-card-wrap {
-  max-height: 280px;
-  margin-top: 8px;
-  overflow: auto;
-}
-
-.round-card-wrap--tall {
-  max-height: 460px;
-}
-
-.round-table tr.is-current {
-  background: var(--gs-pine-800);
-}
-
-.round-table tr.is-saved-row {
-  background: rgba(63, 154, 91, 0.14);
-}
-
-.saved-round-card {
-  border-color: var(--gs-turf-500);
-}
-
-.saved-badge {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 10px;
-  padding: 7px 10px;
-  border-left: 3px solid var(--gs-turf-500);
-  font-size: 12px;
-}
-
-.saved-badge__metrics {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  margin-top: 2px;
-  color: var(--gs-text-muted);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-
-.projected-pick-badge {
-  border-left-color: var(--gs-sand-300);
-}
-
-.saved-label-cell {
-  color: var(--gs-turf-300);
-  font-size: 11px;
-}
-
-.muted-cell {
-  color: var(--gs-text-muted);
-  font-size: 11px;
-}
-
-.pick-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-  margin: 8px 0;
-}
-
-.shot-context {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 14px;
-  margin: 8px 0;
-  padding: 8px 10px;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-
-.club-browser {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  max-height: 360px;
-  margin-top: 6px;
-  overflow: auto;
-}
-
-.club-row {
-  display: flex;
-  align-items: stretch;
-  gap: 4px;
-}
-
-.club-row__main {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 2px;
-  padding: 6px 8px;
-  text-align: left;
-}
-
-.club-row__main small {
-  margin: 0;
-  font-size: 11px;
-}
-
-.club-row.is-selected .club-row__main {
-  border-color: var(--gs-sand-300);
-  background: var(--gs-pine-800);
-}
-
-.club-row.is-optimal .club-row__main {
-  border-left: 3px solid var(--gs-turf-300);
-}
-
-.club-row__slots {
-  display: flex;
-  gap: 3px;
-}
-
-.club-row__slots button {
-  padding: 0 8px;
-  font-size: 11px;
-}
-
-.optimal-zones-card__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 4px;
-}
-
-.optimal-zones-card__head strong {
-  display: block;
-  color: var(--gs-turf-300);
-  font-size: 15px;
-}
-
-.zone-toggle {
-  display: inline-flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 5px;
-  font-size: 11px;
-  white-space: nowrap;
-}
-
-.optimal-zone-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 8px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.optimal-zone-list li {
-  padding: 3px 0 3px 8px;
-  border-left: 3px solid var(--gs-turf-500);
-  font-size: 12px;
-  line-height: 1.25;
-}
-
-.optimal-zone-list li strong {
-  display: block;
-}
-
-.optimal-zone-list li small {
-  font-size: 11px;
-}
-
-.zone-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.zone-list .shot-jump > span {
-  font-weight: 700;
-}
-
-.zone-detail {
-  padding: 2px 8px 8px;
-  font-size: 13px;
-}
-
-.zone-detail ul {
-  margin: 4px 0;
-  padding-left: 18px;
 }
 
 .shot-setup h2 {
@@ -2054,141 +1631,18 @@ main {
   font-size: 0.85rem;
 }
 
-/* 7 Golfer profiles */
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  background: rgba(4, 12, 9, 0.72);
+/* 7 Landing. The view covers the map and leaves the bar in reach. */
+.app--landing .topbar,
+.app--landing .dev-column {
+  z-index: 41;
 }
 
-.modal-card {
-  display: flex;
-  flex-direction: column;
-  width: min(980px, 100%);
-  max-height: 90vh;
-  overflow: hidden;
-  border: 1px solid var(--gs-line);
-  border-radius: var(--gs-radius);
-  background: var(--gs-slate-900);
-  box-shadow: var(--gs-shadow);
+.app--landing .main-tabs {
+  display: none;
 }
 
-.modal-header {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--gs-line);
-}
-
-.modal-header h2 {
-  margin: 2px 0 0;
-  font-size: 18px;
-}
-
-.profiles-layout {
-  display: grid;
-  flex: 1;
-  grid-template-columns: 230px minmax(0, 1fr);
-  min-height: 0;
-  overflow: hidden;
-}
-
-.profiles-sidebar {
-  padding: 12px;
-  overflow: auto;
-  border-right: 1px solid var(--gs-line);
-}
-
-.profile-list {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  margin: 10px 0;
-  padding: 0;
-  list-style: none;
-}
-
-.profile-list li {
-  display: flex;
-  align-items: stretch;
-  gap: 4px;
-}
-
-.profile-item {
-  flex: 1;
-  padding: 7px 8px;
-  text-align: left;
-}
-
-.profile-item.is-active {
-  border-color: var(--gs-turf-500);
-  background: var(--gs-pine-800);
-}
-
-.profile-item strong {
-  display: block;
-}
-
-.profile-item small {
-  margin: 0;
-  font-size: 11px;
-}
-
-.profile-delete {
-  padding: 0 10px;
-  color: var(--gs-danger);
-}
-
-.profiles-main {
-  min-width: 0;
-  padding: 14px 16px;
-  overflow: auto;
-}
-
-.form-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-  margin-bottom: 12px;
-}
-
-.club-table-wrap {
-  max-height: 320px;
-  margin-bottom: 12px;
-  overflow: auto;
-  border: 1px solid var(--gs-line);
-  border-radius: var(--gs-radius-sm);
-}
-
-.club-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12px;
-}
-
-.club-table th,
-.club-table td {
-  padding: 4px 6px;
-  border-bottom: 1px solid var(--gs-line);
-  text-align: left;
-}
-
-.club-table thead th {
-  position: sticky;
-  top: 0;
-  background: var(--gs-slate-900);
-}
-
-.club-table input {
-  width: 66px;
-  padding: 4px 5px;
+.app--landing .topbar__hole {
+  visibility: hidden;
 }
 
 /* 8 Narrow screens */
@@ -2246,6 +1700,12 @@ main {
     min-width: 0;
     max-height: 58vh;
     max-height: 58dvh;
+  }
+
+  /* The briefing leaves more of the hole in view. mapInsets in appView.ts uses the same share. */
+  .shell-dock--briefing {
+    max-height: 46vh;
+    max-height: 46dvh;
   }
 
   .shell-drawer,
@@ -2330,6 +1790,19 @@ main {
     width: 104px;
   }
 
+  /* The landing needs only the first row of the bar. */
+  .app.app--landing {
+    --shell-top-h: 56px;
+  }
+
+  .app--landing .topbar {
+    grid-template-rows: 44px;
+  }
+
+  .app--landing .topbar__tees {
+    display: none;
+  }
+
   .hole-rail {
     justify-self: stretch;
   }
@@ -2400,10 +1873,7 @@ main {
 
   .app .map-toolbar button,
   .app .hole-rail__step,
-  .app .dev-toggle,
-  .app .icon-btn,
-  .app .tiny-btn,
-  .app .club-row__slots button {
+  .app .dev-toggle {
     min-width: 44px;
   }
 
@@ -2424,25 +1894,6 @@ main {
   .app summary {
     display: list-item;
     padding-block: 12px;
-  }
-
-  .profiles-layout {
-    grid-template-columns: minmax(0, 1fr);
-    overflow: auto;
-  }
-
-  .profiles-sidebar {
-    overflow: visible;
-    border-right: 0;
-    border-bottom: 1px solid var(--gs-line);
-  }
-
-  .profiles-main {
-    overflow: visible;
-  }
-
-  .form-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

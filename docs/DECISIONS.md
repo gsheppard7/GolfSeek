@@ -439,3 +439,13 @@ For each zone report the highest simulated finish fraction among individual club
 Use `position_model: "position_value"` to score playable off-green finishes after resolving penalties. Keep `"preview"` as the default and fall back to preview for individual unavailable estimates. Both modes share the preview screen, clubs and 16 draws. Position scoring tests follow-up aims at 2.5° and 10° either side of the pin line as well as the preview's 0°, 5° and 15°. Its estimate for a position is therefore never above the preview's, and the modes differ only where an added aim finds a better line, such as one between hazards. Until this change the aims were identical and the modes always agreed. Projected hazard shares explain the decision and add no strokes.
 
 Compare preserves each plan's opening club and manual offset. In position mode, automatic fairway aim competes with the pin bearing, while explicit pin aim stays fixed. Water replays reuse the opening plan. Subsequent lies use the position-aware planner, which can take longer across many trials.
+
+## D101 — One entry view over the map, and Spot View stays manual
+
+The viewer opens on a landing view with four choices. `viewer/src/entry/appView.ts` holds the current view (landing, briefing or tools) and decides which overlays may be drawn and whether map clicks edit anything. `App.tsx` applies the result. The terrain stays mounted behind every view. The URL does not record the view, so a reload returns to the landing view. `?course` and `?dev` still work.
+
+Every hole control uses `applyHoleOverlaySelection`. An overlay is drawn only when its own hole matches the selected hole and the open view. The briefing takes the tool drawer's place, and map taps there can pick a zone but cannot place a ball or change a plan. Leaving the tools closes their panels, so an unsaved comparison is lost. Saved strategies are kept.
+
+Top-down framing leaves room for open panels. It moves the camera only and does not change positions, distances or the analysis grid. In 3D a panel can still cover part of a hole.
+
+Spot View shows a golfer's photo beside the briefing for the shot they choose. It does not work out where the photo was taken or line up targets with it. Its route drawing is a separate diagram. Photos stay in the browser. Placing targets on a photo would need a measured camera position and direction, which the viewer does not have.

@@ -1,5 +1,19 @@
 # Progress
 
+## Entry flow integration, 2026-12-29
+
+Connected the landing view, hole briefing and Spot View to the redesigned viewer. See D101. No task statuses, blockers, Python, course data or `verified` flags changed.
+
+**No commands were run in this session.** The code was checked by reading only. Still to run: `npm --prefix viewer test`, `npm --prefix viewer run build`, `.venv/bin/python -m pytest`, and a browser check on desktop and at 390 px.
+
+- **Flow:** the viewer opens on the landing view, and the brand button returns to it. The four cards open the hole picker and briefing, Hole Planner, Shot Simulator and golfer profiles. Jumps from a briefing keep the hole and golfer. The simulator starts from the stored tee when there is one.
+- **Map:** overlays clear when the hole, mode or view changes. Map clicks edit only while a tool is open. Changing hole now also clears the simulator's ball, target and results, which belonged to the previous hole.
+- **Keyboard:** the profile dialog traps focus, closes on Escape and returns focus. Map shortcuts are off behind the landing view and dialogs.
+- **Styles:** planner, simulator and profile layout moved from `styles.css` to `panels.css`, and unused rules were removed. The briefing sits where the tool drawer does.
+- **Files, all under `viewer/src`:** `App.tsx`, `styles.css`, `modes/panels.css`, `shell/TopBar.tsx`, `shell/ProfilesModal.tsx`, and in `entry/`: `appView.ts`, `appView.test.ts`, `index.ts`, `entry.css`, `LandingView.tsx`, `HoleBriefing.tsx` and `SpotView.tsx`. Docs: this file and `docs/DECISIONS.md`.
+
+Known gap: `scripts/viewer-smoke.mjs` predates the redesign and does not go through the landing view, so it needs updating before it is used as a check.
+
 ## Unified Hole Planner, Shot Simulator & Golfer Profiles, 2026-12-27
 
 Direct user request to consolidate the viewer's multiple overlapping tabs into two primary tools plus saved golfer profiles and per-hole saved strategies. No task statuses were changed (`T129` stays `in_progress`, `T130–T136` stay `todo`). No git commits were made, and `verified` stays `false`.
