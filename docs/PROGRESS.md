@@ -1,5 +1,15 @@
 # Progress
 
+## Entry flow repair 1, 2026-12-29
+
+Fixed two review findings in the hole briefing. No Python, course data, task statuses, blockers or `verified` flags changed.
+
+**No commands were run in this session.** Still to run: `npm --prefix viewer test`, `npm --prefix viewer run build` and `.venv/bin/python -m pytest`.
+
+- **Saved shot targets:** each saved club now takes a target only from its own place in the shot order, so a repeated club no longer reuses one. A strategy saved with pin aim takes only targets at the pin. Anything else shows "Target line unavailable".
+- **Spot View:** it reads the live briefing, so opening it while the hole is loading no longer freezes it on incomplete data.
+- **Files, all in `viewer/src`:** `App.tsx`, and in `entry/`: `briefing.ts`, `HoleBriefing.tsx`, `SpotView.tsx`, `appView.ts`, `index.ts`, and the briefing, Spot View and view tests.
+
 ## Entry flow integration, 2026-12-29
 
 Connected the landing view, hole briefing and Spot View to the redesigned viewer. See D101. No task statuses, blockers, Python, course data or `verified` flags changed.

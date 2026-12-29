@@ -25,7 +25,9 @@ export interface HoleBriefingProps extends HoleBriefingInputs {
   onOptimalZones: (zones: OptimalZonesResponse | null) => void;
   onOpenPlanner: (hole: number) => void;
   onOpenSimulator: (hole: number) => void;
-  onOpenSpotView: (briefing: HoleBriefingModel) => void;
+  onOpenSpotView: () => void;
+  /** Reports every change to the briefing, so Spot View can follow one that is still loading. */
+  onBriefing?: (briefing: HoleBriefingModel | null) => void;
   onClose: () => void;
 }
 
@@ -65,10 +67,12 @@ export function HoleBriefing(props: HoleBriefingProps) {
   handlers.current = props;
   useEffect(() => handlers.current.onZones(scene), [scene]);
   useEffect(() => handlers.current.onOptimalZones(optimalZones), [optimalZones]);
+  useEffect(() => handlers.current.onBriefing?.(model), [model]);
   useEffect(
     () => () => {
       handlers.current.onZones(null);
       handlers.current.onOptimalZones(null);
+      handlers.current.onBriefing?.(null);
     },
     [],
   );
@@ -115,7 +119,7 @@ export function HoleBriefing(props: HoleBriefingProps) {
         onSelectHole={props.onSelectHole}
         onOpenPlanner={() => props.onOpenPlanner(model.hole)}
         onOpenSimulator={() => props.onOpenSimulator(model.hole)}
-        onOpenSpotView={() => props.onOpenSpotView(model)}
+        onOpenSpotView={props.onOpenSpotView}
         onClose={props.onClose}
       />
     );

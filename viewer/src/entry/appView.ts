@@ -63,6 +63,11 @@ export function visibleOverlays<Z extends { hole: number }, O extends { hole: nu
   };
 }
 
+/** What Spot View shows: the latest briefing for the open hole. Null keeps it closed. */
+export function spotBriefing<B extends { hole: number }>(open: boolean, view: AppView, latest: B | null): B | null {
+  return open && view.screen === "briefing" && latest?.hole === view.hole ? latest : null;
+}
+
 /** Map clicks place balls and change plans only while a tool is open. */
 export const mapClicksEdit = (view: AppView) => view.screen === "tools";
 

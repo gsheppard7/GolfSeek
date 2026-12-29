@@ -249,6 +249,67 @@ describe("briefing derivation", () => {
     expect(model.steps[1].line).not.toBeNull();
   });
 
+  const holeZones = (par: number, length: number, zones: unknown[]) =>
+    ({ status: "ready", data: { ...optimal, par, distance_yd: length / YD, zones } as unknown as OptimalZonesResponse }) as const;
+  const par5 = [
+    target("tee", "club_plan", "driver", 0, -230),
+    target("layup", "layup", "iron7", -230, -380, { aim_point_xz: { x: 3, z: -380 } }),
+    target("approach", "approach", "iron7", -380, -500),
+  ];
+
+  it("gives a repeated club the target for its own place in the order", () => {
+    const { steps } = derive({
+      saved: { ...saved, shot_clubs: ["driver", "iron7", "iron7", "iron7"] },
+      optimal: holeZones(5, 500, par5),
+    });
+    expect(steps.map((step) => step.title)).toEqual(["Tee shot", "Layup", "Approach", "Shot 4"]);
+    expect(steps[1].line).toEqual({ from: { x: 0, z: -230 }, to: { x: 3, z: -380 } });
+    expect(steps[2].line).toEqual({ from: { x: 0, z: -380 }, to: { x: 0, z: -500 } });
+    expect(steps[1].points).not.toEqual(steps[2].points);
+    expect(steps[3]).toMatchObject({ target: null, line: null, distanceM: null, points: [] });
+  });
+
+  it("does not repeat a par 4 approach, and keeps the order past an automatic club", () => {
+    const repeated = derive({ saved: { ...saved, shot_clubs: ["driver", "iron8", "iron8"] } }).steps;
+    expect(repeated[1].line).not.toBeNull();
+    expect(repeated[2]).toMatchObject({ target: null, line: null, points: [] });
+    const auto = derive({
+      saved: { ...saved, shot_clubs: ["driver", "", "iron7"] },
+      optimal: holeZones(5, 500, par5),
+    }).steps;
+    expect(auto[1]).toMatchObject({ club: "Automatic club", line: null });
+    expect(auto[2].title).toBe("Approach");
+    expect(auto[2].detail).toContain("not from your previous shot");
+  });
+
+  it("leaves a later target out when the zone model does not settle which shot it is for", () => {
+    // Test-only par 5 reply whose approach starts at a layup that the reply does not list.
+    const unlisted = [par5[0], par5[2]];
+    const shots = { ...saved, shot_clubs: ["driver", "iron7", "iron7"] };
+    const steps = derive({ saved: shots, optimal: holeZones(5, 500, unlisted) }).steps;
+    expect(steps.map((step) => step.line != null)).toEqual([true, false, false]);
+    // Two different second-shot targets for one club.
+    const split = [par5[0], target("go", "go_for_it", "iron7", -230, -500), par5[1], par5[2]];
+    expect(derive({ saved: shots, optimal: holeZones(5, 500, split) }).steps[1].line).toBeNull();
+  });
+
+  it("never pairs a pin-aim strategy with an offset or landing-area target", () => {
+    const pinAim: SavedHoleStrategy = { ...saved, aim_mode: "pin" };
+    const offset = [{ ...par5[0], aim_offset_deg: 6.5 }, par5[1], par5[2]];
+    const model = derive({
+      saved: { ...pinAim, shot_clubs: ["driver", "iron7", "iron7"] },
+      optimal: holeZones(5, 500, offset),
+    });
+    expect(model.cards[0].body).toContain("Aim at the pin.");
+    expect(model.steps.map((step) => step.line != null)).toEqual([false, false, true]);
+    expect(model.steps[0]).toMatchObject({ target: null, distanceM: null, points: [] });
+    expect(model.steps[0].detail).toContain("aims at the pin");
+    // The model's landing-area route is not added after a lone pin-aim tee club.
+    expect(derive({ saved: pinAim, optimal: holeZones(5, 500, offset) }).steps).toHaveLength(1);
+    const straight = [{ ...par5[0], aim_offset_deg: 0.1 }, par5[1], par5[2]];
+    expect(derive({ saved: pinAim, optimal: holeZones(5, 500, straight) }).steps[0].line).not.toBeNull();
+  });
+
   it("shows one full shot on a par 3", () => {
     const zones = [
       target("tee", "club_plan", "driver", 0, -150, { target_surface: "green" }),

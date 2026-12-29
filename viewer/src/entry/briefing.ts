@@ -248,12 +248,13 @@ function zoneStep(zone: OptimalTargetZone, zones: OptimalZonesResponse, previous
   };
 }
 
+const PLAY_ORDER: OptimalTargetZone["kind"][] = ["club_plan", "tee", "go_for_it", "layup", "approach"];
+
 function zoneSteps(zones: OptimalZonesResponse | null): BriefingStep[] {
   if (!zones) return [];
-  const order: OptimalTargetZone["kind"][] = ["club_plan", "tee", "go_for_it", "layup", "approach"];
   const steps: BriefingStep[] = [];
   let previous: OptimalTargetZone | null = null;
-  for (const kind of order)
+  for (const kind of PLAY_ORDER)
     for (const zone of zones.zones.filter((item) => item.kind === kind)) {
       // A tee shot that already targets the green has no second full shot to show.
       if (previous && (previous.target_surface === "green" || isTeeShot(zone, zones))) continue;
@@ -263,17 +264,54 @@ function zoneSteps(zones: OptimalZonesResponse | null): BriefingStep[] {
   return steps;
 }
 
+/** Zones share a landing spot when one starts within this distance of where the other ends. */
+const SAME_SPOT_M = 5;
+
+/** Which shot the approach zone is for, counting the tee shot as 0. Null when the reply does not settle it. */
+function approachShot(later: OptimalTargetZone[], tee: OptimalTargetZone | undefined, par: number | null): number | null {
+  if (later.some((zone) => zone.kind === "layup")) return 2;
+  if (par !== 5) return 1;
+  // The server can measure a par 5 approach from a layup that it left out of the reply.
+  const approach = later.find((zone) => zone.kind === "approach");
+  const go = later.find((zone) => zone.kind === "go_for_it");
+  const landing = go?.origin_xz ?? tee?.center_xz;
+  if (approach && landing && apart(landing, approach.origin_xz) <= SAME_SPOT_M) return 1;
+  return go ? 2 : null;
+}
+
+/** Zones that can be the target of one numbered shot. Later shots never reuse an earlier shot's zone. */
+function zonesForShot(shot: number, zones: OptimalZonesResponse): OptimalTargetZone[] {
+  const full = zones.zones.filter((zone) => zone.kind !== "pin_inner");
+  const tee = PLAY_ORDER.flatMap((kind) => full.filter((zone) => zone.kind === kind && isTeeShot(zone, zones)));
+  if (shot === 0) return tee;
+  const later = full.filter((zone) => !isTeeShot(zone, zones));
+  const approachAt = approachShot(later, tee[0], zones.par ?? null);
+  return later.filter((zone) => shot === (zone.kind === "approach" ? approachAt : 1));
+}
+
+/** The planner's pin aim is a straight line at the pin, so an offset or landing-area target does not fit it. */
+function fitsAim(zone: OptimalTargetZone, aim: SavedHoleStrategy["aim_mode"]): boolean {
+  if (aim !== "pin" || zone.kind === "approach") return true;
+  // The server labels anything under 0.2° as "aim at pin".
+  return zone.aim_offset_deg != null && Math.abs(zone.aim_offset_deg) < 0.2;
+}
+
 function savedSteps(saved: SavedHoleStrategy, clubs: Club[], zones: OptimalZonesResponse | null): BriefingStep[] {
-  const modeled = zoneSteps(zones);
+  let previous: OptimalTargetZone | null = null;
+  let atGreen = false;
   const steps = saved.shot_clubs.map((clubId, i): BriefingStep => {
-    // Borrow a target only when the zone model used the same club for the same kind of shot.
-    const zone =
-      clubId && zones
-        ? zones.zones.find(
-            (item) => item.kind !== "pin_inner" && item.club_id === clubId && isTeeShot(item, zones) === (i === 0),
-          )
-        : undefined;
+    // Borrow a target only when the zone model used the same club and aim for this shot in the order.
+    const found =
+      clubId && zones && !atGreen
+        ? zonesForShot(i, zones).filter((zone) => zone.club_id === clubId && fitsAim(zone, saved.aim_mode))
+        : [];
+    // Tee zones are listed best first. For a later shot, two matches mean the choice is unknown.
+    const zone = i === 0 || found.length === 1 ? found[0] : undefined;
     const match = zone && zones ? zoneStep(zone, zones, null) : null;
+    const follows = i === 0 || (!!zone && !!previous && apart(previous.center_xz, zone.origin_xz) <= SAME_SPOT_M);
+    // No full shot follows one that already targets the green.
+    if (zone && (zone.target_surface === "green" || zone.kind === "approach" || zone.kind === "go_for_it")) atGreen = true;
+    previous = zone ?? null;
     return {
       id: `saved-${i + 1}`,
       title: match?.title ?? (i === 0 ? "Tee shot" : `Shot ${i + 1}`),
@@ -286,14 +324,21 @@ function savedSteps(saved: SavedHoleStrategy, clubs: Club[], zones: OptimalZones
       line: match?.line ?? null,
       points: match?.points ?? [],
       detail: match
-        ? "Club from your saved strategy. Target from the zone model for that club."
-        : "Your saved strategy lists this club without a position.",
+        ? `Club from your saved strategy. Target from the zone model for that club.${
+            follows ? "" : " Measured from the model's default landing spot, not from your previous shot."
+          }`
+        : saved.aim_mode === "pin"
+          ? "Your saved strategy aims at the pin. The zone model has no matching target for this shot."
+          : "Your saved strategy lists this club without a position.",
       source: "saved",
     };
   });
-  if (!steps.length) return modeled;
-  // A saved tee club says nothing about later shots. Fill those in from the zone model.
-  return steps.length === 1 ? [...steps, ...modeled.filter((step) => step.stage !== "tee")] : steps;
+  if (!steps.length) return zoneSteps(zones);
+  // A saved tee club says nothing about later shots. Fill those in from the zone model,
+  // unless the plan aims at the pin, because the model's route plays to landing areas.
+  return steps.length === 1 && saved.aim_mode !== "pin"
+    ? [...steps, ...zoneSteps(zones).filter((step) => step.stage !== "tee")]
+    : steps;
 }
 
 const penaltyText = (rate: number) => `${percent(rate)} of simulated holes had a penalty.`;

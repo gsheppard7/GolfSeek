@@ -112,6 +112,7 @@ import {
   mapClicksEdit,
   mapInsets,
   mapShortcutsActive,
+  spotBriefing,
   SpotView,
   visibleOverlays,
   type AppView,
@@ -283,8 +284,10 @@ export function App() {
   const [plan, setPlan] = useState<PlanScene | null>(null);
   const [view, setView] = useState<AppView>(LANDING);
   const [zoneScene, setZoneScene] = useState<ZoneScene | null>(null);
-  /** The briefing Spot View was opened from. Null while it is closed. */
-  const [spot, setSpot] = useState<HoleBriefingModel | null>(null);
+  /** The open briefing as it loads. Spot View reads it live instead of keeping a copy. */
+  const [briefing, setBriefing] = useState<HoleBriefingModel | null>(null);
+  const [spotOpen, setSpotOpen] = useState(false);
+  const spot = spotBriefing(spotOpen, view, briefing);
   const [pick, setPick] = useState<"start" | "aim" | "confirm" | "browse">("start");
   const [found, setFound] = useState<Sample | null>(null);
   const [zone, setZone] = useState(0);
@@ -489,7 +492,7 @@ export function App() {
       setStrategyResult(null);
       setZoneScene(null);
       setOptimalZones(null);
-      setSpot(null);
+      setSpotOpen(false);
       setShotBall(null);
       setShotTarget(null);
       setShotTargetMode("pin");
@@ -1550,7 +1553,7 @@ export function App() {
     setShotCloud(null);
     setOptimalZones(null);
     setZoneScene(null);
-    setSpot(null);
+    setSpotOpen(false);
     setSwitcher(false);
     setAppMode(mode);
     setPick(mode === "finder" ? "browse" : "start");
@@ -1644,7 +1647,7 @@ export function App() {
           setShotCloud(null);
         }}
       />
-      {spot && <SpotView open briefing={spot} onClose={() => setSpot(null)} />}
+      {spot && <SpotView open briefing={spot} onClose={() => setSpotOpen(false)} />}
       {onLanding ? (
         <LandingView
           scorecard={scorecard}
@@ -1695,7 +1698,8 @@ export function App() {
             onOptimalZones={setOptimalZones}
             onOpenPlanner={() => go({ type: "tool", mode: "plan" })}
             onOpenSimulator={() => go({ type: "tool", mode: "shot" })}
-            onOpenSpotView={setSpot}
+            onOpenSpotView={() => setSpotOpen(true)}
+            onBriefing={setBriefing}
             onClose={() => go({ type: "home" })}
           />
         </div>

@@ -7,6 +7,7 @@ import {
   mapClicksEdit,
   mapInsets,
   mapShortcutsActive,
+  spotBriefing,
   visibleOverlays,
   type AppView,
 } from "./appView";
@@ -87,6 +88,23 @@ describe("overlay clearing", () => {
   it("keeps briefing zones out of the tools, which draw only their own targets", () => {
     for (const mode of ["plan", "shot"] as const)
       expect(visibleOverlays(TOOLS, mode, 6, overlays)).toEqual({ zones: null, optimalZones: { hole: 6 } });
+  });
+});
+
+describe("Spot View", () => {
+  it("shows the latest briefing for the open hole", () => {
+    const loading = { hole: 6, status: "loading" };
+    const ready = { hole: 6, status: "ready" };
+    expect(spotBriefing(true, briefing(6), loading)).toBe(loading);
+    expect(spotBriefing(true, briefing(6), ready)).toBe(ready);
+  });
+
+  it("stays closed until opened, and for another hole or view", () => {
+    const ready = { hole: 6 };
+    expect(spotBriefing(false, briefing(6), ready)).toBeNull();
+    expect(spotBriefing(true, briefing(6), null)).toBeNull();
+    for (const view of [briefing(7), briefing(null), TOOLS, LANDING])
+      expect(spotBriefing(true, view, ready)).toBeNull();
   });
 });
 

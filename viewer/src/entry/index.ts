@@ -6,6 +6,7 @@ export {
   mapClicksEdit,
   mapInsets,
   mapShortcutsActive,
+  spotBriefing,
   visibleOverlays,
   type AppView,
   type MapInsets,

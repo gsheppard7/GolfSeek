@@ -89,7 +89,9 @@ function SpotDialog({
     }
   }
 
-  const card = spotCard(briefing, shot);
+  // The briefing can finish loading while this is open, with fewer steps than before.
+  const shown = Math.max(0, Math.min(shot, briefing.steps.length - 1));
+  const card = spotCard(briefing, shown);
   const route = routeDiagram(briefing.steps.flatMap((step) => (step.line && !step.optional ? [step.line] : [])));
 
   return (
@@ -129,10 +131,11 @@ function SpotDialog({
         <div className="gs-entry-spot-card">
           <strong>{card.title}</strong>
           <span>{card.yardage}</span>
+          {briefing.status === "loading" && <span role="status">Loading strategy for this hole…</span>}
           {briefing.steps.length > 1 && (
             <div className="gs-entry-segment" role="group" aria-label="Shot">
               {briefing.steps.map((step, i) => (
-                <button key={step.id} type="button" aria-pressed={shot === i} onClick={() => setShot(i)}>
+                <button key={step.id} type="button" aria-pressed={shown === i} onClick={() => setShot(i)}>
                   {step.title}
                 </button>
               ))}

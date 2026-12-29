@@ -1,6 +1,8 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import appSource from "../App.tsx?raw";
+import { spotBriefing, type AppView } from "./appView";
 import { deriveBriefing, type HoleBriefingModel } from "./briefing";
 import { SpotView } from "./SpotView.jsx";
 import viewSource from "./SpotView.tsx?raw";
@@ -137,6 +139,26 @@ describe("spot view", () => {
     const card = spotCard(empty, 0);
     expect(card).toMatchObject({ distance: "Unavailable", target: "Target line unavailable", advice: [] });
     expect(card.yardage).toContain("unavailable");
+  });
+
+  it("follows a briefing that finishes loading after it opened", () => {
+    const view: AppView = { screen: "briefing", hole: 6 };
+    const show = (latest: HoleBriefingModel) => {
+      const model = spotBriefing(true, view, latest);
+      expect(model).toBe(latest);
+      return render(model!);
+    };
+    const waiting = show({ ...empty, status: "loading" });
+    expect(waiting).toContain("Loading strategy for this hole");
+    expect(waiting).toContain("No shot plan available");
+    const done = show({ ...briefing, status: "ready" });
+    expect(done).not.toContain("Loading strategy for this hole");
+    expect(done).toContain("Tee shot · Driver");
+    expect(done).toContain("240 yd");
+    expect(done).toContain("Water left of the pin.");
+    // App must pass the live briefing, not a copy taken when Spot View opened.
+    expect(appSource).toContain("onBriefing={setBriefing}");
+    expect(appSource).toContain("spotBriefing(spotOpen, view, briefing)");
   });
 
   it("draws the route from bottom to top at one scale", () => {
