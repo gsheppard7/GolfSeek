@@ -80,6 +80,15 @@ export interface MapInsets {
   left: number;
 }
 
+/**
+ * Narrow-screen map toolbar, in pixels, from styles.css. appView.test.ts checks these against it.
+ * Top: shell padding, top bar, hole strip and two grid gaps (--shell-under).
+ * Height: 44px touch target, plus 3px padding and a 1px border on each side.
+ */
+const NARROW_GAP = 8;
+const NARROW_TOOLBAR_TOP = NARROW_GAP + 104 + 52 + NARROW_GAP * 2;
+const NARROW_TOOLBAR_HEIGHT = 44 + (3 + 1) * 2;
+
 /** Pixels of the map covered by floating controls. Mirrors the shell layout in styles.css. */
 export function mapInsets(
   width: number,
@@ -89,7 +98,12 @@ export function mapInsets(
   const briefing = open.view.screen === "briefing";
   const panel = briefing || (open.view.screen === "tools" && open.drawer);
   if (width <= 800)
-    return { top: 180, right: 8, bottom: panel ? height * (briefing ? 0.46 : 0.58) + 8 : 64, left: 8 };
+    return {
+      top: NARROW_TOOLBAR_TOP + NARROW_TOOLBAR_HEIGHT + NARROW_GAP,
+      right: 8,
+      bottom: panel ? height * (briefing ? 0.46 : 0.58) + 8 : 64,
+      left: 8,
+    };
   const drawer = Math.min(400, Math.max(336, width * 0.27));
   return { top: 140, right: panel ? drawer + 24 : 12, bottom: 12, left: open.developer ? 344 : 12 };
 }

@@ -1,5 +1,15 @@
 # Progress
 
+## Entry flow repair 3, 2026-12-29
+
+Fixed one review finding in mobile map framing. No Python, course data, task statuses, blockers or `verified` flags changed.
+
+**No commands were run in this session.** Still to run: `npm --prefix viewer test`, `npm --prefix viewer run build` and `.venv/bin/python -m pytest`.
+
+- **Mobile framing:** at 800 px and narrower, top-down framing now keeps the hole below the map toolbar. The reserved top space is 240 px: the toolbar's 180 px offset, its 52 px height and an 8 px gap.
+- **Test:** `appView.test.ts` reads the toolbar's position and height from `styles.css` and checks that the hole clears it at 390 × 844.
+- **Files:** `viewer/src/entry/appView.ts` and `viewer/src/entry/appView.test.ts`.
+
 ## Entry flow repair 2, 2026-12-29
 
 Fixed three review findings in the hole briefing and Spot View. No Python, course data, task statuses, blockers or `verified` flags changed.

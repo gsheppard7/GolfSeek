@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   changeView,
@@ -11,6 +14,28 @@ import {
   visibleOverlays,
   type AppView,
 } from "./appView";
+
+const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../styles.css"), "utf-8");
+
+/** First pixel value matching the pattern at or after a marker. Throws when the stylesheet no longer has it. */
+function cssPx(marker: string, pattern: RegExp): number {
+  const start = css.indexOf(marker);
+  const match = start < 0 ? null : pattern.exec(css.slice(start));
+  if (!match) throw new Error(`styles.css has no ${pattern} after ${marker}`);
+  return Number(match[1]);
+}
+
+/** Where styles.css puts the map toolbar on narrow screens, without a safe-area inset. */
+function narrowToolbar(): { top: number; bottom: number } {
+  const narrow = "/* 8 Narrow screens */";
+  const gap = cssPx(narrow, /--shell-gap: (\d+)px/);
+  // --shell-under: top padding, top bar, hole strip and two gaps.
+  const top = gap + cssPx(narrow, /--shell-top-h: (\d+)px/) + cssPx(narrow, /--shell-rail-h: (\d+)px/) + gap * 2;
+  const button = cssPx("/* Touch sizes.", /min-height: (\d+)px/);
+  const padding = cssPx("\n.map-toolbar,\n.map-key {", /padding: (\d+)px/);
+  const border = cssPx("\n.topbar,\n.hole-rail,", /border: (\d+)px/);
+  return { top, bottom: top + button + (padding + border) * 2 };
+}
 
 const TOOLS: AppView = { screen: "tools" };
 const briefing = (hole: number | null): AppView => ({ screen: "briefing", hole });
@@ -132,17 +157,31 @@ describe("map framing", () => {
     expect((framed.minX + framed.maxX) / 2).toBeCloseTo(150);
   });
 
-  it.each([
-    [1440, 900],
-    [390, 844],
-  ])("fits the hole clear of the briefing at %i × %i", (width, height) => {
+  /** Project the way the top-down camera does: 42° field of view at 1.8 × the span. */
+  function briefingView(width: number, height: number) {
     const insets = mapInsets(width, height, { view: briefing(6), drawer: false, developer: false });
     const framed = frameBounds(hole, width, height, insets);
-    // Project the way the top-down camera does: 42° field of view at 1.8 × the span.
     const span = Math.max(framed.maxZ - framed.minZ, ((framed.maxX - framed.minX) * height) / width);
     const metersPerPixel = (2 * Math.tan((21 * Math.PI) / 180) * 1.8 * span) / height;
     const px = (x: number) => width / 2 + (x - (framed.minX + framed.maxX) / 2) / metersPerPixel;
     const py = (z: number) => height / 2 + (z - (framed.minZ + framed.maxZ) / 2) / metersPerPixel;
+    return { insets, px, py };
+  }
+
+  it("keeps the hole below the map toolbar at 390 × 844", () => {
+    const toolbar = narrowToolbar();
+    expect(toolbar).toEqual({ top: 180, bottom: 232 });
+    const { insets, py } = briefingView(390, 844);
+    expect(insets.top).toBeGreaterThanOrEqual(toolbar.bottom);
+    expect(py(hole.minZ)).toBeGreaterThan(toolbar.bottom);
+    expect(py(hole.maxZ)).toBeLessThan(844 - insets.bottom);
+  });
+
+  it.each([
+    [1440, 900],
+    [390, 844],
+  ])("fits the hole clear of the briefing at %i × %i", (width, height) => {
+    const { insets, px, py } = briefingView(width, height);
     expect(px(hole.minX)).toBeGreaterThan(insets.left);
     expect(px(hole.maxX)).toBeLessThan(width - insets.right);
     expect(py(hole.minZ)).toBeGreaterThan(insets.top);
