@@ -1,6 +1,7 @@
-export type AppMode = "plan" | "shot" | "explore" | "shotlab" | "caddie" | "rounds" | "finder";
+export type AppMode = "oncourse" | "plan" | "shot" | "explore" | "shotlab" | "caddie" | "rounds" | "finder";
 
 export const APP_MODES: { id: AppMode; label: string; ready: boolean }[] = [
+  { id: "oncourse", label: "Caddie", ready: true },
   { id: "plan", label: "Hole Planner", ready: true },
   { id: "shot", label: "Shot Simulator", ready: true },
   { id: "finder", label: "Ball Finder (legacy)", ready: true },

@@ -55,7 +55,7 @@ export function visibleOverlays<Z extends { hole: number }, O extends { hole: nu
   overlays: { zones: Z | null; optimalZones: O | null },
 ): { zones: Z | null; optimalZones: O | null } {
   const briefing = view.screen === "briefing" && view.hole === hole;
-  const planning = view.screen === "tools" && (mode === "plan" || mode === "shot");
+  const planning = view.screen === "tools" && (mode === "oncourse" || mode === "plan" || mode === "shot");
   const { zones, optimalZones } = overlays;
   return {
     zones: briefing && zones?.hole === hole ? zones : null,

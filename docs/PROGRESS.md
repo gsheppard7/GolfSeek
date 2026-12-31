@@ -1,5 +1,18 @@
 # Progress
 
+## Sand Ridge green layers and 3D replay · 2026-12-31
+
+Direct viewer request. Next roadmap task remains T129 (in progress). No task status, saved pin, score, verification flag or course package changed.
+
+Changed viewer/src/{App.tsx,Terrain.tsx,DecisionMap.tsx,GreenExplorer.tsx,greenReaderApi.ts,CourseScene.tsx,CourseStudio.tsx,useCourseStudio.ts,courseReplay.ts,courseReplay.test.ts,courseStudio.css}, viewer/src/modes/{HolePlannerPanel,ShotSimulatorPanel}.tsx and docs/{PROGRESS,DECISIONS}.md.
+
+- The map's Green control offers per-hole slope and assumed speed layers, zoom and 3D practice. The 2D book and 3D view share practice inputs. Use Behind ball to compare straight aim with the predicted roll. Aim and speed estimates depend on the existing green.v1 solver and the supported part of the 1 m terrain grid.
+- Replay the recommended trial or any selected trial in Hole Planner. Select a single swing there or replay the ideal or sample shot in Shot Simulator. Flight and roll follow returned path samples. A separate practice roll can follow a full trial's supported finish. Changing Stimp does not rescore trials.
+- `npm --prefix viewer test` passed 292 tests. `npm --prefix viewer run build` passed with Vite's chunk-size warning. `git diff --check` passed.
+- `.venv/bin/python -m pytest` passed all 317 tests with loopback access, with 128 Shapely deprecation warnings. The sandboxed run passed 315 and denied two server binds. Both HTTP tests also passed in isolation with loopback access.
+- `.venv/bin/python` with inline CourseRuntime and green_request checks found supported cells on all 18 greens. From the supported cell centre nearest 3 m distance to each pin, 17 reads succeeded at Stimp 10. Green.sample rejected the current hole 12 pin. No position was moved to compensate. These checks establish coverage and numerical behavior only.
+- Temporary local checks `node /private/tmp/gs-studio.mjs` and `node /private/tmp/gs-studio-12.mjs` used Chrome 159 and a loopback Sand Ridge server with read and simulation routes. Checked desktop and 390 × 844 layouts, zoom, layer independence on holes 1 and 2, 2D book edits, valid and invalid placement, hole 1 recommended trial through practice, pause, orbit, 2× playback and single-shot replay. Hole 12 warned about the unsupported pin, rejected a path across the gap, played a supported practice line and discarded the temporary cup on exit.
+
 ## Shot Simulator repair · 2026-12-31
 
 Next T129 remains in progress. The orchestrator reported 315 Python tests and 287 viewer tests passed with viewer build exit 0 before this repair. Earlier worktree failures below are local snapshots.

@@ -43,6 +43,9 @@ export interface HoleShotResult {
   rest: ShotPointLocal & { easting: number; northing: number; surface_class: string };
   carry_m: number;
   total_m?: number;
+  roll_m?: number;
+  roll_start_t?: number | null;
+  green_stimp_ft?: number;
   apex_m?: number;
   flight_time_s?: number;
   landing_angle_deg?: number;

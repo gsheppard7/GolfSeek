@@ -1,6 +1,5 @@
 import type { SimulationCard } from "./caddieMap";
 import { Html, Line } from "@react-three/drei";
-import { useFrame } from "@react-three/fiber";
 import { useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import type { Manifest } from "./geo";
@@ -23,7 +22,6 @@ export interface DecisionLayers {
   active: number;
   onArea?: (index: number) => void;
   cursor: XY | null;
-  replay: HoleShotResult | null;
   selectedShot: HoleShotResult | null;
 }
 
@@ -31,6 +29,20 @@ export type Grid = { manifest: Manifest; elevation: Float32Array; mask: Uint8Arr
 function ground(g: Grid, p: XY) {
   return localGroundYOffset(g.manifest, g.elevation, g.mask, p.x, p.z);
 }
+const REST_DOT_COLORS: Record<string, string> = {
+  green: "#d6ff6b",
+  fairway: "#5ff28e",
+  tee: "#64d8ab",
+  rough: "#a5c9a8",
+  deep_rough: "#b8a968",
+  bunker: "#ffe14a",
+  water: "#38a3ff",
+  wetland: "#38a3ff",
+  wetlands: "#38a3ff",
+  cart_path: "#d6d6d6",
+  unknown: "#e882e0",
+};
+
 export function Dots({ cloud, grid, onPick }: { cloud: HoleShotCloud; grid: Grid; onPick?: (i: number) => void }) {
   const mesh = useRef<THREE.InstancedMesh>(null);
   const indexes = useMemo(() => dotIndexes(cloud.resting_local_x_m.length), [cloud]);
@@ -39,12 +51,17 @@ export function Dots({ cloud, grid, onPick }: { cloud: HoleShotCloud; grid: Grid
     const obj = mesh.current;
     if (!obj) return;
     const transform = new THREE.Matrix4();
+    const color = new THREE.Color();
     indexes.forEach((i, j) => {
       const x = cloud.resting_local_x_m[i],
         z = cloud.resting_local_z_m[i];
       obj.setMatrixAt(j, transform.makeTranslation(x, localGroundYOffset(manifest, elevation, mask, x, z) + 0.5, z));
+      const surf = cloud.resting_surface?.[i] ?? "unknown";
+      color.set(REST_DOT_COLORS[surf] ?? "#f5fff5");
+      obj.setColorAt(j, color);
     });
     obj.instanceMatrix.needsUpdate = true;
+    if (obj.instanceColor) obj.instanceColor.needsUpdate = true;
     obj.computeBoundingSphere();
   }, [indexes, cloud, manifest, elevation, mask]);
   if (!indexes.length) return null;
@@ -64,30 +81,9 @@ export function Dots({ cloud, grid, onPick }: { cloud: HoleShotCloud; grid: Grid
           : undefined
       }
     >
-      <sphereGeometry args={[cloud.model === "practice_putt" ? 0.045 : onPick ? 1.35 : 0.65, 8, 6]} />
-      <meshBasicMaterial color="#f5fff5" transparent opacity={0.78} depthTest={false} depthWrite={false} />
+      <sphereGeometry args={[cloud.model === "practice_putt" ? 0.045 : onPick ? 1.45 : 0.9, 10, 8]} />
+      <meshBasicMaterial color="#ffffff" transparent opacity={0.92} depthTest={false} depthWrite={false} />
     </instancedMesh>
-  );
-}
-
-function Replay({ shot }: { shot: HoleShotResult }) {
-  const ball = useRef<THREE.Mesh>(null);
-  const elapsed = useRef(0);
-  const path = shot.trajectory!;
-  useFrame((_, dt) => {
-    if (!ball.current) return;
-    elapsed.current = (elapsed.current + dt) % 5;
-    const t = Math.min(elapsed.current / 4, 1) * (path.length - 1);
-    const a = path[Math.floor(t)],
-      b = path[Math.ceil(t)],
-      r = t % 1;
-    ball.current.position.set(a.x + (b.x - a.x) * r, a.y + (b.y - a.y) * r + 1, a.z + (b.z - a.z) * r);
-  });
-  return (
-    <mesh ref={ball} renderOrder={28}>
-      <sphereGeometry args={[shot.model === "practice_putt" ? 0.12 : 2, 16, 16]} />
-      <meshBasicMaterial color="white" transparent depthTest={false} />
-    </mesh>
   );
 }
 
@@ -118,7 +114,7 @@ function DropLine({ shot, grid, active }: { shot: HoleShotResult; grid: Grid; ac
 }
 
 export function DecisionMap({ layers, grid }: { layers: DecisionLayers; grid: Grid }) {
-  const { areas, active, plan, cursor, replay } = layers;
+  const { areas, active, plan, cursor } = layers;
   const putting = plan?.trials[plan.side].shots[plan.index]?.phase === "Putt";
   return (
     <>
@@ -361,7 +357,6 @@ export function DecisionMap({ layers, grid }: { layers: DecisionLayers; grid: Gr
           <meshBasicMaterial transparent color="#ff6882" depthTest={false} />
         </mesh>
       )}
-      {replay?.trajectory?.length && <Replay shot={replay} />}
     </>
   );
 }

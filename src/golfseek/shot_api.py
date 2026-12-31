@@ -61,11 +61,14 @@ def _player(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
 
 
 def _environment(body: dict[str, Any]) -> dict[str, float]:
+    stimp_raw = body.get("green_stimp_ft")
+    stimp = 10.0 if stimp_raw is None else min(15.0, max(5.0, float(stimp_raw)))
     return {
         "wind_speed_m_s": float(body.get("wind_speed_m_s") or 0.0),
         "wind_from_deg": float(body.get("wind_from_deg") or 0.0),
         "temperature_c": float(body.get("temperature_c") or 20.0),
         "pressure_pa": float(body.get("pressure_pa") or 101325.0),
+        "green_stimp_ft": stimp,
     }
 
 
@@ -124,6 +127,9 @@ def _public_shot(runtime: Any, raw: dict[str, Any], body: dict[str, Any], *, clu
         },
         "carry_m": raw["carry_m"],
         "total_m": raw["total_m"],
+        "roll_m": raw.get("roll_m", max(0.0, float(raw["total_m"]) - float(raw["carry_m"]))),
+        "roll_start_t": raw.get("roll_start_t"),
+        "green_stimp_ft": raw.get("green_stimp_ft", 10.0),
         "distance_remaining_m": None if remaining is None else round(remaining, 2),
         "water": raw["rest"]["surface"] in {"water", "wetland", "wetlands"},
         "verified": False,
@@ -360,7 +366,11 @@ def _sample_cloud(
     easting = float(body["easting"])
     northing = float(body["northing"])
     x_m, z_m = _local(runtime, easting, northing)
-    club, speeds, lie_warnings = apply_lie(club, speeds, runtime.resolve(x_m, z_m))
+    resolved_lie = runtime.resolve(x_m, z_m)
+    lie_override = str(body.get("lie_override") or "").strip().lower()
+    if lie_override in {"tee", "fairway", "rough", "deep_rough", "bunker"}:
+        resolved_lie = lie_override
+    club, speeds, lie_warnings = apply_lie(club, speeds, resolved_lie)
     if partial:
         lie_warnings.append(
             f"Partial swing aimed at {intended:.0f} yards. The length is assumed, not a measured wedge gapping."

@@ -40,16 +40,16 @@ const CLASS_ALIASES: Record<string, KnownSurfaceClass> = {
 };
 
 export const SURFACE_COLORS: Record<KnownSurfaceClass, string> = {
-  tee: "#5bd0a7",
-  green: "#3ccb6f",
-  fairway: "#39ff14",
-  rough: "#168a32",
-  deep_rough: "#4a4224",
-  bunker: "#ffe14a",
-  water: "#3aa0ff",
-  tree_canopy: "#0d5c28",
-  cart_path: "#9a9a9a",
-  unknown: "#d070c8",
+  tee: "#64d8ab",
+  green: "#48d679",
+  fairway: "#7ae85f",
+  rough: "#246e36",
+  deep_rough: "#3f3b22",
+  bunker: "#f7dc7e",
+  water: "#38a3ff",
+  tree_canopy: "#185229",
+  cart_path: "#b4b8b5",
+  unknown: "#c974c2",
 };
 
 /** When several polygons contain the same point, prefer the earlier class (matches Python lookup). */
@@ -303,26 +303,66 @@ export function buildFeatureGeometry(
   elevation: Float32Array,
   mask: Uint8Array,
   feature: ParsedFeaturePolygon,
+  liftM = 0.16,
 ): THREE.BufferGeometry | null {
   const outer = contourWithoutClosingDuplicate(feature.rings.outer);
   const holes = feature.rings.holes.map((hole) => contourWithoutClosingDuplicate(hole));
   const faces = THREE.ShapeUtils.triangulateShape(outer, holes);
   if (!faces.length) return null;
   const vertices2d = triangulationVertices(feature);
-  const positions = new Float32Array(faces.length * 9);
-  // The drawn mesh is about 3 m. A smaller lift disappears under those triangles.
-  const liftM = 2.5;
-  let offset = 0;
+
+  // Subdivide long triangles (e.g. wide fairways/rough) so interiors hug hills and valleys.
+  const tris: [number, number, number][] = [];
+  const sampleY = (x: number, z: number) => {
+    const col = x / manifest.spacing_m.x_east;
+    const row = z / -manifest.spacing_m.y_north;
+    const height = bilinear(elevation, mask, manifest.width, manifest.height, col, row) ?? manifest.base_elevation_m;
+    return height - manifest.base_elevation_m + liftM;
+  };
+  const coords: [number, number][] = vertices2d.map((pt) => [pt.x, pt.y]);
+  const maxEdgeSq = 12 * 12;
+
+  function pushSubdivided(a: number, b: number, c: number, depth: number) {
+    const pa = coords[a];
+    const pb = coords[b];
+    const pc = coords[c];
+    const dab = (pb[0] - pa[0]) ** 2 + (pb[1] - pa[1]) ** 2;
+    const dbc = (pc[0] - pb[0]) ** 2 + (pc[1] - pb[1]) ** 2;
+    const dca = (pa[0] - pc[0]) ** 2 + (pa[1] - pc[1]) ** 2;
+    if (depth >= 2 || Math.max(dab, dbc, dca) <= maxEdgeSq) {
+      tris.push([a, b, c]);
+      return;
+    }
+    if (dab >= dbc && dab >= dca) {
+      const m = coords.length;
+      coords.push([(pa[0] + pb[0]) * 0.5, (pa[1] + pb[1]) * 0.5]);
+      pushSubdivided(a, m, c, depth + 1);
+      pushSubdivided(m, b, c, depth + 1);
+    } else if (dbc >= dca) {
+      const m = coords.length;
+      coords.push([(pb[0] + pc[0]) * 0.5, (pb[1] + pc[1]) * 0.5]);
+      pushSubdivided(a, b, m, depth + 1);
+      pushSubdivided(a, m, c, depth + 1);
+    } else {
+      const m = coords.length;
+      coords.push([(pc[0] + pa[0]) * 0.5, (pc[1] + pa[1]) * 0.5]);
+      pushSubdivided(a, b, m, depth + 1);
+      pushSubdivided(m, b, c, depth + 1);
+    }
+  }
+
   for (const face of faces) {
-    for (const vertexIndex of face) {
-      const point = vertices2d[vertexIndex];
-      const col = point.x / manifest.spacing_m.x_east;
-      const row = point.y / -manifest.spacing_m.y_north;
-      const height =
-        bilinear(elevation, mask, manifest.width, manifest.height, col, row) ?? manifest.base_elevation_m;
-      positions[offset++] = point.x;
-      positions[offset++] = height - manifest.base_elevation_m + liftM;
-      positions[offset++] = point.y;
+    pushSubdivided(face[0], face[1], face[2], 0);
+  }
+
+  const positions = new Float32Array(tris.length * 9);
+  let offset = 0;
+  for (const [ia, ib, ic] of tris) {
+    for (const idx of [ia, ib, ic]) {
+      const [px, pz] = coords[idx];
+      positions[offset++] = px;
+      positions[offset++] = sampleY(px, pz);
+      positions[offset++] = pz;
     }
   }
   const geometry = new THREE.BufferGeometry();

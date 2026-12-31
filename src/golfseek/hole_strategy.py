@@ -69,7 +69,10 @@ class HoleStrategy:
         self.preference = str(body.get("preference") or "expected")
         self.tee = body.get("tee_id")
         self.env = env
-        self.wind = wind_vector_m_s(**env)
+        self.wind = wind_vector_m_s(
+            wind_speed_m_s=float(env.get("wind_speed_m_s") or 0.0),
+            wind_from_deg=float(env.get("wind_from_deg") or 0.0),
+        )
         self.miss = miss_settings(player, body)
         self.clubs = [
             apply_club_ranges(with_history(c), body)

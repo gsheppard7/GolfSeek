@@ -470,3 +470,9 @@ clouds and scoring continue to use their own inputs.
 Keep one profile and tee picker in the top bar and one conditions editor per active planning surface. Duplicate wind and preference inputs made it easy to carry an invisible setting into a second tool. Show detailed candidate rates from the validated card once. Keep legacy summaries for responses without cards. Close rankings can change across samples, so label estimates and preserve the separate replay distribution.
 
 Bulk projection saves fill unsaved holes only. Explicit single-plan saves remain available. Historical plans cannot inherit a new recommendation. Practice ball and cup edits are disposable. Entered putts replace the assumed count for a finished simulated hole and never append to the recorded round. Changing simulation settings or starting another simulation clears that in-memory run.
+
+## Green layers and 3D replay · 2026-12-31
+
+Use one terrain canvas for the map, shot replay and putting. The active hole's green.v1 coverage supplies the supported cells, downhill directions and contours. A close view uses the analysis heights at 1× and the course aerial for context. Colour and surface grain are display effects. The map, green book and 3D practice view share an assumed Stimp setting by course and hole for this session. Saved pins, shot physics and scores stay independent of practice edits.
+
+Replay the selected simulation trial in order, preserving individual paths across drops and re-hits. Use simulation times when available. Untimed legacy paths have display timing only. A plan's sampled putt count has no corresponding coordinates. For a supported green finish, append one explicitly labeled practice read to the current pin. Single-shot replay stops at the shot finish. Neither path uses a temporary practice cup to complete a plan. Leave unsupported positions unset and let the golfer choose practice coordinates.

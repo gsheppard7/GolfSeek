@@ -39,31 +39,82 @@ from golfseek.projectile import (
     terrain_normal_local,
 )
 
-# Fraction of tangential speed kept after impact. This stands in for backspin
-# check-up, which this point-mass model does not resolve at the surface.
-# Gate D tests keep ASSUMED_SURFACE_COEFFS and do not use this table.
+# Baseline fraction of tangential speed kept after impact before spin/slope
+# modulation. Low-spin drivers/woods release farther; high-spin short irons &
+# wedges check up quickly, especially on greens.
 TANGENTIAL_KEEP: dict[str, float] = {
-    "fairway": 0.42,
-    "tee": 0.42,
-    "green": 0.28,
-    "rough": 0.18,
-    "deep_rough": 0.10,
+    "fairway": 0.44,
+    "tee": 0.44,
+    "green": 0.24,
+    "rough": 0.16,
+    "deep_rough": 0.09,
     "bunker": 0.04,
-    "cart_path": 0.72,
-    "tree_canopy": 0.16,
-    "unknown": 0.24,
+    "cart_path": 0.76,
+    "tree_canopy": 0.15,
+    "unknown": 0.22,
 }
 BALLISTIC_CONTACT: dict[str, SurfaceContactCoeffs] = {
-    "fairway": SurfaceContactCoeffs(0.22, 0.55, 0.42),
-    "tee": SurfaceContactCoeffs(0.24, 0.50, 0.40),
-    "green": SurfaceContactCoeffs(0.28, 0.48, 0.36),
-    "rough": SurfaceContactCoeffs(0.16, 0.70, 0.62),
-    "deep_rough": SurfaceContactCoeffs(0.12, 0.80, 0.75),
-    "bunker": SurfaceContactCoeffs(0.08, 0.85, 0.90),
-    "cart_path": SurfaceContactCoeffs(0.35, 0.40, 0.28),
+    "fairway": SurfaceContactCoeffs(0.20, 0.56, 0.46),
+    "tee": SurfaceContactCoeffs(0.22, 0.52, 0.44),
+    "green": SurfaceContactCoeffs(0.22, 0.54, 0.36),
+    "rough": SurfaceContactCoeffs(0.15, 0.72, 0.64),
+    "deep_rough": SurfaceContactCoeffs(0.12, 0.80, 0.76),
+    "bunker": SurfaceContactCoeffs(0.08, 0.86, 0.90),
+    "cart_path": SurfaceContactCoeffs(0.36, 0.38, 0.26),
     "tree_canopy": SurfaceContactCoeffs(0.15, 0.70, 0.60),
     "unknown": SurfaceContactCoeffs(0.16, 0.70, 0.60),
 }
+
+
+def _effective_contact(
+    surface: str,
+    spin_rpm_now: float,
+    landing_angle_deg: float,
+    green_stimp_ft: float,
+) -> tuple[SurfaceContactCoeffs, float]:
+    """Spin-, descent-, and Stimp-aware impact restitution, friction, and tangential keep.
+
+    - Drivers (~2600 rpm, shallow descent) release ~20–30 yd on fairways & roll across greens.
+    - Long irons (4i–5i, 4500–5200 rpm) roll out modestly on greens.
+    - Short irons / wedges (7i–PW+, 6400–10500 rpm) bite and stick on greens.
+    - Faster greens (higher Stimp) lower rolling friction so downhill approaches
+      release noticeably farther while uphill slopes hold the ball.
+    """
+    base = BALLISTIC_CONTACT.get(surface, BALLISTIC_CONTACT["unknown"])
+    base_keep = TANGENTIAL_KEEP.get(surface, TANGENTIAL_KEEP["unknown"])
+    stimp = min(15.0, max(5.0, float(green_stimp_ft)))
+    spin_norm = min(1.0, max(0.0, (float(spin_rpm_now) - 2400.0) / 7600.0))
+    angle_norm = min(1.0, max(0.0, (float(landing_angle_deg) - 18.0) / 24.0))
+    bite = 0.70 * spin_norm + 0.30 * angle_norm  # 0 = driver, 1 = high-spin wedge
+
+    if surface == "green":
+        stimp_speed_ratio = stimp / 10.0
+        # High-spin short irons (7i–PW, 50–58°) check hard and stick; long irons release more.
+        keep = base_keep * (1.35 - 1.05 * bite) * (0.76 + 0.28 * stimp_speed_ratio)
+        keep = min(0.55, max(0.04, keep))
+        rolling_friction = base.rolling_friction * (10.0 / stimp) * (0.90 + 0.75 * bite)
+        rolling_friction = min(0.75, max(0.14, rolling_friction))
+        restitution = base.restitution * (1.05 - 0.38 * bite) * (0.86 + 0.14 * stimp_speed_ratio)
+        coeffs = SurfaceContactCoeffs(
+            restitution=min(0.36, max(0.06, restitution)),
+            impact_friction=min(0.82, max(0.32, base.impact_friction * (0.92 + 0.42 * bite))),
+            rolling_friction=rolling_friction,
+        )
+        return coeffs, keep
+
+    if surface in ("fairway", "tee"):
+        # Drivers roll more (~22–28 yd on flat fairway); short irons/wedges stop quickly (~2–6 yd).
+        keep = base_keep * (1.10 - 0.65 * bite)
+        keep = min(0.54, max(0.12, keep))
+        rolling_friction = base.rolling_friction * (0.88 + 0.80 * bite)
+        coeffs = SurfaceContactCoeffs(
+            restitution=base.restitution * (1.04 - 0.25 * bite),
+            impact_friction=base.impact_friction * (0.92 + 0.34 * bite),
+            rolling_friction=rolling_friction,
+        )
+        return coeffs, keep
+
+    return base, base_keep
 
 MODEL_VERSION = "ballistic-1"
 BALL_MASS_KG = 0.04593
@@ -266,6 +317,7 @@ def simulate_ballistic_shot(
     record_path: bool = True,
     max_roll_distance_m: float | None = 150.0,
     max_time_s: float = 20.0,
+    green_stimp_ft: float = 10.0,
 ) -> dict[str, Any]:
     """Integrate flight, bounces, and roll. The returned path is not clipped to a distance."""
     if ball_speed_m_s <= 0:
@@ -330,10 +382,11 @@ def simulate_ballistic_shot(
             events.append({"type": "bounce_limit", **contact})
             warnings.append("Bounce count reached the model limit. The flight path was not cut to a distance.")
             break
-        coeffs = BALLISTIC_CONTACT.get(label, BALLISTIC_CONTACT["unknown"])
+        spin_rpm_now = float(np.linalg.norm(omega)) * 60.0 / (2.0 * math.pi)
+        land_angle = _landing_angle_deg(velocity)
+        coeffs, keep = _effective_contact(label, spin_rpm_now, land_angle, green_stimp_ft)
         normal = terrain_normal_local(elevation, valid, grid, base_elevation_m, float(position[0]), float(position[2]))
         bounced = apply_impact_bounce(velocity, normal, coeffs)
-        keep = TANGENTIAL_KEEP.get(label, TANGENTIAL_KEEP["unknown"])
         normal_part = np.dot(bounced, normal) * normal
         bounced = normal_part + (bounced - normal_part) * keep
         bounces.append({**contact, "bounce_index": bounce_index})
@@ -341,7 +394,8 @@ def simulate_ballistic_shot(
         normal_speed = abs(float(np.dot(bounced, normal)))
         if normal_speed < 1.5:
             start_roll = position.copy()
-            rest_position, _rest_v, _roll_t = simulate_roll_to_stop(
+            roll_track: list[dict[str, float]] | None = [] if record_path else None
+            rest_position, _rest_v, roll_t = simulate_roll_to_stop(
                 position,
                 bounced,
                 elevation,
@@ -350,23 +404,31 @@ def simulate_ballistic_shot(
                 base_elevation_m,
                 coeffs,
                 dt_s=max(dt_s, 0.01),
-                max_time_s=12.0,
+                max_time_s=14.0,
                 max_distance_m=max_roll_distance_m,
+                record_samples=roll_track,
+                t0=flight_time,
+                sample_interval_s=0.08,
             )
             if max_roll_distance_m is not None:
                 traveled = float(np.hypot(rest_position[0] - start_roll[0], rest_position[2] - start_roll[2]))
                 if traveled >= max_roll_distance_m - 0.05:
                     warnings.append("Roll stopped at the modeled distance limit. The flight path was not cut short.")
                     events.append({"type": "roll_limit", "distance_m": round(traveled, 2)})
-            roll_samples = [
-                _sample_record(flight_time, start_roll),
-                _sample_record(flight_time + 0.2, rest_position),
-            ]
+            if roll_track:
+                roll_samples = _thin_records(roll_track, 40)
+            else:
+                roll_samples = [
+                    _sample_record(flight_time, start_roll),
+                    _sample_record(flight_time + max(roll_t, 0.2), rest_position),
+                ]
             rest_class = _surface_name(float(rest_position[0]), float(rest_position[2]), grid=grid, surface_class_resolver=surface_class_resolver)
             if _is_penalty(rest_class):
                 events.append({"type": "penalty", "surface": rest_class})
                 warnings.append(f"Ball stopped in {rest_class}. This is a penalty event, not a lie you play from.")
             break
+        # Backspin decays on each turf contact so subsequent bounces release gently.
+        omega = omega * 0.55
         position = position.copy()
         position[1] = float(position[1]) + 0.02
         velocity = bounced
@@ -376,9 +438,9 @@ def simulate_ballistic_shot(
 
     carry = float(np.hypot(first_contact["x"] - launch_x_m, first_contact["z"] - launch_z_m))
     total = float(np.hypot(float(rest_position[0]) - launch_x_m, float(rest_position[2]) - launch_z_m))
-    trajectory = _thin_records(samples, 90) if record_path else []
+    trajectory = _thin_records(samples, 110) if record_path else []
     if record_path and roll_samples:
-        trajectory = _thin_records(trajectory + roll_samples, 100)
+        trajectory = _thin_records(trajectory + roll_samples, 140)
     return {
         "model": MODEL_VERSION,
         "calibration": "literature_default",
@@ -412,6 +474,9 @@ def simulate_ballistic_shot(
         },
         "carry_m": carry,
         "total_m": total,
+        "roll_m": max(0.0, total - carry),
+        "roll_start_t": round(float(first_contact["t"]), 4),
+        "green_stimp_ft": float(green_stimp_ft),
         "apex_m": float(apex - ground) if record_path else None,
         "flight_time_s": float(flight_time),
         "landing_angle_deg": _landing_angle_deg(first_velocity),

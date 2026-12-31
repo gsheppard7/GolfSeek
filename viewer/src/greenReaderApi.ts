@@ -54,7 +54,9 @@ export async function greenCoverage(course:string,hole:number,signal:AbortSignal
   check(pair(g.offset_m) && pair(g.spacing_m) && g.spacing_m.every(n=>n>0) &&
     g.valid_area_m2>0 && g.polygon_area_m2>0 && g.contour_interval_m>0 &&
     Array.isArray(g.contours) && g.contours.every(([h,a,b])=>Number.isFinite(h)&&pair(a)&&pair(b)) &&
-    g.mask?.some(row=>row.includes(true)) && g.mask.every((row,i)=>row.length===g.mask[0].length &&
+    g.mask?.some(row=>row.includes(true)) && g.nodes?.length===g.mask.length+1 &&
+    g.nodes.every(row=>row.length===g.mask[0].length+1 && row.every(node=>node?.length===4)) &&
+    g.mask.every((row,i)=>row.length===g.mask[0].length &&
       row.every((on,j)=>on===false || (on===true && [i,i+1].every(r=>[j,j+1].every(c=>{
         const node=g.nodes[r]?.[c];
         return node?.length===4 && node.every(Number.isFinite);

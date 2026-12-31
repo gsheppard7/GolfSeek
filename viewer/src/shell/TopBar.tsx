@@ -63,6 +63,9 @@ export function TopBar({
         <div className="topbar__brand">{brand}</div>
       )}
       <nav className="main-tabs" aria-label="Primary tools">
+        <button type="button" aria-pressed={mode === "oncourse"} onClick={() => onMode("oncourse")}>
+          Caddie
+        </button>
         <button type="button" aria-pressed={mode === "plan"} onClick={() => onMode("plan")}>
           Hole Planner
         </button>

@@ -8,6 +8,7 @@ export interface GreenExplorerProps {
   courseId:string;
   hole:number;
   initialBall?:Point;
+  linked?:{grid:Coverage; points:Positions; speed:number; read?:Read; readError?:string; retry:()=>void};
   initialCup?:Point;
   onPreview?:(event:{positions:Positions; stimpFt:number})=>void;
   onClose?:()=>void;
@@ -19,8 +20,8 @@ export function GreenExplorer(props:GreenExplorerProps) {
     <div className="ge-row"><strong>Practice · Green {props.hole}</strong>
       {props.onClose && <button type="button" onClick={props.onClose}>Close</button>}</div>
     <p>Coarse terrain estimate · No pin or score changes</p>
-    <Load key={JSON.stringify([props.courseId,props.hole,props.initialBall,props.initialCup,retry])}
-      {...props} retry={()=>setRetry(v=>v+1)}/>
+    {props.linked ? <Editor {...props} grid={props.linked.grid}/> : <Load key={JSON.stringify([props.courseId,props.hole,props.initialBall,props.initialCup,retry])}
+      {...props} retry={()=>setRetry(v=>v+1)}/>}
   </section>;
 }
 
@@ -61,11 +62,13 @@ const Terrain=memo(function Terrain({grid:g,relief,view}:{grid:Coverage;relief:b
     stroke="#b3f1ce" strokeWidth={unit} opacity=".7" fill="none"/>{arrows}</g>;
 });
 
-function Editor({grid:g,initialBall,initialCup,onPreview}:GreenExplorerProps & {grid:Coverage}) {
+function Editor({grid:g,initialBall,initialCup,onPreview,linked}:GreenExplorerProps & {grid:Coverage}) {
   const {points:initial,speed:defaultSpeed,view:home}=resetPractice(g,initialBall,initialCup);
-  const [points,setPoints]=useState<Positions>(initial);
-  const [target,setTarget]=useState<Target>(initial.ball?"cup":"ball");
-  const [speed,setSpeed]=useState(defaultSpeed);
+  const [localPoints,setPoints]=useState<Positions>(initial);
+  const [target,setTarget]=useState<Target>(initial.ball || (initialCup && !initial.cup) ? "cup" : "ball");
+  const [localSpeed,setSpeed]=useState(defaultSpeed);
+  const points=linked?.points ?? localPoints;
+  const speed=linked?.speed ?? localSpeed;
   const [relief,setRelief]=useState(true);
   const [view,setView]=useState(home);
   const [warning,warn]=useState("");
@@ -75,13 +78,15 @@ function Editor({grid:g,initialBall,initialCup,onPreview}:GreenExplorerProps & {
   const [answer,setAnswer]=useState<{key:string;read?:Read;message?:string}>();
   const {ball,cup}=points;
   const key=JSON.stringify([points,speed,attempt]);
-  const current=!dragging && answer?.key===key ? answer : undefined;
+  const current=dragging ? undefined : linked ?
+    {read:linked.read,message:linked.readError}
+    : answer?.key===key ? answer : undefined;
   const read=current?.read;
   const [moving,move]=useState<Point|null>(null);
   const animation=useRef(0);
   useEffect(()=>{
     move(null);
-    if(!ball||!cup||dragging) return;
+    if(linked||!ball||!cup||dragging) return;
     return schedule(240,s=>greenRead(g,ball,cup,speed,s),
       result=>setAnswer(result.supported?{key,read:result}:{key,message:"No read · "+result.reason.replaceAll("_"," ")}),
       error=>setAnswer({key,message:String(error)}));
@@ -179,7 +184,7 @@ function Editor({grid:g,initialBall,initialCup,onPreview}:GreenExplorerProps & {
       </select></label>
     </div>
     <div role="status">{warning || current?.message || (distance===null?"Place both markers":distance.toFixed(1)+" m · "+(read?"Practice estimate":"Reading…"))}</div>
-    {current?.message && <button type="button" onClick={()=>retry(n=>n+1)}>Retry</button>}
+    {current?.message && <button type="button" onClick={()=>linked ? linked.retry() : retry(n=>n+1)}>Retry</button>}
     {read && <div className="ge-result">
       <strong>{read.break_direction==="straight"?"Aim straight":"Aim about "+Math.round(read.break_m*100)+" cm "+(read.aim_offset_m>0?"right":"left")+" · breaks "+read.break_direction}</strong>
       <p>Pace like {read.flat_roll_m.toFixed(1)} m on level ground · {read.speed_m_s.toFixed(1)} m/s</p>

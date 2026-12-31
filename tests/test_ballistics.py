@@ -186,3 +186,39 @@ def test_limit_flag_does_not_change_the_path():
     assert flagged["limit_exceeded"] is True
     assert [point["x"] for point in flagged["trajectory"]] == original
     assert any("full integration" in warning for warning in flagged["warnings"])
+
+
+def test_driver_rolls_more_than_short_irons_on_fairway():
+    driver = _shot(74.0, launch_angle_deg=11.0, spin_rpm=2400.0)
+    seven_iron = _shot(54.0, launch_angle_deg=17.0, spin_rpm=6800.0)
+    pitching_wedge = _shot(46.0, launch_angle_deg=24.0, spin_rpm=9200.0)
+    assert driver["roll_m"] > seven_iron["roll_m"] > pitching_wedge["roll_m"]
+
+
+def test_short_irons_stick_more_than_long_iron_on_green():
+    def green(_x: float, _z: float) -> str:
+        return "green"
+
+    four_iron = _shot(61.0, launch_angle_deg=12.0, spin_rpm=4500.0, surface_class_resolver=green, green_stimp_ft=10.0)
+    seven_iron = _shot(54.0, launch_angle_deg=17.0, spin_rpm=6800.0, surface_class_resolver=green, green_stimp_ft=10.0)
+    pitching_wedge = _shot(46.0, launch_angle_deg=24.0, spin_rpm=9200.0, surface_class_resolver=green, green_stimp_ft=10.0)
+    assert four_iron["roll_m"] > seven_iron["roll_m"] > pitching_wedge["roll_m"]
+    assert pitching_wedge["roll_m"] < 3.0
+
+
+def test_faster_green_stimp_increases_rollout():
+    def green(_x: float, _z: float) -> str:
+        return "green"
+
+    slow = _shot(54.0, launch_angle_deg=17.0, spin_rpm=6800.0, surface_class_resolver=green, green_stimp_ft=8.0)
+    firm = _shot(54.0, launch_angle_deg=17.0, spin_rpm=6800.0, surface_class_resolver=green, green_stimp_ft=13.0)
+    assert firm["roll_m"] > slow["roll_m"]
+    assert firm["green_stimp_ft"] == 13.0
+    assert slow["green_stimp_ft"] == 8.0
+
+
+def test_roll_metadata_and_curved_roll_samples_are_recorded():
+    shot = _shot(74.0, launch_angle_deg=11.0, spin_rpm=2400.0)
+    assert shot["roll_m"] == pytest.approx(shot["total_m"] - shot["carry_m"], abs=0.05)
+    assert shot["roll_start_t"] is not None
+    assert shot["roll_start_t"] <= shot["trajectory"][-1]["t"]

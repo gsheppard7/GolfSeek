@@ -51,10 +51,13 @@ describe("TopBar", () => {
   it("marks the active tool and switches to the other one", () => {
     const props = topBar();
     const html = renderToStaticMarkup(createElement(TopBar, props));
+    expect(html).toContain('<button type="button" aria-pressed="false">Caddie</button>');
     expect(html).toContain('<button type="button" aria-pressed="true">Hole Planner</button>');
     expect(html).toContain('<button type="button" aria-pressed="false">Shot Simulator</button>');
     click(TopBar(props), (item) => item.children === "Shot Simulator");
     expect(props.onMode).toHaveBeenCalledWith("shot");
+    click(TopBar(props), (item) => item.children === "Caddie");
+    expect(props.onMode).toHaveBeenCalledWith("oncourse");
   });
 
   it("makes the brand a button only when there is a home to open", () => {

@@ -1,3 +1,4 @@
+import type { Replay } from "../courseReplay";
 import { CaddieMap } from "../CaddieMap.jsx";
 import { openingFor, roundOpening } from "../caddieMap";
 import { matchesPlayer } from "../entry/appView";
@@ -93,7 +94,7 @@ export function HolePlannerPanel({
   windFrom,
   online,
   onSelectHole,
-  onScene,
+  onScene, onReplay,
   onOptimalZones,
   onFit,
   savedStrategies,
@@ -108,6 +109,7 @@ export function HolePlannerPanel({
   windFrom: string;
   online: boolean;
   onSelectHole: (h: number) => void;
+  onReplay: (replay:Replay)=>void;
   onScene: (scene: PlanScene | null) => void;
   onOptimalZones: (zones: OptimalZonesResponse | null) => void;
   onFit: () => void;
@@ -512,6 +514,13 @@ export function HolePlannerPanel({
     onScene(null);
     change();
   }
+  function replayTrial(side:number, index:number) {
+    if (!result) return;
+    const option = result.plans[side];
+    jumpToTrial(side,index);
+    onReplay({title:option.label+" · Trial "+(index+1),strokes:option.trials[index].shots,fullHole:true});
+  }
+  const recommended = result?.recommended.key === "plan_a" ? 0 : 1;
   const activeTrial = result ? result.plans[side].trials[trialIds[side]] : null;
 
   function renderClubSequence(
@@ -625,6 +634,10 @@ export function HolePlannerPanel({
             <div className="verdict">
               <div className="kicker">Recommended · {result.recommended.label}</div>
               <strong>{result.recommended.name}</strong>
+              <button type="button" className="primary"
+                onClick={()=>replayTrial(recommended,result.plans[recommended].selected)}>
+                ▶ Replay recommended hole in 3D
+              </button>
               <div className="gs-lead">
                 <b className="gs-num">{result.recommended.mean?.toFixed(2) ?? "—"}</b>
                 <span>Expected score{result.par ? ` · par ${result.par}` : ""}</span>
@@ -877,6 +890,13 @@ export function HolePlannerPanel({
 
               {activeTrial && (
                 <div className="trial">
+                  <button type="button" disabled={!activeTrial.shots.length} onClick={()=>replayTrial(side,trialIds[side])}>
+                    ▶ Replay trial in 3D
+                  </button>
+                  {!!activeTrial.shots[shotIndex]?.shot.trajectory?.length && <button type="button"
+                    onClick={()=>onReplay({title:"Shot "+(shotIndex+1),fullHole:false,strokes:[activeTrial.shots[shotIndex]]})}>
+                    ▶ Replay shot {shotIndex+1} in 3D
+                  </button>}
                   {activeTrial.shots.map((s, j) => (
                     <button
                       key={j}

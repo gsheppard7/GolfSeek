@@ -126,13 +126,49 @@ export const EYE_HEIGHT_M = 1.7;
 
 export type CameraView =
   | { mode: "orbit" }
-  | { mode: "eye"; x: number; z: number; groundY: number; aimDegFromEast: number }
+  | {
+      mode: "eye";
+      x: number;
+      z: number;
+      groundY: number;
+      aimDegFromEast: number;
+      targetX?: number;
+      targetZ?: number;
+      targetY?: number;
+      pinX?: number;
+      pinZ?: number;
+      pinY?: number;
+      label?: string;
+      clubLabel?: string;
+      aimText?: string;
+      distanceYd?: number;
+      eyeHeightM?: number;
+      snapSeq?: number;
+    }
   | { mode: "isometric"; x: number; z: number }
   | { mode: "replay"; points: { x: number; y: number; z: number }[] };
 
 export type CameraAction =
   | { type: "orbit" }
-  | { type: "eye"; x: number; z: number; groundY: number; aimDegFromEast: number }
+  | {
+      type: "eye";
+      x: number;
+      z: number;
+      groundY: number;
+      aimDegFromEast: number;
+      targetX?: number;
+      targetZ?: number;
+      targetY?: number;
+      pinX?: number;
+      pinZ?: number;
+      pinY?: number;
+      label?: string;
+      clubLabel?: string;
+      aimText?: string;
+      distanceYd?: number;
+      eyeHeightM?: number;
+      snapSeq?: number;
+    }
   | { type: "isometric"; x: number; z: number }
   | { type: "replay"; points: { x: number; y: number; z: number }[] };
 
@@ -158,6 +194,18 @@ export function reduceCameraCommand(current: CameraView, action: CameraAction): 
           z: action.z,
           groundY: action.groundY,
           aimDegFromEast: action.aimDegFromEast,
+          ...(action.targetX != null ? { targetX: action.targetX } : {}),
+          ...(action.targetZ != null ? { targetZ: action.targetZ } : {}),
+          ...(action.targetY != null ? { targetY: action.targetY } : {}),
+          ...(action.pinX != null ? { pinX: action.pinX } : {}),
+          ...(action.pinZ != null ? { pinZ: action.pinZ } : {}),
+          ...(action.pinY != null ? { pinY: action.pinY } : {}),
+          ...(action.label ? { label: action.label } : {}),
+          ...(action.clubLabel ? { clubLabel: action.clubLabel } : {}),
+          ...(action.aimText ? { aimText: action.aimText } : {}),
+          ...(action.distanceYd != null ? { distanceYd: action.distanceYd } : {}),
+          ...(action.eyeHeightM != null ? { eyeHeightM: action.eyeHeightM } : {}),
+          ...(action.snapSeq != null ? { snapSeq: action.snapSeq } : {}),
         },
         leftNonOrbitMode: false,
       };

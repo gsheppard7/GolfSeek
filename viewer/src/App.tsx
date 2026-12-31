@@ -1,3 +1,6 @@
+import { useCourseStudio } from "./useCourseStudio";
+import { GreenLink, GreenMenu, StudioControls } from "./CourseStudio";
+import { finish, type Replay } from "./courseReplay";
 import { GreenExplorer } from "./GreenExplorer.jsx";
 import { greenBookPoint } from "./roundGreenBook";
 import { CaddieMap, CaddieControls, type CaddieControlsProps } from "./CaddieMap.jsx";
@@ -17,6 +20,8 @@ import {
 import { ShotProfile, SurfaceBar } from "./OutcomePanel";
 import type { PlanBall, PlanMode, PlanScene } from "./modes/PlanPanel";
 import { HolePlannerPanel } from "./modes/HolePlannerPanel";
+import { FirstPersonHud } from "./FirstPersonAimpoint";
+import { OnCoursePanel } from "./modes/OnCoursePanel";
 import { ShotSimulatorPanel } from "./modes/ShotSimulatorPanel";
 import { ProfilesModal } from "./shell/ProfilesModal";
 import {
@@ -32,7 +37,6 @@ import * as THREE from "three";
 import { RoundPanel } from "./RoundPanel";
 import {
   boundsFromSurfacePolygons,
-  buildReplayCameraPoints,
   formatCameraModeNote,
   formatHoleNotOnMapNote,
   reduceCameraCommand,
@@ -297,7 +301,7 @@ export function App() {
   const [found, setFound] = useState<Sample | null>(null);
   const [zone, setZone] = useState(0);
   const [hover, setHover] = useState<XY | null>(null);
-  const [replayShot, setReplayShot] = useState<HoleShotResult | null>(null);
+  const [replay, setReplay] = useState<Replay | null>(null);
   const [showDots, setShowDots] = useState(true);
   const [draft, setDraft] = useState(initialCourse);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -371,6 +375,11 @@ export function App() {
   const [shotPickMode, setShotPickMode] = useState<"ball" | "target">("ball");
   const [shotOverlay, setShotOverlay] = useState<ShotBrowserOverlay | null>(null);
   const [shotCloud, setShotCloud] = useState<HoleShotCloud | null>(null);
+  const [oncourseBall, setOncourseBall] = useState<Sample | null>(null);
+  const [oncourseEnd, setOncourseEnd] = useState<Sample | null>(null);
+  const [oncoursePickMode, setOncoursePickMode] = useState<"ball" | "end">("ball");
+  const [oncourseStimp, setOncourseStimp] = useState(10);
+  const [povPickBall, setPovPickBall] = useState(false);
   const [optimalZones, setOptimalZones] = useState<OptimalZonesResponse | null>(null);
   const [developerMode, setDeveloperMode] = useState(() => new URLSearchParams(window.location.search).has("dev"));
   const [teeSetId, setTeeSetId] = useState("double_diamond");
@@ -397,6 +406,7 @@ export function App() {
   const [overlayOpacity, setOverlayOpacity] = useState(0.42);
   const [comparisons, setComparisons] = useState<{ label: string; shot: PlayedShot }[]>([]);
   const [strategyResult, setStrategyResult] = useState<Awaited<ReturnType<typeof requestStrategy>> | null>(null);
+  const [greenZoom, setGreenZoom] = useState(false);
   const [practice, setPractice] = useState(false);
   const [briefingChoice, setBriefingChoice] = useState<SimulationCard | null>(null);
   const [alternative, setAlternative] = useState<SimulationCard | null>(null);
@@ -465,6 +475,7 @@ export function App() {
   }
 
   function resetMapView() {
+    setGreenZoom(false);
     setOrbitHoleBounds(null);
     setCameraView({ mode: "orbit" });
     setOrbitFrameSeq((seq) => seq + 1);
@@ -472,6 +483,7 @@ export function App() {
   }
 
   function applyHoleOverlaySelection(next: HoleOverlaySelection, advancing = false) {
+    setGreenZoom(false);
     if (!advancing && appMode === "rounds" && busy) {
       stopRequest();
       setRoundStatus("Round canceled.");
@@ -483,6 +495,7 @@ export function App() {
       setGreenReadError(null);
       setFireShotError(null);
       setPractice(false);
+      setReplay(null);
       setPlan(null);
       setPlanBall(null);
       setRoundReview(null);
@@ -505,6 +518,9 @@ export function App() {
       setShotPickMode("ball");
       setShotOverlay(null);
       setShotCloud(null);
+      setOncourseBall(null);
+      setOncourseEnd(null);
+      setOncoursePickMode("ball");
     }
     setView((current) => followHole(current, next));
     setSwitcher(false);
@@ -668,6 +684,7 @@ export function App() {
     setRoundStatus(null);
     setPlayedCloud(null);
     setPlayedShot(null);
+    setReplay(null);
     setPlan(null);
     setShotOverlay(null);
     setShotCloud(null);
@@ -680,37 +697,6 @@ export function App() {
     window.addEventListener("resize", reframe);
     return () => window.removeEventListener("resize", reframe);
   }, []);
-  const shortcuts = mapShortcutsActive(view, profilesOpen || spot != null || practice);
-  useEffect(() => {
-    if (!loaded || !shortcuts) return;
-    function onKeyDown(event: KeyboardEvent) {
-      const effect = mapKeyboardEffect(event.key, document.activeElement);
-      if (effect.type === "none") return;
-      event.preventDefault();
-      switch (effect.type) {
-        case "resetView":
-          resetMapView();
-          break;
-        case "orbit":
-          setCameraView((view) => reduceCameraCommand(view, { type: "orbit" }).view);
-          setLastAction({ kind: "camera_changed", detail: "orbit" });
-          break;
-        case "pan":
-        case "zoom":
-        case "rotate":
-          setCameraView((view) => reduceCameraCommand(view, { type: "orbit" }).view);
-          setOrbitNudge(effect);
-          setOrbitNudgeSeq((seq) => seq + 1);
-          setLastAction({ kind: "camera_changed", detail: "keyboard" });
-          break;
-        default:
-          break;
-      }
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [loaded, shortcuts]);
-
   // A view change removes the control that caused it. Move focus on instead of losing it.
   // The briefing does this itself, because it also swaps between its picker and card.
   const lastScreen = useRef(view.screen);
@@ -829,6 +815,7 @@ export function App() {
 
   const featureSummary = useMemo(() => summarizeFeatures(featurePolygons), [featurePolygons]);
   function fitHole() {
+    setGreenZoom(false);
     if (!loaded || typeof selectedHole !== "number") return;
     const bounds = boundsFromSurfacePolygons(filterSurfacePolygonsForHoleView(featurePolygons, selectedHole));
     if (bounds) {
@@ -842,6 +829,7 @@ export function App() {
   }, [loaded]);
 
   function focusPoints(points: XY[], pad = 6) {
+    setGreenZoom(false);
     if (!loaded || !points.length) return;
     const xs = points.map((p) => p.x),
       zs = points.map((p) => p.z);
@@ -1335,6 +1323,7 @@ export function App() {
     setAimPoint(pinSample);
   }, [customAim, pinSample, keepFinderAim]);
 
+  const oncourse = appMode === "oncourse";
   const planning = appMode === "plan";
   const shooting = appMode === "shot";
   const autoShot = planning && planMode === "shot";
@@ -1344,17 +1333,77 @@ export function App() {
     optimalZones,
   });
   const pickedZone = zoneView?.zones.find((item) => item.id === zoneView.selected);
-  const showRoundMarkers = !planning && !shooting && !roundReviewLine && !caddieReviewStep;
+  const showRoundMarkers = !oncourse && !planning && !shooting && !roundReviewLine && !caddieReviewStep;
   const planStep = planning && plan ? plan.trials[plan.side].shots[plan.index] : null;
   const viewShot = planning
     ? (planStep?.shot ?? null)
-    : shooting
+    : shooting || oncourse
       ? (shotOverlay?.idealShot ?? shotCloud?.highlight ?? null)
       : finder
         ? null
         : appMode === "shotlab"
           ? drawnShot
           : focusedShot;
+  const trial = planning && plan ? plan.trials[plan.side] : null;
+  const shotSeed = finish(trial ? trial.shots.at(-1)?.shot : viewShot);
+  const greenBall = shotSeed ?? greenBookPoint(shooting ? shotBall : planning ? planBall?.point : startPoint);
+  const studio = useCourseStudio({
+    manifest, book:practice, hole:selectedHole, online:!!playServerOk && view.screen!=="landing",
+    ball:greenBall,
+    cup:greenBookPoint(pinSample), replay,
+  });
+  const shortcuts = mapShortcutsActive(view, profilesOpen || spot != null || practice || studio.focused);
+  useEffect(() => {
+    if (!loaded || !shortcuts) return;
+    function onKeyDown(event: KeyboardEvent) {
+      const effect = mapKeyboardEffect(event.key, document.activeElement);
+      if (effect.type === "none") return;
+      event.preventDefault();
+      switch (effect.type) {
+        case "resetView":
+          resetMapView();
+          break;
+        case "orbit":
+          setCameraView((view) => reduceCameraCommand(view, { type: "orbit" }).view);
+          setLastAction({ kind: "camera_changed", detail: "orbit" });
+          break;
+        case "pan":
+        case "zoom":
+        case "rotate":
+          setCameraView((view) => reduceCameraCommand(view, { type: "orbit" }).view);
+          setOrbitNudge(effect);
+          setOrbitNudgeSeq((seq) => seq + 1);
+          setLastAction({ kind: "camera_changed", detail: "keyboard" });
+          break;
+        default:
+          break;
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [loaded, shortcuts]);
+
+
+  function zoomGreen() {
+    if (!studio.bounds) return;
+    const {x,z,size}=studio.bounds;
+    focusPoints([{x,z},{x:x+size,z:z+size}],1);
+    setGreenZoom(true);
+    studio.setMenu(false);
+  }
+
+  function playReplay(next:Replay) {
+    studio.begin();
+    setSwitcher(false);
+    setReplay(next);
+  }
+  function playShot(shot:HoleShotResult,club="") {
+    playReplay({title:"Single shot",fullHole:false,strokes:[{shot,club,phase:"Shot"}]});
+  }
+  function exitStudio() {
+    setReplay(null);
+    studio.close();
+  }
   const viewCloud = planning
     ? (plan?.cloud ?? null)
     : shooting
@@ -1377,7 +1426,6 @@ export function App() {
     setZone(0);
   }, [viewCloud]);
   useEffect(() => {
-    setReplayShot(null);
     setHover(null);
   }, [viewShot, appMode]);
   function selectArea(i: number) {
@@ -1440,6 +1488,207 @@ export function App() {
     } finally {
       setPendingKey("");
     }
+  }
+
+  function toggleToolbarPov() {
+    if (cameraView.mode === "eye") {
+      setCameraView({ mode: "orbit" });
+      fitHole();
+      return;
+    }
+    if (!loaded || typeof selectedHole !== "number") return;
+    if (shotOverlay?.clubs.length) {
+      const opt = shotOverlay.clubs.find((c) => c.isOptimal) ?? shotOverlay.clubs[0];
+      openFirstPersonPov({
+        startX: shotOverlay.start.x,
+        startZ: shotOverlay.start.z,
+        targetX: opt.aim.x,
+        targetZ: opt.aim.z,
+        pinX: pinSample?.xEast,
+        pinZ: pinSample?.zSouth,
+        clubLabel: opt.label,
+        aimText: "Aimpoint",
+        distanceYd: Math.round(Math.hypot(opt.aim.x - shotOverlay.start.x, opt.aim.z - shotOverlay.start.z) / 0.9144),
+      });
+      return;
+    }
+    if (planStep?.shot) {
+      const start = planStep.shot.start;
+      const aim = planStep.decision?.aim ?? plan?.aims[plan.side]?.target ?? planStep.shot.rest;
+      const tx = "x" in aim ? aim.x : aim.local_x_m;
+      const tz = "z" in aim ? aim.z : aim.local_z_m;
+      openFirstPersonPov({
+        startX: start.local_x_m,
+        startZ: start.local_z_m,
+        targetX: tx,
+        targetZ: tz,
+        pinX: pinSample?.xEast,
+        pinZ: pinSample?.zSouth,
+        clubLabel: planStep.club,
+        aimText: "Planned aim",
+        distanceYd: Math.round(Math.hypot(tx - start.local_x_m, tz - start.local_z_m) / 0.9144),
+      });
+      return;
+    }
+    const ballPt = oncourseBall ?? shotBall ?? startPoint;
+    if (ballPt && pinSample) {
+      const targetPt = (shotTargetMode === "custom" && shotTarget) ? shotTarget : pinSample;
+      openFirstPersonPov({
+        startX: ballPt.xEast,
+        startZ: ballPt.zSouth,
+        targetX: targetPt.xEast,
+        targetZ: targetPt.zSouth,
+        pinX: pinSample.xEast,
+        pinZ: pinSample.zSouth,
+        clubLabel: `Hole ${selectedHole}`,
+        aimText: targetPt === pinSample ? "Toward pin" : "Aimpoint",
+        distanceYd: Math.round(Math.hypot(targetPt.xEast - ballPt.xEast, targetPt.zSouth - ballPt.zSouth) / 0.9144),
+      });
+      return;
+    }
+    if (storedTeeShot) {
+      const attempt = loadStoredTeeShotAttempt(
+        selectedHole,
+        storedTeeShot,
+        loaded.manifest,
+        loaded.elevation,
+        loaded.mask,
+      );
+      if (attempt.kind === "ok") {
+        const tgt = pinSample ?? attempt.aim;
+        openFirstPersonPov({
+          startX: attempt.start.xEast,
+          startZ: attempt.start.zSouth,
+          targetX: tgt.xEast,
+          targetZ: tgt.zSouth,
+          pinX: pinSample?.xEast,
+          pinZ: pinSample?.zSouth,
+          clubLabel: `Hole ${selectedHole} tee`,
+          aimText: pinSample ? "Tee view to pin" : "Tee view",
+          distanceYd: Math.round(Math.hypot(tgt.xEast - attempt.start.xEast, tgt.zSouth - attempt.start.zSouth) / 0.9144),
+        });
+      }
+    }
+  }
+
+  // Keep First-Person POV snapped to whichever ball/shot is currently selected.
+  useEffect(() => {
+    if (cameraView.mode !== "eye" || !loaded || typeof selectedHole !== "number") return;
+    if (shotOverlay?.clubs.length) {
+      const opt = shotOverlay.clubs.find((c) => c.isOptimal) ?? shotOverlay.clubs[0];
+      const next = {
+        startX: shotOverlay.start.x,
+        startZ: shotOverlay.start.z,
+        targetX: opt.aim.x,
+        targetZ: opt.aim.z,
+        pinX: pinSample?.xEast,
+        pinZ: pinSample?.zSouth,
+        clubLabel: opt.label,
+        aimText: "Aimpoint",
+        distanceYd: Math.round(Math.hypot(opt.aim.x - shotOverlay.start.x, opt.aim.z - shotOverlay.start.z) / 0.9144),
+      };
+      if (
+        Math.hypot(cameraView.x - next.startX, cameraView.z - next.startZ) > 0.5 ||
+        Math.hypot((cameraView.targetX ?? 0) - next.targetX, (cameraView.targetZ ?? 0) - next.targetZ) > 0.5
+      ) {
+        const groundY = localGroundYOffset(loaded.manifest, loaded.elevation, loaded.mask, next.startX, next.startZ);
+        const targetY = localGroundYOffset(loaded.manifest, loaded.elevation, loaded.mask, next.targetX, next.targetZ);
+        const pinY =
+          next.pinX != null && next.pinZ != null
+            ? localGroundYOffset(loaded.manifest, loaded.elevation, loaded.mask, next.pinX, next.pinZ)
+            : undefined;
+        setCameraView((cur) =>
+          cur.mode === "eye"
+            ? {
+                ...cur,
+                x: next.startX,
+                z: next.startZ,
+                groundY,
+                aimDegFromEast: (Math.atan2(next.targetZ - next.startZ, next.targetX - next.startX) * 180) / Math.PI,
+                targetX: next.targetX,
+                targetZ: next.targetZ,
+                targetY,
+                pinX: next.pinX,
+                pinZ: next.pinZ,
+                pinY,
+                clubLabel: next.clubLabel,
+                aimText: next.aimText,
+                distanceYd: next.distanceYd,
+              }
+            : cur,
+        );
+      }
+      return;
+    }
+    if (planStep?.shot) {
+      const start = planStep.shot.start;
+      const aim = planStep.decision?.aim ?? plan?.aims[plan.side]?.target ?? planStep.shot.rest;
+      const tx = "x" in aim ? aim.x : aim.local_x_m;
+      const tz = "z" in aim ? aim.z : aim.local_z_m;
+      if (
+        Math.hypot(cameraView.x - start.local_x_m, cameraView.z - start.local_z_m) > 0.5 ||
+        Math.hypot((cameraView.targetX ?? 0) - tx, (cameraView.targetZ ?? 0) - tz) > 0.5
+      ) {
+        const groundY = localGroundYOffset(loaded.manifest, loaded.elevation, loaded.mask, start.local_x_m, start.local_z_m);
+        const targetY = localGroundYOffset(loaded.manifest, loaded.elevation, loaded.mask, tx, tz);
+        setCameraView((cur) =>
+          cur.mode === "eye"
+            ? {
+                ...cur,
+                x: start.local_x_m,
+                z: start.local_z_m,
+                groundY,
+                aimDegFromEast: (Math.atan2(tz - start.local_z_m, tx - start.local_x_m) * 180) / Math.PI,
+                targetX: tx,
+                targetZ: tz,
+                targetY,
+                clubLabel: planStep.club,
+                aimText: "Planned aim",
+                distanceYd: Math.round(Math.hypot(tx - start.local_x_m, tz - start.local_z_m) / 0.9144),
+              }
+            : cur,
+        );
+      }
+    }
+  }, [cameraView.mode, shotOverlay, planStep, loaded, selectedHole, pinSample]);
+
+  function openFirstPersonPov(opts: {
+    startX: number;
+    startZ: number;
+    targetX: number;
+    targetZ: number;
+    pinX?: number;
+    pinZ?: number;
+    clubLabel: string;
+    aimText: string;
+    distanceYd: number;
+  }) {
+    if (!loaded) return;
+    const groundY = localGroundYOffset(loaded.manifest, loaded.elevation, loaded.mask, opts.startX, opts.startZ);
+    const targetY = localGroundYOffset(loaded.manifest, loaded.elevation, loaded.mask, opts.targetX, opts.targetZ);
+    const pinY =
+      opts.pinX != null && opts.pinZ != null
+        ? localGroundYOffset(loaded.manifest, loaded.elevation, loaded.mask, opts.pinX, opts.pinZ)
+        : undefined;
+    const aimDeg = (Math.atan2(opts.targetZ - opts.startZ, opts.targetX - opts.startX) * 180) / Math.PI;
+    if (window.innerWidth <= 800) setDrawerCollapsed(true);
+    setCameraView({
+      mode: "eye",
+      x: opts.startX,
+      z: opts.startZ,
+      groundY,
+      aimDegFromEast: aimDeg,
+      targetX: opts.targetX,
+      targetZ: opts.targetZ,
+      targetY,
+      pinX: opts.pinX,
+      pinZ: opts.pinZ,
+      pinY,
+      clubLabel: opts.clubLabel,
+      aimText: opts.aimText,
+      distanceYd: opts.distanceYd,
+      snapSeq: Date.now(),
+    });
   }
 
   function showIsometric() {
@@ -1580,6 +1829,7 @@ export function App() {
   }
 
   function resetTools(mode: AppMode) {
+    setGreenZoom(false);
     setPractice(false);
     if (appMode === "rounds" && busy) setRoundStatus("Round canceled.");
     setZone(0);
@@ -1662,7 +1912,7 @@ export function App() {
 
   return (
     <div
-      className={`${appLayoutClassName(inTools && drawerCollapsed)}${developerMode ? " app--dev" : ""}${onLanding ? " app--landing" : ""}`}
+      className={`${appLayoutClassName(inTools && drawerCollapsed)}${developerMode ? " app--dev" : ""}${onLanding ? " app--landing" : ""}${studio.focused ? " cs-focused" : ""}`}
     >
       <TopBar
         courseName={manifest?.course_name || courseId}
@@ -1786,16 +2036,85 @@ export function App() {
         notice={notice}
       >
         {typeof selectedHole === "number" && (planning || shooting || appMode === "rounds" || appMode === "caddie" || appMode === "shotlab") &&
-          (practice ? <GreenExplorer courseId={courseId} hole={selectedHole}
-            initialBall={greenBookPoint(shooting ? shotBall : planning ? null : startPoint)}
-            initialCup={greenBookPoint(pinSample)} onClose={() => setPractice(false)}/>
-            : <button type="button" className="ge-open" disabled={busy} onClick={() => setPractice(true)}>Explore practice green</button>)}
+          <>
+          <GreenLink s={studio} disabled={busy} book={practice} toggleBook={()=>{setPractice(true);zoomGreen()}}/>
+          {practice && studio.grid && !replay && <GreenExplorer courseId={courseId} hole={selectedHole}
+            key={JSON.stringify([selectedHole,greenBall,greenBookPoint(pinSample)])}
+            linked={{grid:studio.grid,points:studio.points,speed:studio.options.stimp,read:studio.read,readError:studio.readError,retry:studio.retry}}
+            onPreview={studio.preview}
+            initialBall={greenBall}
+            initialCup={greenBookPoint(pinSample)} onClose={() => {setPractice(false);fitHole()}}/>
+          }</>}
         {(planning || shooting || appMode === "rounds" || appMode === "caddie") && <CaddieControls {...conditions}/>}
         {decision && <CaddieMap opening={decision} clubs={playerClubs} onFocus={focusPoints} onSelect={setAlternative}/>}
         {previewingAlternative && <small>Alternative preview. Return to the recommendation to play its simulated rest.</small>}
+        {oncourse &&
+          (typeof selectedHole === "number" && playerClubs.length ? (
+            <OnCoursePanel
+              hole={selectedHole}
+              par={selectedScorecard?.par || null}
+              totalHoles={scorecard?.holes?.length || 18}
+              playerId={profileId}
+              playerName={playerName}
+              clubs={playerClubs}
+              ranges={clubRangeBag()}
+              miss={golferMiss}
+              wind={windSpeed}
+              windFrom={windFrom}
+              onWind={setWindSpeed}
+              onWindFrom={setWindFrom}
+              greenStimp={oncourseStimp}
+              onGreenStimp={(v) => {
+                setOncourseStimp(v);
+                studio.update({ stimp: v });
+              }}
+              online={!!playServerOk}
+              mapBall={oncourseBall}
+              mapEnd={oncourseEnd}
+              pickMode={oncoursePickMode}
+              onPickMode={setOncoursePickMode}
+              onSelectHole={(h) => applyHoleOverlaySelection(h)}
+              onOverlay={setShotOverlay}
+              onOptimalZones={setOptimalZones}
+              onReplay={playShot}
+              onPov={openFirstPersonPov}
+              onOpenGreen={() => {
+                if (studio.grid) studio.openGreen();
+                else {
+                  setPractice(true);
+                  zoomGreen();
+                }
+              }}
+              onClearMapPoints={() => {
+                setOncourseBall(null);
+                setOncourseEnd(null);
+                setOncoursePickMode("ball");
+              }}
+              onProfileUpdated={() => {
+                fetch(`/api/profiles/${encodeURIComponent(profileId)}`)
+                  .then((r) => (r.ok ? r.json() : null))
+                  .then((p: FullProfile | null) => {
+                    if (!p || p.id !== activeProfile.current) return;
+                    setPlayerName(p.name);
+                    setPlayerClubs(p.clubs || []);
+                    if (p.miss) {
+                      setGolferMiss({
+                        lateral_bias_yd: p.miss.lateral_bias_yd ?? 0,
+                        distance_bias_yd: p.miss.distance_bias_yd ?? 0,
+                        execution_rate: p.miss.execution_rate ?? 0.7,
+                      });
+                    }
+                  })
+                  .catch(() => {});
+              }}
+            />
+          ) : (
+            <p>Choose a mapped hole and connect its shot server to use Caddie.</p>
+          ))}
         {planning &&
           (typeof selectedHole === "number" && playerClubs.length ? (
             <HolePlannerPanel
+              onReplay={playReplay}
               key={contextKey}
               courseId={courseId}
               preference={preference}
@@ -1828,11 +2147,15 @@ export function App() {
         {shooting &&
           (typeof selectedHole === "number" && playerClubs.length ? (
             <ShotSimulatorPanel
+              onReplay={playShot}
+              onPov={openFirstPersonPov}
+              preview={shotCloud?.highlight}
               key={contextKey}
               hole={selectedHole}
               par={selectedScorecard?.par || null}
               playerId={profileId}
               playerName={playerName}
+              clubs={playerClubs}
               ball={shotBall}
               target={shotTargetMode === "pin" ? pinSample : shotTarget}
               targetMode={shotTargetMode}
@@ -1909,8 +2232,7 @@ export function App() {
             onCancel={stopRequest}
             onReplay={() => {
               if (!loaded || !playedShot) return;
-              const points = buildReplayCameraPoints(loaded.manifest, loaded.elevation, loaded.mask, playedShot);
-              setCameraView({ mode: "replay", points });
+              playShot(playedShot);
             }}
             onBehind={showBehindBall}
             onIsometric={showIsometric}
@@ -2492,7 +2814,7 @@ export function App() {
                           setRoundShots(payload.shots);
                           setPlayedShot(null);
                           setPlayedCloud(null);
-                          setReplayShot(null);
+                          setReplay(null);
                         })
                         .catch((reason: unknown) =>
                           !signal.aborted && setRoundMessage(reason instanceof Error ? reason.message : String(reason)),
@@ -2546,13 +2868,7 @@ export function App() {
                     }}
                     onReplay={() => {
                       if (shouldIgnoreReplayClick(roundActionState) || !loaded || !playedShot) return;
-                      const points = buildReplayCameraPoints(
-                        loaded.manifest,
-                        loaded.elevation,
-                        loaded.mask,
-                        playedShot,
-                      );
-                      setCameraView((view) => reduceCameraView(view, { type: "replay", points }));
+                      playShot(playedShot);
                       setLastAction({ kind: "camera_changed", detail: "replay" });
                     }}
                     onUseTeeShot={useStoredTeeShotForRound}
@@ -2661,11 +2977,35 @@ export function App() {
                 title="Choose hole"
                 aria-expanded={switcher}
                 aria-controls="map-hole-switcher"
-                onClick={() => setSwitcher(!switcher)}
+                onClick={() => {studio.setMenu(false);setSwitcher(!switcher)}}
               >
                 <span className="sr-only">Choose hole, now </span>#{selectedHole}
                 <Icon name="chevron" />
               </button>
+              {typeof selectedHole==="number" && <button type="button" aria-expanded={studio.menu}
+                aria-pressed={studio.menu} onClick={()=>{
+                  setSwitcher(false); studio.setMenu(!studio.menu);
+                  if (window.innerWidth<=800 && !drawerCollapsed) {
+                    setDrawerCollapsed(true);
+                    setOrbitFrameSeq(n=>n+1);
+                  }
+                }}><Icon name="flag"/> Green</button>}
+              {typeof selectedHole==="number" && (
+                <button
+                  type="button"
+                  aria-pressed={cameraView.mode === "eye"}
+                  title="First-person eye-level view with aimpoint"
+                  onClick={() => {
+                    setSwitcher(false);
+                    studio.setMenu(false);
+                    toggleToolbarPov();
+                  }}
+                >
+                  <Icon name="eye" /> POV
+                </button>
+              )}
+              {!!viewShot?.trajectory?.length && !viewShot.endpointOnly && <MapButton icon="play" label="Replay in 3D"
+                onClick={()=>playShot(viewShot,planStep?.club)}/>}
               <MapButton icon="fit" label="Fit hole" onClick={fitHole} />
               <MapButton
                 icon={topDown ? "cube" : "plan"}
@@ -2704,15 +3044,33 @@ export function App() {
               {viewCloud && (
                 <MapButton icon="dots" label="Dots" pressed={showDots} onClick={() => setShowDots(!showDots)} />
               )}
-              {!!viewShot?.trajectory?.length && (
-                <MapButton
-                  icon={replayShot ? "stop" : "play"}
-                  label={replayShot ? "Stop" : "Replay"}
-                  onClick={() => setReplayShot(replayShot ? null : viewShot)}
-                />
-              )}
             </div>
-            {zoneView && (
+            <GreenMenu s={studio} zoom={zoomGreen}/>
+            {greenZoom && !studio.menu && !studio.focused && !switcher &&
+              <div className="map-key"><button onClick={fitHole}>← Full hole</button>
+                <button onClick={studio.openGreen} disabled={!studio.grid}>3D putting</button>
+              </div>}
+            {studio.focused && <StudioControls s={studio} name={loaded.manifest.course_name ?? courseId}
+              hole={selectedHole} exit={exitStudio} practice={()=>{studio.openGreen();setReplay(null)}}/>}
+            {!studio.focused && cameraView.mode === "eye" && (
+              <FirstPersonHud
+                eye={cameraView}
+                pickBall={povPickBall}
+                onTogglePickBall={() => setPovPickBall((v) => !v)}
+                onHeight={(meters) =>
+                  setCameraView((cur) => (cur.mode === "eye" ? { ...cur, eyeHeightM: meters } : cur))
+                }
+                onSnap={() =>
+                  setCameraView((cur) => (cur.mode === "eye" ? { ...cur, snapSeq: Date.now() } : cur))
+                }
+                onExit={() => {
+                  setPovPickBall(false);
+                  setCameraView({ mode: "orbit" });
+                  fitHole();
+                }}
+              />
+            )}
+            {!greenZoom && zoneView && (
               <div className="map-key zone-key">
                 <div>
                   <span>
@@ -2732,10 +3090,10 @@ export function App() {
                 </small>
               </div>
             )}
-            {autoShot && !plan && (
+            {!greenZoom && autoShot && !plan && (
               <div className="map-key"><span>{planBall ? "Tap to move the ball" : "Tap the map to place your ball"}</span></div>
             )}
-            {planning && plan && !autoShot && (
+            {!greenZoom && planning && plan && !autoShot && (
               <div className={planStep?.decision ? "map-key auto-tee-key" : "map-key"}>
                 {plan.trials.map((t, i) => (
                   <button
@@ -2749,7 +3107,7 @@ export function App() {
                 ))}
               </div>
             )}
-            {finder && !areas.length && (
+            {!greenZoom && finder && !areas.length && (
               <div className="map-key">
                 <span>
                   {pick === "aim"
@@ -2760,7 +3118,7 @@ export function App() {
                 </span>
               </div>
             )}
-            {finder && areas[zone] && (
+            {!greenZoom && finder && areas[zone] && (
               <div className="map-key region-key">
                 {areas.length > 1 && (
                   <div>
@@ -2821,11 +3179,13 @@ export function App() {
               }}
             />
             <TerrainView
+              studio={studio}
+              greenZoom={greenZoom}
               manifest={loaded.manifest}
               elevation={loaded.elevation}
               mask={loaded.mask}
-              texture={layer === "ortho" ? loaded.ortho : (hillshade ?? loaded.ortho)}
-              exaggeration={exaggeration}
+              texture={studio.focused || layer === "ortho" ? loaded.ortho : (hillshade ?? loaded.ortho)}
+              exaggeration={studio.focused ? 1 : exaggeration}
               topDown={topDown}
               featurePolygons={featurePolygons}
               decisions={{
@@ -2833,18 +3193,17 @@ export function App() {
                   ? (briefing.opening?.alternatives.find(card => card === briefingChoice) ?? briefing.opening?.card) : activeDecision,
                 zones: zoneView,
                 optimalZones: shownOptimalZones,
-                shotBrowser: shooting ? shotOverlay : null,
+                shotBrowser: shooting || oncourse ? shotOverlay : null,
                 plan: planning ? plan : null,
                 areas: finder ? areas : [],
                 active: zone,
                 onArea: autoShot || (finder && pick !== "browse") ? undefined : selectArea,
                 cursor: finder && found ? { x: found.xEast, z: found.zSouth } : hover,
-                replay: replayShot,
                 selectedShot: viewShot,
                 showDots,
               }}
               holeOverlaySelection={selectedHole}
-              {...(planning || shooting
+              {...(oncourse || planning || shooting
                 ? { holeShot: null, holeShotCloud: viewCloud, storedTeeShot: null, roundShots: [] }
                 : (finder?.layers ?? {
                     holeShot: drawnShot,
@@ -2876,7 +3235,7 @@ export function App() {
               roundDistanceM={planning || shooting ? null : distanceM}
               overlayOpacity={overlayOpacity}
               compassRef={compassRef}
-              pin={planStep?.phase === "Putt" ? null : pinSample}
+              pin={planStep?.phase === "Putt" || practice || studio.read ? null : pinSample}
               landingNote={landingNote}
               onPickRest={
                 appMode === "caddie" && !previewingAlternative &&
@@ -2887,14 +3246,37 @@ export function App() {
                   ? playRestIndex
                   : undefined
               }
+              povPickBall={povPickBall}
               onSample={(next, mesh, surface) => {
+                if (cameraView.mode === "eye" && !povPickBall) return;
+                if (cameraView.mode === "eye" && povPickBall) {
+                  setPovPickBall(false);
+                  if (oncourse) {
+                    setOncoursePickMode("ball");
+                    setOncourseBall(next);
+                  } else if (shooting) {
+                    setShotBall(next);
+                  } else {
+                    setStartPoint(next);
+                  }
+                  return;
+                }
                 setSample(next);
                 setMeshElevation(mesh);
                 setSurfacePick(surface);
+                if (greenZoom && !practice && shooting) setGreenZoom(false);
                 if (practice || (appMode === "rounds" && busy) || !mapClicksEdit(view)) {
                   // A briefing tap can pick a zone. It never places a ball or changes a plan.
                   const hit = zoneView && zoneAt(zoneView.zones, next.xEast, next.zSouth);
                   if (hit) zoneView.choose(hit.id);
+                  return;
+                }
+                if (oncourse) {
+                  if (oncoursePickMode === "end") {
+                    setOncourseEnd(next);
+                  } else {
+                    setOncourseBall(next);
+                  }
                   return;
                 }
                 if (shooting) {

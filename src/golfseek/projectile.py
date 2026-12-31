@@ -516,6 +516,9 @@ def simulate_roll_to_stop(
     max_time_s: float = 600.0,
     stop_speed_m_s: float = 0.08,
     max_distance_m: float | None = None,
+    record_samples: list[dict[str, float]] | None = None,
+    t0: float = 0.0,
+    sample_interval_s: float = 0.08,
 ) -> tuple[np.ndarray, np.ndarray, float]:
     """Roll on sampled terrain until tangential speed falls below ``stop_speed_m_s``.
 
@@ -526,6 +529,9 @@ def simulate_roll_to_stop(
     origin_x, origin_z = float(p[0]), float(p[2])
     v = np.asarray(velocity_m_s, dtype=np.float64).copy()
     t = 0.0
+    next_sample = sample_interval_s
+    if record_samples is not None:
+        record_samples.append({"t": round(float(t0), 4), "x": round(float(p[0]), 3), "y": round(float(p[1]), 3), "z": round(float(p[2]), 3)})
     g_vec = np.array([0.0, -gravity_m_s2, 0.0], dtype=np.float64)
     while t < max_time_s:
         if (
@@ -565,9 +571,14 @@ def simulate_roll_to_stop(
         p_next = _snap_to_terrain(p_next, elevation, valid, grid, base_elevation_m)
         p, v = p_next, v_next
         t += dt_s
+        if record_samples is not None and t >= next_sample:
+            record_samples.append({"t": round(float(t0 + t), 4), "x": round(float(p[0]), 3), "y": round(float(p[1]), 3), "z": round(float(p[2]), 3)})
+            next_sample += sample_interval_s
     p = _snap_to_terrain(p, elevation, valid, grid, base_elevation_m)
     n = terrain_normal_local(elevation, valid, grid, base_elevation_m, float(p[0]), float(p[2]))
     v = v - np.dot(v, n) * n
+    if record_samples is not None:
+        record_samples.append({"t": round(float(t0 + max(t, 0.05)), 4), "x": round(float(p[0]), 3), "y": round(float(p[1]), 3), "z": round(float(p[2]), 3)})
     return p, v, t
 
 

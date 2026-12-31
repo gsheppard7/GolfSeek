@@ -12,23 +12,77 @@ from typing import Any
 
 import numpy as np
 
-from golfseek.ballistics import YARD_M
+from golfseek.ballistics import YARD_M, simulate_ballistic_shot
 from golfseek.candidate_evaluation import VERSION, evaluate
 from golfseek.hole_strategy import HoleStrategy, Line
 from golfseek.optimal_zones import optimal_shot_zone
-from golfseek.lie import lie_at, lie_spec
+from golfseek.lie import apply_lie, lie_at, lie_spec
+from golfseek.player import club_by_id
 from golfseek.sample import sample_height
 from golfseek.shot_api import (
+    _environment,
     _local,
     _pin_xy,
     _player,
     _public_shot,
     _sample_cloud,
+    _swing_speeds,
+    apply_club_ranges,
+    flight_club,
 )
 from golfseek.strategy import WATER_SURFACES, WEDGE_IDS
 
 BROWSER_SEED = 42_000_007
 BROWSER_DRAWS = 20
+
+
+def simulate_optimal_ball(
+    runtime: Any,
+    req: dict[str, Any],
+    *,
+    player: dict[str, Any],
+    pin: tuple[float, float] | None = None,
+) -> dict[str, Any] | None:
+    """Deterministic, zero-noise optimal ball along the planned aim line.
+
+    Uses the club's clean typical swing speed (accounting for partial wedge
+    target, lie, slope, wind, and green Stimp) with zero random aim, strike,
+    or spin-axis error.
+    """
+    club = flight_club(player, req.get("club_id")) or club_by_id(player, "driver")
+    if club is None or club.get("flight") == "not_modeled":
+        return None
+    club = apply_club_ranges(club, req)
+    clean_player = {**player, "miss": {"lateral_bias_yd": 0.0, "distance_bias_yd": 0.0, "execution_rate": 1.0}}
+    speeds = _swing_speeds(clean_player, club, req)
+    if speeds is None:
+        return None
+    easting = float(req["easting"])
+    northing = float(req["northing"])
+    x_m, z_m = _local(runtime, easting, northing)
+    resolved_lie = runtime.resolve(x_m, z_m)
+    lie_override = str(req.get("lie_override") or "").strip().lower()
+    if lie_override in {"tee", "fairway", "rough", "deep_rough", "bunker"}:
+        resolved_lie = lie_override
+    club, speeds, _ = apply_lie(club, speeds, resolved_lie)
+    env = _environment(req)
+    raw = simulate_ballistic_shot(
+        ball_speed_m_s=float(speeds["typical_ball_speed_m_s"]),
+        launch_angle_deg=float(club["launch_angle_deg"]),
+        aim_azimuth_deg=float(req["aim_azimuth_deg"]),
+        spin_rpm=float(club["spin_rpm"]),
+        spin_axis_tilt_deg=0.0,
+        elevation=runtime.elevation,
+        valid=runtime.valid,
+        grid=runtime.grid,
+        base_elevation_m=runtime.base,
+        launch_x_m=x_m,
+        launch_z_m=z_m,
+        surface_class_resolver=runtime.resolve,
+        dt_s=0.004,
+        **env,
+    )
+    return _public_shot(runtime, raw, req, club=club, pin=pin)
 
 
 def browse_clubs(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
@@ -63,9 +117,11 @@ def browse_clubs(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
 
     wind_speed = float(body.get("wind_speed_m_s") or 0.0)
     wind_from = float(body.get("wind_from_deg") or 0.0)
+    stimp_raw = body.get("green_stimp_ft")
+    green_stimp_ft = 10.0 if stimp_raw is None else min(15.0, max(5.0, float(stimp_raw)))
     if not math.isfinite(wind_speed) or not math.isfinite(wind_from) or not 0.0 <= wind_speed <= 40.0:
         raise ValueError("Wind speed must be 0–40 m/s with a finite direction.")
-    env = {"wind_speed_m_s": wind_speed, "wind_from_deg": wind_from}
+    env = {"wind_speed_m_s": wind_speed, "wind_from_deg": wind_from, "green_stimp_ft": green_stimp_ft}
 
     detected_lie = runtime.resolve(*_local(runtime, *start))
     lie_override = str(body.get("lie_override") or "").strip().lower()
@@ -262,16 +318,8 @@ def browse_clubs(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
     optimal = results[0]
     optimal["optimal"] = True
 
-    # Build a centered, well-struck ideal shot preview for the optimal club.
-    ideal_req = {
-        **optimal["request"],
-        "miss": {"lateral_bias_yd": 0.0, "distance_bias_yd": 0.0, "execution_rate": 1.0},
-        "count": 11,
-        "seed": BROWSER_SEED + 99,
-    }
-    ideal_cloud, ideal_club, _ = _sample_cloud(runtime, ideal_req, player=player)
-    ideal_raw = ideal_cloud.get("highlight_raw")
-    ideal_shot = _public_shot(runtime, ideal_raw, ideal_req, club=ideal_club, pin=target) if ideal_raw else None
+    # Build a deterministic, zero-noise optimal ball replay for the winning club.
+    ideal_shot = simulate_optimal_ball(runtime, optimal["request"], player=player, pin=target)
 
     tx, tz = _local(runtime, *target)
     shot_zone = optimal_shot_zone(

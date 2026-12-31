@@ -244,6 +244,15 @@ def make_handler(runtime: CourseRuntime):
                 player_id = (query.get("player_id") or ["default"])[0]
                 self._send(200, load_saved_strategies(runtime.root, runtime.course_id, player_id))
                 return
+            if path == "/api/caddie/log":
+                from urllib.parse import parse_qs, urlparse
+
+                from golfseek.shot_log import get_shot_log
+
+                query = parse_qs(urlparse(self.path).query)
+                player_id = (query.get("player_id") or ["default"])[0]
+                self._send(200, get_shot_log(runtime.root, runtime.course_id, player_id))
+                return
             if path == "/api/optimal-zones":
                 from urllib.parse import parse_qs, urlparse
 
@@ -373,6 +382,29 @@ def make_handler(runtime: CourseRuntime):
                 elif self.path == "/api/browse-clubs":
                     from golfseek.shot_browser import browse_clubs
                     self._send(200, browse_clubs(runtime, body))
+                elif self.path == "/api/caddie/advise":
+                    from golfseek.caddie_live import advise_shot
+                    self._send(200, advise_shot(runtime, body))
+                elif self.path == "/api/caddie/log-shot":
+                    from golfseek.shot_log import append_shot_log
+                    if body.get("detect_end_lie") and body.get("end_easting") is not None and body.get("end_northing") is not None:
+                        from golfseek.shot_api import _local
+                        detected_end = runtime.resolve(*_local(runtime, float(body["end_easting"]), float(body["end_northing"])))
+                        body = {**body, "end_lie": detected_end}
+                    self._send(200, append_shot_log(runtime.root, runtime.course_id, body))
+                elif self.path == "/api/caddie/log/undo":
+                    from golfseek.shot_log import undo_last_shot
+                    self._send(200, undo_last_shot(runtime.root, runtime.course_id, str(body.get("player_id") or "default")))
+                elif self.path == "/api/caddie/log/clear":
+                    from golfseek.shot_log import clear_shot_log
+                    self._send(200, clear_shot_log(runtime.root, runtime.course_id, str(body.get("player_id") or "default")))
+                elif self.path == "/api/caddie/calibrate":
+                    from golfseek.shot_log import apply_calibration, get_shot_log
+                    player_id = str(body.get("player_id") or "default")
+                    if body.get("apply"):
+                        self._send(200, apply_calibration(runtime.root, runtime.course_id, player_id))
+                    else:
+                        self._send(200, get_shot_log(runtime.root, runtime.course_id, player_id))
                 elif self.path == "/api/strategy-zones":
                     self._send(200, zone_response(body))
                 elif self.path == "/api/strategy":

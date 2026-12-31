@@ -723,6 +723,288 @@
   min-width: 40px;
   padding: 0 8px;
 }
+.gs-panel.gs-panel .shot-dashboard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 8px;
+}
+.gs-panel.gs-panel .shot-dashboard .verdict {
+  margin-bottom: 0;
+}
+.gs-panel.gs-panel .spot-odds-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--gs-line, rgba(214, 232, 220, 0.16));
+  border-radius: var(--gs-radius, 14px);
+  background: var(--gs-glass, rgba(16, 32, 26, 0.72));
+}
+.gs-panel.gs-panel .spot-odds-card h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.gs-panel.gs-panel .spot-odds-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.gs-panel.gs-panel .spot-odd {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 7px 10px;
+  border: 1px solid var(--gs-line, rgba(214, 232, 220, 0.12));
+  border-left-width: 3px;
+  border-radius: var(--gs-radius-sm, 10px);
+  background: var(--gs-pine-950, #0b1f17);
+  min-width: 0;
+}
+.gs-panel.gs-panel .spot-odd strong {
+  font-family: var(--gs-mono, ui-monospace, "SF Mono", Menlo, monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 16px;
+  line-height: 1.2;
+  color: var(--gs-text, #eef6ef);
+}
+.gs-panel.gs-panel .spot-odd span {
+  font-size: 12px;
+  color: var(--gs-text, #eef6ef);
+  text-transform: capitalize;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gs-panel.gs-panel .spot-odd small {
+  font-family: var(--gs-mono, ui-monospace, "SF Mono", Menlo, monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: var(--gs-text-muted, #a9bdb3);
+}
+
+/* ---------- On-Course Caddie (phone-first) ---------- */
+.gs-panel.gs-panel.oncourse {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.gs-panel.gs-panel .oc-hole-bar {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 6px;
+}
+.gs-panel.gs-panel .oc-step-btn {
+  min-height: 44px;
+  padding: 0;
+  font-size: 22px;
+  line-height: 1;
+}
+.gs-panel.gs-panel .oc-hole-title {
+  text-align: center;
+  line-height: 1.2;
+}
+.gs-panel.gs-panel .oc-hole-title strong {
+  display: block;
+  font-size: 18px;
+}
+.gs-panel.gs-panel .oc-lie-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+.gs-panel.gs-panel .oc-lie-pill {
+  min-height: 44px;
+  padding: 6px 2px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.gs-panel.gs-panel .oc-lie-pill[aria-pressed="true"] {
+  border-color: var(--gs-turf-300, #a8dc8a);
+  background: var(--gs-turf-300, #a8dc8a);
+  color: var(--gs-pine-950, #0b1f17);
+}
+.gs-panel.gs-panel .oc-dist-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--gs-line, rgba(214, 232, 220, 0.16));
+  border-radius: var(--gs-radius, 14px);
+  background: var(--gs-glass, rgba(16, 32, 26, 0.72));
+}
+.gs-panel.gs-panel .oc-dist-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: end;
+  gap: 6px;
+}
+.gs-panel.gs-panel .oc-dist-input {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.gs-panel.gs-panel .oc-dist-input input {
+  font-size: 18px;
+  font-weight: 700;
+}
+.gs-panel.gs-panel .oc-go-btn,
+.gs-panel.gs-panel .oc-map-btn {
+  min-height: 44px;
+  white-space: nowrap;
+}
+.gs-panel.gs-panel .oc-quick-yd {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+}
+.gs-panel.gs-panel .oc-quick-yd button {
+  min-height: 36px;
+  padding: 0 2px;
+  font-family: var(--gs-mono, ui-monospace, "SF Mono", Menlo, monospace);
+}
+.gs-panel.gs-panel .oc-status {
+  padding: 8px 10px;
+  border-radius: var(--gs-radius-sm, 10px);
+  background: var(--gs-pine-800, #18352a);
+  color: var(--gs-turf-300, #a8dc8a);
+  font-size: 13px;
+}
+.gs-panel.gs-panel .oc-toast {
+  padding: 8px 10px;
+  border: 1px solid var(--gs-turf-500, #5fa64f);
+  border-radius: var(--gs-radius-sm, 10px);
+  background: rgba(95, 166, 79, 0.16);
+  color: var(--gs-text, #eef6ef);
+  font-size: 12px;
+}
+.gs-panel.gs-panel .oc-call-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--gs-turf-500, #5fa64f);
+  border-radius: var(--gs-radius, 14px);
+  background: var(--gs-pine-800, #18352a);
+}
+.gs-panel.gs-panel .oc-call-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.gs-panel.gs-panel .oc-call-badge {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--gs-turf-300, #a8dc8a);
+  letter-spacing: 0.02em;
+}
+.gs-panel.gs-panel .oc-call-club {
+  margin: 0;
+  font-size: 28px;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+.gs-panel.gs-panel .oc-call-aim {
+  margin: -4px 0 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--gs-sand-300, #e8d3a2);
+}
+.gs-panel.gs-panel .oc-odds-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  padding: 8px;
+  border-radius: var(--gs-radius-sm, 10px);
+  background: var(--gs-pine-950, #0b1f17);
+  text-align: center;
+}
+.gs-panel.gs-panel .oc-odds-strip strong {
+  display: block;
+  font-family: var(--gs-mono, ui-monospace, "SF Mono", Menlo, monospace);
+  font-size: 16px;
+  color: var(--gs-text, #eef6ef);
+}
+.gs-panel.gs-panel .oc-odds-strip [data-risk="high"] strong {
+  color: var(--gs-danger, #ff9c8a);
+}
+.gs-panel.gs-panel .oc-odds-strip small {
+  font-size: 11px;
+}
+.gs-panel.gs-panel .oc-reason-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.gs-panel.gs-panel .oc-reason-list b {
+  display: inline-block;
+  min-width: 66px;
+  color: var(--gs-turf-300, #a8dc8a);
+}
+.gs-panel.gs-panel .oc-avoid b {
+  color: var(--gs-warn, #ffd08a);
+}
+.gs-panel.gs-panel .oc-next-preview b {
+  color: var(--gs-sand-300, #e8d3a2);
+}
+.gs-panel.gs-panel .oc-plan-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.gs-panel.gs-panel .oc-log-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--gs-line, rgba(214, 232, 220, 0.16));
+  border-radius: var(--gs-radius, 14px);
+  background: var(--gs-glass, rgba(16, 32, 26, 0.72));
+}
+.gs-panel.gs-panel .oc-log-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.gs-panel.gs-panel .oc-end-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.gs-panel.gs-panel .oc-end-btn {
+  min-height: 44px;
+  padding: 6px 4px;
+  font-size: 13px;
+}
+.gs-panel.gs-panel .oc-end-btn--fairway {
+  border-color: rgba(95, 242, 142, 0.5);
+}
+.gs-panel.gs-panel .oc-end-btn--green {
+  border-color: rgba(214, 255, 107, 0.6);
+}
+.gs-panel.gs-panel .oc-end-btn--bunker {
+  border-color: rgba(255, 225, 74, 0.5);
+}
+.gs-panel.gs-panel .oc-end-btn--water {
+  border-color: rgba(56, 163, 255, 0.55);
+}
+.gs-panel.gs-panel .oc-log-meta {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.8fr) auto;
+  gap: 6px;
+  align-items: center;
+}
+.gs-panel.gs-panel .oc-learn-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 8px;
+}
 
 /* ---------- Strategy map ---------- */
 .gs-panel.gs-panel .zone-group {
