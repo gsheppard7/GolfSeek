@@ -248,6 +248,10 @@ def save_profile(root: Path, body: dict[str, Any]) -> dict[str, Any]:
                 for key in ("carry_std_yd", "lateral_std_yd"):
                     if club.get(key) is not None:
                         club[key] = _validate_number(club[key], f"{club['id']}.{key}", 0.5, 100.0)
+                if club.get("carry_lateral_correlation") is not None:
+                    club["carry_lateral_correlation"] = _validate_number(
+                        club["carry_lateral_correlation"], "carry_lateral_correlation", -1, 1
+                    )
                 if club.get("mishit_probability") is not None:
                     club["mishit_probability"] = _validate_number(
                         club["mishit_probability"], f"{club['id']}.mishit_probability", 0.0, 1.0

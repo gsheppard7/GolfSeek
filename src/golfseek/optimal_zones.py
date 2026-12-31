@@ -835,11 +835,32 @@ def club_landing_zone(
     return zone
 
 
+def _attach_card(zone, strategy, card):
+    """Keep geometry-specific reach separate from the continuation estimate."""
+    zone["caddie"] = card
+    if card is None or strategy is None:
+        return
+    rows = strategy.cache.get(card["input_id"])
+    if not rows:
+        return
+
+    def ring(points):
+        return [(pt["x"], pt["z"]) for pt in points]
+
+    polygons = [Polygon(ring(p["outer"]), [ring(h) for h in p["holes"]])
+                for p in zone["polygons"]]
+    hits = sum(any(poly.covers(Point(r["rest_x"], r["rest_z"])) for poly in polygons)
+               for r in rows)
+    zone["finish_probability"] = hits / card["draws"]
+
+
 def plan_target_zones(
     runtime: Any,
     hole: int,
     *,
     player_id: str = "default",
+    cards: dict | None = None,
+    strategy=None,
     club_a: str | None = None,
     club_b: str | None = None,
     player: dict[str, Any] | None = None,
@@ -1036,6 +1057,30 @@ def plan_target_zones(
             zones.append(z)
         elif z["kind"] == "tee" and not club_a and not club_b:
             zones.append(z)
+
+    if tee_dict and pin:
+        from golfseek.hole_strategy import HoleStrategy, Line
+
+        start = (tee_dict["easting"], tee_dict["northing"])
+        for zone in zones:
+            if zone["kind"] not in ("club_plan", "tee") and not (
+                base.get("par") == 3 and zone["origin_xz"] == tee_xz
+            ):
+                continue
+            if cards is not None:
+                _attach_card(zone, strategy, cards.get(zone.get("slot")))
+                continue
+            if strategy is None:
+                strategy = HoleStrategy(runtime, p, hole, pin,
+                                        dict(wind_speed_m_s=0, wind_from_deg=0),
+                                        dict(position_model="position_value"))
+            club = next((c for c in strategy.clubs if c["id"] == zone.get("club_id")), None)
+            if club:
+                target = zone.get("aim_point_xz") or zone["center_xz"]
+                az = math.degrees(math.atan2(target["z"] - tee_xz["z"], target["x"] - tee_xz["x"]))
+                base_az = math.degrees(math.atan2(start[1] - pin[1], pin[0] - start[0]))
+                result = strategy.evaluate(start, Line(club, None, az - base_az, az))
+                _attach_card(zone, strategy, result["caddie"] if result else None)
 
     return {
         "course_id": base["course_id"],

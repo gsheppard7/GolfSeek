@@ -18,6 +18,7 @@ from shapely.geometry import mapping
 
 from golfseek.ballistics import YARD_M
 from golfseek.features_holes import _numbered_surface_union, numbered_fairway_union
+from golfseek.candidate_evaluation import VERSION, revision
 from golfseek.hole_strategy import HoleStrategy
 from golfseek.lie import lie_spec
 from golfseek.position_value import _geometry, score_positions
@@ -60,8 +61,9 @@ def _finishes(strategy, start, lie, step, stage):
     lines = strategy.lines(start, lie, preview=True)
     distance = math.dist(start, strategy.pin)
     spec = lie_spec(lie)
-    rng = np.random.default_rng(271828)
-    u, a, b = rng.random(DRAWS), rng.normal(size=(DRAWS,)), rng.normal(size=(DRAWS,))
+    if not lines:
+        return [], {}
+    east, north = strategy.project(np.tile(start, (len(lines), 1)), lines, [lie] * len(lines), DRAWS)
     hits = defaultdict(Counter)
     for i, line in enumerate(lines):
         club = line.club
@@ -72,23 +74,7 @@ def _finishes(strategy, start, lie, step, stage):
             25, 2 * club["carry_std_yd"] * YARD_M
         ):
             continue
-        miss = u < club["mishit_probability"]
-        along = (
-            np.maximum(0, center + a * club["carry_std_yd"] * YARD_M)
-            * scale
-            * np.where(miss, 0.73, 1)
-        )
-        across = (
-            b
-            * club["lateral_std_yd"]
-            * spec["lateral_scale"]
-            * np.where(miss, 1.8, 1.2)
-            + strategy.miss["lateral_bias_yd"]
-        ) * YARD_M
-        angle = math.radians(line.azimuth)
-        c, s = math.cos(angle), math.sin(angle)
-        x = start[0] + c * along - s * across + strategy.wind[0] * line.length_m / 100
-        y = start[1] - s * along - c * across - strategy.wind[2] * line.length_m / 100
+        x, y = east[i], north[i]
         bins = np.floor((np.column_stack((x, y)) - strategy.pin) / step + 0.5).astype(
             int
         )
@@ -393,7 +379,7 @@ def make_zone_response(runtime):
     from golfseek.sample import sample_height
 
     @lru_cache(maxsize=16)
-    def compute(course, hole, par, pin, start, golfer, speed, direction, totals, step):
+    def compute(model_key, course, hole, par, pin, start, golfer, speed, direction, totals, step):
         local = runtime.grid.local_xz
         player, edits = json.loads(golfer)
         env = {"wind_speed_m_s": speed, "wind_from_deg": direction}
@@ -487,6 +473,7 @@ def make_zone_response(runtime):
         golfer = json.dumps([player, edits], sort_keys=True, allow_nan=False)
         return json.loads(
             compute(
+                (VERSION, revision(runtime), body.get("tee_id")),
                 runtime.course_id,
                 hole,
                 par,

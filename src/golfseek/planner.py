@@ -10,6 +10,7 @@ from collections import Counter
 from shapely import Point
 
 from golfseek.ballistics import YARD_M
+from golfseek.candidate_evaluation import VERSION, evaluate
 from golfseek.hole_strategy import PLAN_SEED, HoleStrategy, position_model
 from golfseek.lie import lie_spec
 from golfseek.putting import roll
@@ -175,6 +176,8 @@ def play_trial(
                     aim_azimuth_deg=aim,
                     seed=seed + swing,
                     model="ballistic",
+                    candidate_model=VERSION, profile_spread=True,
+                    miss=plan.get("miss", player.get("miss") or {}),
                     count=1,
                 )
                 if not swing or fixed_tee:
@@ -365,10 +368,12 @@ def compare(runtime, body):
         if mode == "position_value"
         else None
     )
+    model = strategy or HoleStrategy(runtime, player, hole, pin, env, body)
     probe_seed = PLAN_SEED if strategy else AIM_SEED
 
     def opening_line(plan, club, ranges, offset):
         samples = {}
+        requests = {}
 
         def probe(aim):
             if aim in samples:
@@ -381,9 +386,10 @@ def compare(runtime, body):
                 club_id=club["id"],
                 club_ranges=ranges,
                 count=AIM_COUNT,
-                seed=probe_seed,
+                seed=probe_seed, candidate_model=VERSION, profile_spread=True, miss=model.miss,
                 aim_azimuth_deg=aim,
             )
+            requests[aim] = request
             samples[aim] = _sample_cloud(runtime, request, scoring=True, player=player)[
                 0
             ]["rows"]
@@ -402,21 +408,18 @@ def compare(runtime, body):
                 probe,
                 seed=probe_seed,
             )
-            if strategy:
-                summary = strategy.score_finishes(
-                    probe(candidate["aim_azimuth_deg"]), AIM_COUNT
-                )
-                if not math.isfinite(summary["expected_strokes"]):
-                    summary["expected_strokes"] = None
-                candidate.update(summary)
+            aim = candidate["aim_azimuth_deg"]
+            rows = probe(aim)
+            summary = evaluate(model, requests[aim], _sample_cloud, sampled=rows)
+            candidate.update(summary or dict(expected_strokes=None, caddie=None))
             return candidate
 
         line = tee_line(plan.get("aim_mode", "fairway"))
         if strategy and line["mode"] == "fairway" and line["offset_deg"] != offset:
             # Keep the requested manual offset on both candidate bearings.
             direct = tee_line("pin")
-            if (direct["expected_strokes"] or math.inf) < (
-                line["expected_strokes"] or math.inf
+            if (direct.get("decision_cost") or math.inf) < (
+                line.get("decision_cost") or math.inf
             ):
                 line = direct
         return line
@@ -449,7 +452,7 @@ def compare(runtime, body):
         line = opening_line(plan, club, ranges, offset)
         chosen = dict(
             club_id=club["id"],
-            ranges=ranges,
+            ranges=ranges, miss=model.miss,
             offset=line["offset_deg"],
             practice_putts=body.get("practice_putts") is True,
         )

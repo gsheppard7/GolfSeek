@@ -7,6 +7,7 @@ import numpy as np
 from shapely import Point, intersects_xy
 
 from golfseek.ballistics import YARD_M, wind_vector_m_s
+from golfseek.candidate_evaluation import VERSION, disturbances, evaluate, with_history
 from golfseek.lie import lie_spec
 from golfseek.shot_api import (
     _ground,
@@ -64,11 +65,14 @@ class HoleStrategy:
         self.runtime, self.player, self.hole = runtime, player, hole
         self.pin, self.green = pin, runtime.greens[hole]
         self.position_model = position_model(body)
+        self.cache = {}
+        self.preference = str(body.get("preference") or "expected")
+        self.tee = body.get("tee_id")
         self.env = env
         self.wind = wind_vector_m_s(**env)
         self.miss = miss_settings(player, body)
         self.clubs = [
-            apply_club_ranges(c, body)
+            apply_club_ranges(with_history(c), body)
             for c in player["clubs"]
             if c.get("typical_carry_yd") and c.get("flight") != "not_modeled"
         ]
@@ -106,7 +110,7 @@ class HoleStrategy:
         if not options:
             return []
         if preview:
-            options.sort(key=lambda v: abs((v[1] or v[0]["typical_carry_yd"]) - target))
+            options.sort(key=lambda v: (abs((v[1] or v[0]["typical_carry_yd"]) - target), v[0]["id"]))
             options = options[:3] + options[5:6]
         if not preview:
             offsets = range(-45, 46, 1)
@@ -122,13 +126,10 @@ class HoleStrategy:
             lines.extend(Line(club, length, v, math.degrees(base) + v) for v in shifts)
         return lines
 
-    def screen(self, origins, lines, lies, draws, *, explain=False):
-        """Vectorized flat projections for pruning and one-shot lookahead.
-
-        Cheap approximations only. Wind drift scales with range. Terrain,
-        actual impact and the nearest playable drop are resolved for finalists.
-        """
-        rng = np.random.default_rng(271828)
+    def project(self, origins, lines, lies, draws):
+        """Fast flat rest estimates in projected east/north meters."""
+        rho = np.array([line.club.get("carry_lateral_correlation", 0.) for line in lines])[:, None]
+        strikes, length_noise, side_noise, gust = disturbances(271828, draws, rho)
 
         def column(key):
             return np.array([line.club[key] for line in lines])[:, None]
@@ -139,17 +140,26 @@ class HoleStrategy:
         lengths = np.array([line.length_m for line in lines])[:, None]
         roll = np.maximum(0, column("typical_total_yd") - column("typical_carry_yd"))
         center = lengths + (roll + self.miss["distance_bias_yd"]) * YARD_M
-        mishit = rng.random(draws) < column("mishit_probability")
-        along = center + column("carry_std_yd") * YARD_M * rng.normal(size=draws)
+        mishit = strikes < column("mishit_probability")
+        along = center + column("carry_std_yd") * YARD_M * length_noise
         along = np.maximum(0, along) * scale * np.where(mishit, 0.73, 1)
-        across = column("lateral_std_yd") * lateral * rng.normal(size=draws)
+        across = column("lateral_std_yd") * lateral * side_noise
         across = (
             across * np.where(mishit, 1.8, 1.2) + self.miss["lateral_bias_yd"]
         ) * YARD_M
         radians = np.radians([line.azimuth for line in lines])[:, None]
         c, s = np.cos(radians), np.sin(radians)
-        east = origins[:, :1] + c * along - s * across + self.wind[0] * lengths / 100
-        north = origins[:, 1:] - s * along - c * across - self.wind[2] * lengths / 100
+        east = origins[:, :1] + c * along - s * across + self.wind[0] * lengths * gust / 100
+        north = origins[:, 1:] - s * along - c * across - self.wind[2] * lengths * gust / 100
+        return east, north
+
+    def screen(self, origins, lines, lies, draws, *, explain=False):
+        """Vectorized flat projections for pruning and one-shot lookahead.
+
+        Cheap approximations only. Wind drift scales with range. Terrain,
+        actual impact and the nearest playable drop are resolved for finalists.
+        """
+        east, north = self.project(origins, lines, lies, draws)
         labels = self.runtime.lookup.classify_many(east, north)
         remaining = np.hypot(east - self.pin[0], north - self.pin[1])
         on_green = (labels == "green") & intersects_xy(self.green, east, north)
@@ -270,6 +280,8 @@ class HoleStrategy:
         else:
             future.extend(self.continuation(rests))
         return dict(
+            downside_strokes=(2 * water + unknown + 8 * (count - len(rows))
+                              + .5 * sum(r["surface"] == "bunker" for r in rows)) / count,
             expected_strokes=stroke_cost(future, water, count - len(rows), unknown),
             water=water,
             unknown=unknown,
@@ -289,6 +301,7 @@ class HoleStrategy:
             easting=start[0],
             northing=start[1],
             club_id=club["id"],
+            player_id=self.player.get("id", "default"),
             club_ranges=club,
             miss=self.miss,
             profile_spread=True,
@@ -297,18 +310,15 @@ class HoleStrategy:
             seed=PLAN_SEED,
             count=DRAWS,
         )
-        rows = _sample_cloud(self.runtime, request, scoring=True, player=self.player)[
-            0
-        ]["rows"]
-        summary = self.score_finishes(rows, DRAWS)
-        cost = summary["expected_strokes"]
-        if not math.isfinite(cost):
+        request["candidate_model"] = VERSION
+        summary = evaluate(self, request, _sample_cloud)
+        if summary is None:
             return None
         # The sight line is the intended bearing, even for a biased golfer.
         # The median finish and this trial's actual endpoint may both differ.
         x, z = _local(self.runtime, *start)
         theta = math.radians(line.azimuth)
-        cx, cz = np.median([(r["rest_x"], r["rest_z"]) for r in rows], axis=0)
+        cx, cz = summary["caddie"]["rest_xz"]
         # Put the sight marker at the likely finish distance, not the flat
         # carry (which can overshoot a short target from a difficult lie).
         aim_range = min(math.hypot(cx - x, cz - z), math.dist(start, self.pin))
@@ -332,7 +342,7 @@ class HoleStrategy:
             np.tile(start, (len(lines), 1)), lines, [lie] * len(lines), 48
         )
         order = sorted(
-            range(len(lines)), key=lambda i: (costs[i], abs(lines[i].offset))
+            range(len(lines)), key=lambda i: (costs[i], abs(lines[i].offset), lines[i].club["id"], lines[i].offset, lines[i].length_m)
         )
         best = lines[order[0]]
         # Keep distinct clubs, the leading club's pin line, and a different
@@ -360,7 +370,7 @@ class HoleStrategy:
             return None
 
         def rank(item):
-            return item["expected_strokes"], item["water"], abs(item["offset_deg"])
+            return item["decision_cost"], item["water"], abs(item["offset_deg"]), item["club"], item["offset_deg"]
 
         # Full physics can elevate a different club. Check both sides of
         # its line and a direct pin alternative with the same disturbances.
@@ -392,6 +402,8 @@ class HoleStrategy:
             "water",
             "unknown",
             "completed",
+            "caddie",
+            "decision_cost",
         )
         return dict(
             **winner,
