@@ -1,3 +1,4 @@
+import type { SimulationCard } from "./caddieMap";
 import { fetchJson } from "./api";
 import type { HoleShotCloud, HoleShotResult } from "./shot";
 import { playServerOfflineMessage } from "./roundHints";
@@ -170,11 +171,11 @@ export function resetPin(hole: number): Promise<{ pins: PinRecord[] }> {
   });
 }
 
-export function savePlayerRanges(clubs: Club[], miss?: GolferMiss): Promise<{ clubs: Club[]; miss?: GolferMiss }> {
+export function savePlayerRanges(clubs: Club[], miss?: GolferMiss, playerId = "default"): Promise<{ clubs: Club[]; miss?: GolferMiss }> {
   return fetchJson("/api/player", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ player_id: "default", clubs, ...(miss ? { miss } : {}) }),
+    body: JSON.stringify({ player_id: playerId, clubs, ...(miss ? { miss } : {}) }),
   });
 }
 
@@ -183,6 +184,7 @@ export function requestStrategy(body: Record<string, unknown>, signal?: AbortSig
     formula?: string;
     note?: string;
     recommendation?: {
+      caddie?: SimulationCard;
       club_id?: string;
       club_name?: string;
       target_label?: string;
@@ -197,6 +199,8 @@ export function requestStrategy(body: Record<string, unknown>, signal?: AbortSig
       water_rate?: number;
     } | null;
     alternatives?: {
+      caddie?: SimulationCard;
+      club_id?: string;
       club_name?: string;
       target_label?: string;
       aim_azimuth_deg?: number;

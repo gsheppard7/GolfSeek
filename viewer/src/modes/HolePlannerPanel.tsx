@@ -1,3 +1,7 @@
+import { CaddieMap } from "../CaddieMap.jsx";
+import { openingFor, roundOpening } from "../caddieMap";
+import { matchesPlayer } from "../entry/appView";
+import type { GolferMiss } from "../round";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Club } from "../round";
 import { SHOT_ASSUMPTION_WARNING, type HoleShotCloud } from "../shot";
@@ -79,6 +83,7 @@ function defaultPlansForHole(clubs: Club[], par: number | null) {
 }
 
 export function HolePlannerPanel({
+  courseId, miss, ranges, preference, onFocus,
   hole,
   par,
   playerId,
@@ -86,8 +91,6 @@ export function HolePlannerPanel({
   clubs,
   wind,
   windFrom,
-  onWind,
-  onWindFrom,
   online,
   onSelectHole,
   onScene,
@@ -103,14 +106,17 @@ export function HolePlannerPanel({
   clubs: Club[];
   wind: string;
   windFrom: string;
-  onWind: (v: string) => void;
-  onWindFrom: (v: string) => void;
   online: boolean;
   onSelectHole: (h: number) => void;
   onScene: (scene: PlanScene | null) => void;
   onOptimalZones: (zones: OptimalZonesResponse | null) => void;
   onFit: () => void;
   savedStrategies: SavedStrategiesResponse | null;
+  courseId: string;
+  preference: string;
+  miss: GolferMiss;
+  ranges: Record<string, Record<string, number>>;
+  onFocus: (points: {x:number;z:number}[]) => void;
   onSavedChange: (next: SavedStrategiesResponse) => void;
 }) {
   const flightClubs = useMemo(
@@ -140,6 +146,7 @@ export function HolePlannerPanel({
   const [targetZones, setTargetZones] = useState<OptimalZonesResponse | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const projAbortRef = useRef<AbortController | null>(null);
+  const edited = useRef(false);
   const pendingAutoRunRef = useRef<{
     hole: number;
     clubsA: string[];
@@ -154,21 +161,28 @@ export function HolePlannerPanel({
 
   // Live club-specific shaded landing zones + aiming points.
   useEffect(() => {
+    if (result?.target_zones && result.hole === hole && online) {
+      setTargetZones(result.target_zones);
+      return;
+    }
+    setTargetZones(null);
     if (!online) {
-      setTargetZones(null);
       onOptimalZones(null);
       return;
     }
+    // Standalone zones come from the saved bag in calm air. A comparison
+    // supplies its own targets for transient weather and custom spreads.
+    if (Number(wind) !== 0 || result) return;
     const ctl = new AbortController();
     fetchOptimalZones(hole, playerId, ctl.signal, { clubA: teeClubA, clubB: teeClubB })
       .then((data) => {
-        if (!ctl.signal.aborted) setTargetZones(data);
+        if (!ctl.signal.aborted && data.hole === hole && matchesPlayer(data,courseId,playerId)) setTargetZones(data);
       })
       .catch(() => {
         if (!ctl.signal.aborted) setTargetZones(null);
       });
     return () => ctl.abort();
-  }, [hole, playerId, online, teeClubA, teeClubB]);
+  }, [hole, playerId, online, teeClubA, teeClubB, wind, windFrom, preference, JSON.stringify([miss, ranges]), result]);
 
   useEffect(() => {
     const filtered = targetZones
@@ -191,6 +205,7 @@ export function HolePlannerPanel({
 
   // Reset defaults on hole/profile switch; auto-run if coming from an 18-hole card click.
   useEffect(() => {
+    edited.current = false;
     const saved = savedStrategies?.holes?.[String(hole)];
     const projHole = projection?.holes?.find((h) => h.hole === hole);
     const d = defaultPlansForHole(flightClubs, par);
@@ -238,7 +253,12 @@ export function HolePlannerPanel({
   useEffect(() => {
     setResult(null);
     onScene(null);
-  }, [wind, windFrom, playerId]);
+    setProjection(null);
+    return () => {
+      abortRef.current?.abort();
+      projAbortRef.current?.abort();
+    };
+  }, [wind, windFrom, playerId, preference, online, count, JSON.stringify([miss, ranges])]);
 
   // Draw ALL shots (tee -> approach -> chip -> putt guide) and the EXACT
   // resting dots from the active plan's simulated trials (zero mismatched draws).
@@ -271,6 +291,7 @@ export function HolePlannerPanel({
     runCount: number,
   ) {
     if (!online) return;
+    edited.current = true;
     abortRef.current?.abort();
     const ctl = new AbortController();
     abortRef.current = ctl;
@@ -281,7 +302,7 @@ export function HolePlannerPanel({
       const data = await planHoleApi(
         {
           hole: targetHole,
-          player_id: playerId,
+          player_id: playerId, preference, miss, club_ranges: ranges,
           count: runCount,
           seed: runSeed,
           wind_speed_m_s: Number(wind) || 0,
@@ -292,8 +313,8 @@ export function HolePlannerPanel({
         ctl.signal,
       );
       if (ctl.signal.aborted) return;
+      if (data.hole !== targetHole || !matchesPlayer(data,courseId,playerId)) throw new Error("Plan selection changed. Retry.");
       setResult(data);
-      if (data.target_zones) setTargetZones(data.target_zones);
       setTrialIds([data.plans[0].selected, data.plans[1].selected]);
       const recIndex = data.recommended.key === "plan_a" ? 0 : 1;
       setSelection([recIndex, 0]);
@@ -355,7 +376,7 @@ export function HolePlannerPanel({
     try {
       const data = await roundProjectionApi(
         {
-          player_id: playerId,
+          player_id: playerId, preference, miss, club_ranges: ranges,
           wind_speed_m_s: Number(wind) || 0,
           wind_from_deg: Number(windFrom) || 0,
           seed,
@@ -364,7 +385,9 @@ export function HolePlannerPanel({
         },
         ctl.signal,
       );
-      if (!ctl.signal.aborted) setProjection(data);
+      if (ctl.signal.aborted) return;
+      if (!matchesPlayer(data,courseId,playerId)) throw new Error("Round selection changed. Retry.");
+      setProjection(data);
     } catch (err) {
       if (!ctl.signal.aborted) setError(String(err));
     } finally {
@@ -398,6 +421,7 @@ export function HolePlannerPanel({
         wind_from_deg: Number(windFrom) || 0,
       });
       onSavedChange(next);
+      setProjection(null);
       setSaveNote(`Saved ${plan.label} (${plan.name}) for Hole ${result.hole}.`);
     } catch (err) {
       setError(String(err));
@@ -412,6 +436,7 @@ export function HolePlannerPanel({
     try {
       const next = await deleteHoleStrategyApi(targetHole, playerId);
       onSavedChange(next);
+      setProjection(null);
       setSaveNote(`Cleared saved strategy for Hole ${targetHole}.`);
     } catch (err) {
       setError(String(err));
@@ -420,14 +445,16 @@ export function HolePlannerPanel({
     }
   }
 
-  async function saveAllBest() {
-    if (!online || !projection) return;
+  async function saveProjected(onlyHole?: number) {
+    if (!online || !projection || !savedStrategies || saveBusy) return;
     setSaveBusy(true);
     setSaveNote("");
     try {
       let latest = savedStrategies;
+      let total = 0;
       for (const h of projection.holes) {
-        if (!h.mapped || !h.best_club_id) continue;
+        if (onlyHole != null && onlyHole !== h.hole) continue;
+        if (!h.mapped || !h.best_club_id || h.using_saved || h.saved_strategy || latest.holes[String(h.hole)]) continue;
         latest = await saveHoleStrategyApi({
           player_id: playerId,
           hole: h.hole,
@@ -448,9 +475,11 @@ export function HolePlannerPanel({
           wind_speed_m_s: Number(wind) || 0,
           wind_from_deg: Number(windFrom) || 0,
         });
+        onSavedChange(latest);
+        setProjection(null);
+        total++;
       }
-      if (latest) onSavedChange(latest);
-      setSaveNote("Saved best plan for all 18 holes.");
+      setSaveNote(`Saved ${total} new strategies. Existing plans kept.`);
     } catch (err) {
       setError(String(err));
     } finally {
@@ -467,6 +496,22 @@ export function HolePlannerPanel({
 
   const savedForHole = savedStrategies?.holes?.[String(hole)] ?? null;
   const projectedForHole = projection?.holes?.find((h) => h.hole === hole) ?? null;
+  const opening = subTab === "hole" && result ? openingFor(hole, result) :
+    projectedForHole && !savedForHole ? roundOpening(projectedForHole) : null;
+  // A late initial saved-list reply may fill an untouched draft only.
+  useEffect(() => {
+    if (edited.current || !savedForHole?.shot_clubs.length) return;
+    setClubsA(savedForHole.shot_clubs);
+    setAimA(savedForHole.aim_mode ?? "fairway");
+  }, [hole, savedForHole]);
+
+  function editPlan(change: () => void) {
+    edited.current = true;
+    abortRef.current?.abort();
+    setResult(null);
+    onScene(null);
+    change();
+  }
   const activeTrial = result ? result.plans[side].trials[trialIds[side]] : null;
 
   function renderClubSequence(
@@ -536,6 +581,9 @@ export function HolePlannerPanel({
         {par ? ` · par ${par} (double bogey cap ${par + 2})` : ""} · {playerName}
       </div>
       <h2>Hole Planner</h2>
+      {opening && <CaddieMap opening={opening} clubs={clubs} onFocus={onFocus}/>}
+      <small>Modeled outcomes · Close rankings can change with the sample. No field calibration.
+        Saved scores reflect the original run. Standalone zones use the saved bag in calm air.</small>
 
       {/* Clean 2-tab switcher: Compare hole vs 18-hole round */}
       <div className="planner-subtabs" role="tablist" aria-label="Hole planner view">
@@ -679,8 +727,8 @@ export function HolePlannerPanel({
           {/* Plan A & B club + strategy controls (always visible for quick swaps!) */}
           <div className="plan-setup plan-setup--inline">
             <div className="plan-builders">
-              {renderClubSequence("Plan A", planColors[0], clubsA, setClubsA, aimA, setAimA)}
-              {renderClubSequence("Plan B", planColors[1], clubsB, setClubsB, aimB, setAimB)}
+              {renderClubSequence("Plan A", planColors[0], clubsA, v => editPlan(() => setClubsA(v)), aimA, v => editPlan(() => setAimA(v)))}
+              {renderClubSequence("Plan B", planColors[1], clubsB, v => editPlan(() => setClubsB(v)), aimB, v => editPlan(() => setAimB(v)))}
             </div>
             <div className="controls">
               <button type="button" className="primary" disabled={!online || busy} onClick={() => void runCompare()}>
@@ -694,17 +742,9 @@ export function HolePlannerPanel({
             </div>
             <details className="section">
               <summary>
-                Wind {wind || 0} m/s from {windFrom || 0}° · {count} trials · seed {seed}
+                {count} trials · seed {seed}
               </summary>
               <div className="compact-env-row">
-                <label>
-                  Wind · m/s
-                  <input type="number" min="0" max="40" value={wind} onChange={(e) => onWind(e.target.value)} />
-                </label>
-                <label>
-                  From · deg
-                  <input type="number" value={windFrom} onChange={(e) => onWindFrom(e.target.value)} />
-                </label>
                 <label>
                   Trials
                   <select aria-label="Trials per plan" value={count} onChange={(e) => setCount(e.target.value)}>
@@ -1013,8 +1053,8 @@ export function HolePlannerPanel({
                 {projBusy ? "Simulating 18…" : projection ? "Re-run 18 holes" : "Simulate 18 holes"}
               </button>
               {projection && (
-                <button type="button" disabled={saveBusy} onClick={() => void saveAllBest()}>
-                  Save all 18
+                <button type="button" disabled={saveBusy || !savedStrategies} onClick={() => void saveProjected()}>
+                  Save unsaved holes
                 </button>
               )}
             </div>
@@ -1072,34 +1112,8 @@ export function HolePlannerPanel({
                             <button
                               type="button"
                               className="tiny-btn"
-                              disabled={saveBusy}
-                              onClick={() => {
-                                void saveHoleStrategyApi({
-                                  player_id: playerId,
-                                  hole: h.hole,
-                                  par: h.par,
-                                  label: `Plan A: ${h.best_club_name}`,
-                                  source: "projected",
-                                  shot_clubs: [h.best_club_id],
-                                  aim_mode: "fairway",
-                                  best_score: h.best_score ?? null,
-                                  p25_score: h.p25_score ?? null,
-                                  expected_strokes: h.optimal_expected_strokes,
-                                  p75_score: h.p75_score ?? null,
-                                  worst_score: h.worst_score ?? null,
-                                  ideal_score: h.best_score ?? null,
-                                  trial_count: h.trial_count ?? projection.count ?? Number(count),
-                                  fairway_rate: h.fairway_rate,
-                                  water_rate: h.water_rate,
-                                  wind_speed_m_s: Number(wind) || 0,
-                                  wind_from_deg: Number(windFrom) || 0,
-                                }).then((next) => {
-                                  onSavedChange(next);
-                                  setSaveNote(
-                                    `Saved ${h.best_club_name} (${h.optimal_expected_strokes?.toFixed(2)} avg) for Hole ${h.hole}.`,
-                                  );
-                                });
-                              }}
+                              disabled={saveBusy || !savedStrategies || !!savedStrategies.holes[String(h.hole)]}
+                              onClick={() => void saveProjected(h.hole)}
                             >
                               Save
                             </button>

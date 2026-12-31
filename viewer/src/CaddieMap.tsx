@@ -21,7 +21,7 @@ export interface CaddieControlsProps {
 
 export function CaddieControls({ value, players, tees, onChange }: CaddieControlsProps) {
   return <details className="gs-caddie">
-    <summary>Playing conditions · {value.risk}</summary>
+    <summary>Playing conditions · {value.wind || 0} m/s from {value.windFrom || 0}° · {value.risk}</summary>
     <div className="gs-caddie-fields">
       {players.length > 0 && <label>Player<select value={value.playerId} onChange={e => onChange({ playerId: e.target.value })}>
         {players.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -40,7 +40,7 @@ export function CaddieControls({ value, players, tees, onChange }: CaddieControl
         {["balanced","conservative","aggressive"].map(r => <option key={r}>{r}</option>)}
       </select></label>
     </div>
-    Plans use the mapped tee. Gust SD fixed at 12%. Spread scales available carry and lateral deviations.
+    Hole plans use the mapped tee. Gust SD fixed at 12%. Spread scales available carry and lateral deviations.
   </details>;
 }
 
@@ -71,14 +71,14 @@ function OpeningMap({ opening, avoid = [], clubs = [], onFocus, onSelect }: Cadd
     const [a,b] = project(lo), [d,e] = project(hi);
     return <rect x={a} y={b} width={d-a} height={e-b} fill={color} fillOpacity=".23" stroke={color} strokeWidth="2"/>;
   }
-  return <section className="gs-caddie" aria-label="Opening shot">
+  return <section className="gs-caddie" aria-label="Shot estimate">
     <strong aria-live="polite">{c === opening.card ? opening.source : "Alternative"} · {name(c)} · {yards(c.carry_m)} yd carry</strong>
-    <div>Mapped tee · {opening.source === "Calm guide" ? "saved profile, calm" :
+    <div>{opening.source === "Recommendation" ? "Current lie" : "Mapped tee"} · {opening.source === "Calm guide" ? "saved profile, calm" :
       `${c.assumptions.wind_speed_m_s} m/s from ${c.assumptions.wind_from_deg}°`} · estimate</div>
     <div>{warning(c)}</div>
     <div>Penalty {share(c,"penalty")} · Fairway/green {share(c,"fairway_or_green")}</div>
     <div>Unfinished {c.counts.unfinished}/{c.draws} · {precision(c)}</div>
-    <svg viewBox="0 0 320 184" role="img" aria-label="North up. White tee to gold aim. Flag marks pin.">
+    <svg viewBox="0 0 320 184" role="img" aria-label="North up. White start to gold aim. Flag marks pin.">
       {polygons.map((p,i) => <path key={i} fillRule="evenodd" fill="#ff8978" fillOpacity=".38" stroke="#ff8978"
         d={[p.outer,...p.holes].map(r => "M"+r.map(t => project([t.x,t.z]).join(",")).join(" L")+" Z").join(" ")}/>)}
       {windowRect(c.landing_window_xz,"#aad6ff")}

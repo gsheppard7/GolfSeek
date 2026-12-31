@@ -33,7 +33,7 @@ export async function readJson<T>(response: Response): Promise<T> {
     );
   }
   if (!response.ok) {
-    const record = payload as { message?: unknown; error?: unknown; code?: unknown };
+    const record = (payload ?? {}) as { message?: unknown; error?: unknown; code?: unknown };
     const message =
       typeof record.message === "string"
         ? record.message
@@ -49,10 +49,14 @@ export async function readJson<T>(response: Response): Promise<T> {
 export async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
+    init?.signal?.throwIfAborted();
     response = await fetch(path, init);
   } catch (reason) {
+    init?.signal?.throwIfAborted();
     if (reason instanceof DOMException && reason.name === "AbortError") throw reason;
     throw new ApiError(SHOT_SIMULATION_OFFLINE, "offline", 0);
   }
-  return readJson<T>(response);
+  const result = await readJson<T>(response);
+  init?.signal?.throwIfAborted();
+  return result;
 }

@@ -509,4 +509,5 @@ it("shows the opening denominator and median in the briefing and Spot View only 
   expect(derive({ ...current, pin: { x: 0, z: -330 } }).opening).toBeNull();
   expect(derive({ ...current, weather: { speed: 4, from: 90, guide: true } }).opening).toBeNull();
   expect(derive({ ...current, saved }).opening).toBeNull();
+  expect(derive({ ...current, saved: undefined }).opening).toBeNull();
 });

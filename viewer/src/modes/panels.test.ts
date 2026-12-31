@@ -9,6 +9,7 @@ import { AreaList, ShotProfile, SurfaceBar } from "../OutcomePanel";
 import type { SavedHoleStrategy } from "../plannerApi";
 import { ProfilesModal } from "../shell/ProfilesModal";
 import { SHOT_ASSUMPTION_WARNING, type HoleShotResult } from "../shot";
+import { RoundPanel } from "./RoundPanel";
 import { HolePlannerPanel } from "./HolePlannerPanel";
 import { InfoDisclosure } from "./InfoDisclosure";
 import { ShotSimulatorPanel } from "./ShotSimulatorPanel";
@@ -32,13 +33,16 @@ function planner(over: Partial<ComponentProps<typeof HolePlannerPanel>> = {}) {
       clubs,
       wind: "0",
       windFrom: "0",
-      onWind: noop,
-      onWindFrom: noop,
+      courseId: "test",
+      preference: "balanced",
+      ranges: {},
+      miss: { lateral_bias_yd: 0, distance_bias_yd: 0, execution_rate: 0.7 },
       online: false,
       onSelectHole: noop,
       onScene: noop,
       onOptimalZones: noop,
       onFit: noop,
+      onFocus: noop,
       savedStrategies: null,
       onSavedChange: noop,
       ...over,
@@ -63,8 +67,10 @@ function simulator(over: Partial<ComponentProps<typeof ShotSimulatorPanel>> = {}
       onClearBall: noop,
       wind: "0",
       windFrom: "0",
-      onWind: noop,
-      onWindFrom: noop,
+      courseId: "test",
+      preference: "balanced",
+      ranges: {},
+      miss: { lateral_bias_yd: 0, distance_bias_yd: 0, execution_rate: 0.7 },
       online: false,
       onOverlay: noop,
       onOptimalZones: noop,
@@ -249,4 +255,15 @@ describe("panels.css", () => {
     expect(css).toContain("var(--gs-pine-950, ");
     expect(css.match(/var\(--gs-[\w-]+\s*\)/g)).toBeNull();
   });
+});
+
+it("offers explicit putt scoring only on completed simulated holes", () => {
+  const hole = {hole: 1, par: 4, shots: [], penalties: 0, putts: 2, score: 4, unfinished: false};
+  const html = renderToStaticMarkup(createElement(RoundPanel, {
+    holes: [hole, {...hole, hole: 2, unfinished: true, score: null, putts: null}],
+    busy: false, serverOnline: true, status: null, selected: null, error: null,
+    onPlay: noop, onCancel: noop, onSelectShot: noop, onScore: noop,
+  }));
+  expect(html.match(/Update simulated score/g)).toHaveLength(1);
+  expect(html).toContain("2 assumed putts");
 });

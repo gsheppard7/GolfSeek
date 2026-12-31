@@ -129,3 +129,32 @@ export function frameBounds(bounds: LocalBoundsXZ, width: number, height: number
   const halfZ = (metersPerPixel * height) / 2;
   return { ...bounds, minX: x - halfX, maxX: x + halfX, minZ: z - halfZ, maxZ: z + halfZ };
 }
+
+/** Simulated round only. Practice reads never call this or write to the server. */
+export function scorePutts<T extends {
+  shots: unknown[]; penalties: number; unfinished: boolean; putts: number | null; score: number | null;
+}>(row: T, putts: number): T {
+  if (row.unfinished || row.putts == null || !Number.isSafeInteger(putts) || putts < 1) return row;
+  const score = row.shots.length + row.penalties + putts;
+  return Number.isSafeInteger(score) ? { ...row, putts, score, enteredPutts: true } : row;
+}
+
+export function matchesPlayer(
+  response: { course_id?: string; player_id?: string } | null, course: string, player: string,
+) {
+  return response?.course_id === course && response.player_id === player;
+}
+
+export function advanceToTee<T extends {elevation: number | null}>(
+  next: {hole: number | null; tee: {easting: number; northing: number} | null} | null | undefined,
+  sample: (east: number, north: number) => T | null,
+  select: (hole: number) => void,
+  place: (start: T) => void,
+) {
+  if (!next?.hole || !next.tee) return false;
+  const start = sample(next.tee.easting, next.tee.northing);
+  if (start?.elevation == null) return false;
+  select(next.hole);
+  place(start);
+  return true;
+}

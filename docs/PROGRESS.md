@@ -1,5 +1,13 @@
 # Progress
 
+## App integration · 2026-12-31
+
+Next T129 (in progress). T130–T136 remain todo. See [QA, evidence and unrun checks](CADDIE_GREEN_QA.md). This worktree has the B7 package gap. No verification flags or saved course files changed.
+
+- Connected controlled conditions, corrected the misplaced opening field in the picker, kept saved plans scoped by course and profile, preserved existing plans during bulk saves, and added retry. Fixed default-player range writes, stale clouds and projections, next-tee placement and replay selection. Integrated practice and explicit simulated putt counts.
+- Viewer files under viewer/src include App.tsx, DecisionMap.tsx, RoundPanel.tsx, CaddieMap.tsx, caddieMap.ts, api.ts, round.ts, entry/{appView.ts,briefing.ts,HoleBriefing.tsx}, modes/{HolePlannerPanel,ShotSimulatorPanel,CaddiePanel,RoundPanel}.tsx, caddieMap.test.ts, caddieIntegration.test.ts, greenIntegration.test.ts, entry/briefing.test.ts and modes/panels.test.ts. Also tests/test_play_api.py and docs/{ARCHITECTURE,DECISIONS,PROGRESS,TASKS,BLOCKERS,CADDIE_GREEN_QA}.md.
+- `.venv/bin/python -m pytest`, `npm --prefix viewer test`, `npm --prefix viewer run build` each exited 127. `PYTHONPATH=src /opt/homebrew/bin/python3.11 -m pytest --tb=short --disable-warnings` with loopback exited 1 (285 passed, 26 skipped, 4 missing-artifact failures). Focused Node fallback 17 passed. `PYTHONPATH=src /opt/homebrew/bin/python3.11 -m pytest tests/test_overnight_status.py --disable-warnings` passed 4 after the roadmap edits. Seeded benchmark and candidate tests with GOLFSEEK_FAST=8192 passed 9 and skipped 1. Commands, performance limits and prior workstream evidence are in the QA report, CADDIE_BENCHMARK.md and GREEN_COVERAGE.md.
+
 ## Paired caddie benchmark, 2026-12-30
 
 Changed src/golfseek/{benchmark,evaluate_positions,candidate_evaluation,hole_strategy}.py, scripts/benchmark_caddie.py, tests/test_{caddie_benchmark,evaluate_positions}.py, docs/CADDIE_BENCHMARK.md and this log. See the benchmark report for exact experiment commands and test-only results. Next related task T135 needs B7 packages, absent here. No status change.

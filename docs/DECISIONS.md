@@ -464,3 +464,9 @@ Use the green.v1 inverse read for the explorer. Keep its Stimp, ball and cup loc
 even when launched alongside a comparison. A practice cup may differ from the saved
 pin, so only detached preview coordinates leave the editor. Existing practice
 clouds and scoring continue to use their own inputs.
+
+## Shared conditions and simulated score edits · 2026-12-31
+
+Keep one profile and tee picker in the top bar and one conditions editor per active planning surface. Duplicate wind and preference inputs made it easy to carry an invisible setting into a second tool. Show detailed candidate rates from the validated card once. Keep legacy summaries for responses without cards. Close rankings can change across samples, so label estimates and preserve the separate replay distribution.
+
+Bulk projection saves fill unsaved holes only. Explicit single-plan saves remain available. Historical plans cannot inherit a new recommendation. Practice ball and cup edits are disposable. Entered putts replace the assumed count for a finished simulated hole and never append to the recorded round. Changing simulation settings or starting another simulation clears that in-memory run.

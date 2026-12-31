@@ -34,7 +34,7 @@ export interface SimulationCard {
 export interface Opening {
   card: SimulationCard;
   alternatives: SimulationCard[];
-  source: "Plan" | "Calm guide" | "Round";
+  source: "Plan" | "Calm guide" | "Round" | "Recommendation";
 }
 
 const point = (p: Point) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite);
@@ -117,4 +117,19 @@ export function briefingKey(input: {
   active: boolean; attempt: number;
 }) {
   return JSON.stringify(input);
+}
+
+/** A live strategy is for the selected lie, which may be beyond the tee. */
+export function strategyOpening(hole: number, result?: {
+  recommendation?: { club_id?: string; caddie?: SimulationCard } | null;
+  alternatives?: { club_id?: string; caddie?: SimulationCard }[];
+} | null): Opening | null {
+  const pick = result?.recommendation;
+  if (!pick?.club_id || !validCard(pick.caddie, hole, pick.club_id)) return null;
+  const card = pick.caddie;
+  const alternatives = (result?.alternatives ?? []).flatMap(a =>
+    validCard(a.caddie, hole, a.club_id) && a.caddie.input_id !== card.input_id &&
+    a.caddie.origin_xz.every((v,i) => v === card.origin_xz[i]) &&
+    a.caddie.pin_xz.every((v,i) => v === card.pin_xz[i]) ? [a.caddie] : []);
+  return { card, alternatives, source: "Recommendation" };
 }

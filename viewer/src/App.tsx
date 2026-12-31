@@ -1,3 +1,8 @@
+import { GreenExplorer } from "./GreenExplorer.jsx";
+import { greenBookPoint } from "./roundGreenBook";
+import { CaddieMap, CaddieControls, type CaddieControlsProps } from "./CaddieMap.jsx";
+import { strategyOpening, type Risk, type SimulationCard } from "./caddieMap";
+import { advanceToTee, matchesPlayer, scorePutts } from "./entry/appView";
 import { checkCourse } from "./courseHealth";
 import {
   rangeError,
@@ -354,7 +359,12 @@ export function App() {
   const [appMode, setAppMode] = useState<AppMode>("plan");
   const [profileId, setProfileId] = useState("default");
   const [profilesOpen, setProfilesOpen] = useState(false);
-  const [savedStrategies, setSavedStrategies] = useState<SavedStrategiesResponse | null>(null);
+  const [savedError, setSavedError] = useState(false);
+  const [savedRetry, setSavedRetry] = useState(0);
+  const [savedReply, setSavedStrategies] = useState<SavedStrategiesResponse | null>(null);
+  const savedStrategies = matchesPlayer(savedReply, courseId, profileId) ? savedReply : null;
+  const activeProfile = useRef(profileId);
+  const saveRevision = useRef(0);
   const [shotBall, setShotBall] = useState<Sample | null>(null);
   const [shotTarget, setShotTarget] = useState<Sample | null>(null);
   const [shotTargetMode, setShotTargetMode] = useState<"pin" | "custom">("pin");
@@ -386,38 +396,17 @@ export function App() {
   const [unrestricted, setUnrestricted] = useState(false);
   const [overlayOpacity, setOverlayOpacity] = useState(0.42);
   const [comparisons, setComparisons] = useState<{ label: string; shot: PlayedShot }[]>([]);
-  const [strategyResult, setStrategyResult] = useState<{
-    formula?: string;
-    note?: string;
-    recommendation?: {
-      club_id?: string;
-      club_name?: string;
-      target_label?: string;
-      aim_azimuth_deg?: number;
-      target_distance_m?: number;
-      carry_target_yd?: number;
-      expected_cost?: number;
-      fairway_rate?: number;
-      green_rate?: number;
-      rough_rate?: number;
-      water_rate?: number;
-    } | null;
-    alternatives?: {
-      club_name?: string;
-      target_label?: string;
-      aim_azimuth_deg?: number;
-      fairway_rate?: number;
-      green_rate?: number;
-      rough_rate?: number;
-      water_rate?: number;
-    }[];
-  } | null>(null);
+  const [strategyResult, setStrategyResult] = useState<Awaited<ReturnType<typeof requestStrategy>> | null>(null);
+  const [practice, setPractice] = useState(false);
+  const [briefingChoice, setBriefingChoice] = useState<SimulationCard | null>(null);
+  const [alternative, setAlternative] = useState<SimulationCard | null>(null);
+  const [dispersion, setDispersion] = useState(1);
   const [caddieSteps, setCaddieSteps] = useState<CaddieStep[]>([]);
   const [caddieNotice, setCaddieNotice] = useState<string | null>(null);
   const [caddieReview, setCaddieReview] = useState<number | null>(null);
   const [roundReview, setRoundReview] = useState<{ hole: number; index: number } | null>(null);
   const [finderResult, setFinderResult] = useState<FinderResult | null>(null);
-  const [preference, setPreference] = useState("balanced");
+  const [preference, setPreference] = useState<Risk>("balanced");
   const [startDir, setStartDir] = useState("");
   const [curve, setCurve] = useState("");
   const [strike, setStrike] = useState("");
@@ -441,6 +430,14 @@ export function App() {
         setStoredTeeRoundAnchor(null);
       }
     }
+    stopRequest();
+    if (appMode === "caddie") {
+      setStrategyResult(null);
+      setPlayedCloud(null);
+      setPlayedShot(null);
+    }
+    setGuide(null);
+    setGreenNote(null);
     setStartPoint(next.start);
     setAimPoint(next.aim);
   }
@@ -474,9 +471,18 @@ export function App() {
     setLastAction({ kind: "camera_changed", detail: "reset_view" });
   }
 
-  function applyHoleOverlaySelection(next: HoleOverlaySelection) {
-    if (next !== selectedHole) {
-      if (appMode !== "rounds") stopRequest();
+  function applyHoleOverlaySelection(next: HoleOverlaySelection, advancing = false) {
+    if (!advancing && appMode === "rounds" && busy) {
+      stopRequest();
+      setRoundStatus("Round canceled.");
+    }
+    if (next !== selectedHole || advancing) {
+      if (!advancing) stopRequest();
+      setGreenNote(null);
+      setGuide(null);
+      setGreenReadError(null);
+      setFireShotError(null);
+      setPractice(false);
       setPlan(null);
       setPlanBall(null);
       setRoundReview(null);
@@ -597,15 +603,17 @@ export function App() {
         ]);
         if (ctl.signal.aborted) return;
         setBag(bag);
-        setPlayerName(player.name || "Default golfer");
-        setPlayerClubs(player.clubs || []);
-        setClubId((id) => id || player.clubs?.[0]?.id || "driver");
-        if (player.miss)
-          setGolferMiss({
-            lateral_bias_yd: player.miss.lateral_bias_yd ?? 0,
-            distance_bias_yd: player.miss.distance_bias_yd ?? 0,
-            execution_rate: player.miss.execution_rate ?? 0.7,
-          });
+        if (activeProfile.current === player.id) {
+          setPlayerName(player.name || "Default golfer");
+          setPlayerClubs(player.clubs || []);
+          setClubId((id) => id || player.clubs?.[0]?.id || "driver");
+          if (player.miss)
+            setGolferMiss({
+              lateral_bias_yd: player.miss.lateral_bias_yd ?? 0,
+              distance_bias_yd: player.miss.distance_bias_yd ?? 0,
+              execution_rate: player.miss.execution_rate ?? 0.7,
+            });
+        }
         setPins(pins.pins || []);
         setRoundShots(round.shots || []);
         setPlayServerOk(true);
@@ -622,15 +630,19 @@ export function App() {
   useEffect(() => {
     if (!playServerOk) return;
     let stale = false;
+    setSavedError(false);
+    const revision = saveRevision.current;
     fetchSavedStrategies(profileId)
       .then((res) => {
-        if (!stale) setSavedStrategies(res);
+        if (stale || revision !== saveRevision.current) return;
+        if (matchesPlayer(res, courseId, profileId)) setSavedStrategies(res);
+        else setSavedError(true);
       })
-      .catch(() => {});
+      .catch(() => { if (!stale && revision === saveRevision.current) setSavedError(true); });
     return () => {
       stale = true;
     };
-  }, [playServerOk, profileId, courseId]);
+  }, [playServerOk, profileId, courseId, savedRetry]);
 
   useEffect(() => {
     if (!playServerOk) {
@@ -641,7 +653,34 @@ export function App() {
     }
   }, [playServerOk]);
 
-  const shortcuts = mapShortcutsActive(view, profilesOpen || spot != null);
+  // Only a change of round-wide inputs cancels automatic advancement.
+  useEffect(() => {
+    stopRequest();
+    setStrategyResult(null);
+    setAlternative(null);
+    setGuide(null);
+    setGreenNote(null);
+    setCaddieReview(null);
+    setCaddieSteps([]);
+    setCaddieNotice(null);
+    setRoundReview(null);
+    setRoundHoles([]);
+    setRoundStatus(null);
+    setPlayedCloud(null);
+    setPlayedShot(null);
+    setPlan(null);
+    setShotOverlay(null);
+    setShotCloud(null);
+    setOptimalZones(null);
+    setZoneScene(null);
+  }, [courseId, profileId, playerClubs, golferMiss, teeSetId, pins, windSpeed, windFrom, dispersion, preference, unrestricted, playServerOk]);
+
+  useEffect(() => {
+    const reframe = () => setOrbitFrameSeq(seq => seq + 1);
+    window.addEventListener("resize", reframe);
+    return () => window.removeEventListener("resize", reframe);
+  }, []);
+  const shortcuts = mapShortcutsActive(view, profilesOpen || spot != null || practice);
   useEffect(() => {
     if (!loaded || !shortcuts) return;
     function onKeyDown(event: KeyboardEvent) {
@@ -738,6 +777,12 @@ export function App() {
   const caddieReviewStep = appMode === "caddie" && caddieReview != null ? caddieSteps[caddieReview] : null;
   const roundReviewHole = appMode === "rounds" ? roundHoles.find((hole) => hole.hole === roundReview?.hole) : null;
   const roundReviewLine = roundReviewHole && roundReview ? roundReviewHole.shots[roundReview.index] : null;
+  const decision = caddieReviewStep ? caddieReviewStep.opening : roundReviewLine ? roundReviewLine.opening :
+    typeof selectedHole === "number" && (appMode === "caddie" || appMode === "rounds")
+      ? strategyOpening(selectedHole, strategyResult) : null;
+  const activeDecision = decision?.alternatives.find(card => card === alternative) ?? decision?.card;
+  const previewingAlternative = !!decision && activeDecision !== decision.card;
+  useEffect(() => setAlternative(null), [decision?.card]);
   const focusedShot = caddieReviewStep?.shot || roundReviewLine?.shot || playedShot;
   const focusedCloud = caddieReviewStep?.cloud || roundReviewLine?.cloud || playedCloud;
   const drawnShot =
@@ -838,7 +883,7 @@ export function App() {
   const railHoles = scorecard?.holes?.length
     ? scorecard.holes
     : HOLE_NUMBERS.map((hole) => ({ hole, name: `Hole ${hole}`, par: 0, yards: {} as Record<string, number> }));
-  const mappedHoles = new Set(
+  const mappedHoles = new Set<number>(
     featurePolygons.map((polygon) => polygon.hole).filter((hole): hole is number => hole != null),
   );
   const selectedScorecard =
@@ -859,7 +904,8 @@ export function App() {
       aim_azimuth_deg: aimDeg,
       hole: typeof selectedHole === "number" ? selectedHole : null,
       club_id: clubId || "driver",
-      player_id: "default",
+      player_id: profileId,
+      miss: golferMiss,
       model: "ballistic",
       mode: unrestricted ? "unrestricted" : "player",
       wind_speed_m_s: Number(windSpeed) || 0,
@@ -887,6 +933,7 @@ export function App() {
 
   function stopRequest() {
     abortRef.current?.abort();
+    abortRef.current = null;
     setBusy(false);
     setBusyAction(null);
   }
@@ -909,17 +956,20 @@ export function App() {
     try {
       const seed = Math.floor(Math.random() * 1_000_000_000);
       const cloud = await requestCloud(ballisticBody(Number(sampleCount), seed), signal);
+      if (signal.aborted) return;
       setPlayedCloud(cloud);
       setPlayedShot(cloud.highlight ?? null);
       setIsolateRound(true);
       setMapView("simulated");
       setLastAction({ kind: "fired" });
     } catch (reason) {
-      if (reason instanceof DOMException && reason.name === "AbortError") return;
+      if (signal.aborted || (reason instanceof DOMException && reason.name === "AbortError")) return;
       setFireShotError(reason instanceof Error ? reason.message : String(reason));
     } finally {
-      setBusy(false);
-      setBusyAction(null);
+      if (abortRef.current?.signal === signal) {
+        setBusy(false);
+        setBusyAction(null);
+      }
     }
   }
 
@@ -942,7 +992,8 @@ export function App() {
     ] as const;
     for (const key of keys) {
       const value = club[key];
-      if (typeof value === "number") entry[key] = value;
+      if (typeof value === "number") entry[key] =
+        key === "carry_std_yd" || key === "lateral_std_yd" ? value * dispersion : value;
     }
     return entry;
   }
@@ -966,23 +1017,12 @@ export function App() {
     setCaddieNotice(null);
     setCaddieReview(null);
     setStrategyResult(null);
-    const shared = {
-      easting,
-      northing,
-      hole: typeof selectedHole === "number" ? selectedHole : null,
-      player_id: "default",
-      model: "ballistic",
-      mode: unrestricted ? "unrestricted" : "player",
-      wind_speed_m_s: Number(windSpeed) || 0,
-      wind_from_deg: Number(windFrom) || 0,
-      club_ranges: clubRangeBag(),
-    };
     try {
       const fetched = await fetchRecommendation({
         easting,
         northing,
         aim,
-        hole: shared.hole,
+        hole: typeof selectedHole === "number" ? selectedHole : null,
         signal,
         count: Number(sampleCount) || 200,
       });
@@ -1003,11 +1043,13 @@ export function App() {
       const aimSample = sampleFromEasting(easting + distance * Math.cos(rad), northing - distance * Math.sin(rad));
       if (aimSample) setAimPoint(aimSample);
     } catch (reason) {
-      if (reason instanceof DOMException && reason.name === "AbortError") return;
+      if (signal.aborted || (reason instanceof DOMException && reason.name === "AbortError")) return;
       setFireShotError(reason instanceof Error ? reason.message : String(reason));
     } finally {
-      setBusy(false);
-      setBusyAction(null);
+      if (abortRef.current?.signal === signal) {
+        setBusy(false);
+        setBusyAction(null);
+      }
     }
   }
 
@@ -1020,10 +1062,13 @@ export function App() {
     count: number;
   }) {
     const shared = {
+      candidate_model: "caddie.v1",
+      profile_spread: true,
       easting: args.easting,
       northing: args.northing,
       hole: args.hole,
-      player_id: "default",
+      player_id: profileId,
+      miss: golferMiss,
       model: "ballistic",
       mode: unrestricted ? "unrestricted" : "player",
       wind_speed_m_s: Number(windSpeed) || 0,
@@ -1065,6 +1110,7 @@ export function App() {
       ...caddieSteps,
       {
         club: strategyResult.recommendation.club_name || "Shot",
+        opening: decision,
         fromLie: ballLie || "unknown",
         carryYd: Math.round(metersToYards(selected.carry_m)),
         resultLie: selected.rest.surface_class,
@@ -1122,6 +1168,7 @@ export function App() {
     setBusyAction("cloud");
     setFireShotError(null);
     setRoundHoles([]);
+    setPractice(false);
     setCustomAim(false);
     setMapView("simulated");
     setIsolateRound(true);
@@ -1129,7 +1176,7 @@ export function App() {
     try {
       for (let hole = 1; hole <= 18; hole += 1) {
         if (signal.aborted) break;
-        applyHoleOverlaySelection(hole);
+        applyHoleOverlaySelection(hole, true);
         setRoundStatus(`Hole ${hole}`);
         const pin = pins.find((item) => item.hole === hole && item.easting != null && item.northing != null);
         const attempt = loadStoredTeeShotAttempt(
@@ -1161,23 +1208,16 @@ export function App() {
         let penalties = 0;
         let finished = false;
         let putts: number | null = null;
-        let canceled = false;
         setStartPoint(attempt.start);
         setBallLie("tee");
         const pinAim = sampleFromEasting(pin.easting, pin.northing);
         if (pinAim) setAimPoint(pinAim);
         for (let swing = 0; swing < 8; swing += 1) {
-          if (signal.aborted) {
-            canceled = true;
-            break;
-          }
+          if (signal.aborted) return;
           setRoundStatus(`Hole ${hole} · shot ${swing + 1}`);
           const aim = (Math.atan2(-(pin.northing - northing), pin.easting - easting) * 180) / Math.PI;
           const fetched = await fetchRecommendation({ easting, northing, aim, hole, signal, count: 40 });
-          if (signal.aborted) {
-            canceled = true;
-            break;
-          }
+          if (signal.aborted) return;
           const recommendation = fetched.result.recommendation;
           const cloud = fetched.cloud;
           if (!recommendation || !cloud?.highlight?.rest) break;
@@ -1195,6 +1235,7 @@ export function App() {
           }
           setPlayedShot(actual);
           shots.push({
+            opening: strategyOpening(hole, fetched.result),
             club: recommendation.club_name || "Shot",
             lie,
             carryYd: Math.round(metersToYards(actual.carry_m)),
@@ -1234,7 +1275,7 @@ export function App() {
           nextHoles.sort((a, b) => a.hole - b.hole);
           played.splice(0, played.length, ...nextHoles);
           setRoundHoles(nextHoles.map((item) => ({ ...item, shots: [...item.shots] })));
-          if (finished || canceled) break;
+          if (finished) break;
         }
         if (!finished) {
           const row: RoundHoleResult = {
@@ -1245,7 +1286,7 @@ export function App() {
             putts,
             score: null,
             unfinished: true,
-            note: canceled ? "Canceled." : "Stopped before the green. No score was guessed.",
+            note: "Stopped before the green. No score was guessed.",
           };
           const nextHoles = played.filter((item) => item.hole !== hole);
           nextHoles.push(row);
@@ -1253,10 +1294,10 @@ export function App() {
           played.splice(0, played.length, ...nextHoles);
           setRoundHoles(nextHoles.map((item) => ({ ...item, shots: [...item.shots] })));
         }
-        if (canceled) break;
       }
       setRoundStatus(signal.aborted ? "Round canceled." : "Round complete.");
     } catch (reason) {
+      if (signal.aborted) return;
       if (reason instanceof DOMException && reason.name === "AbortError") {
         setRoundStatus("Round canceled.");
         return;
@@ -1264,8 +1305,10 @@ export function App() {
       setFireShotError(reason instanceof Error ? reason.message : String(reason));
       setRoundStatus("The round stopped on an error.");
     } finally {
-      setBusy(false);
-      setBusyAction(null);
+      if (abortRef.current?.signal === signal) {
+        setBusy(false);
+        setBusyAction(null);
+      }
     }
   }
 
@@ -1437,22 +1480,22 @@ export function App() {
       }
       return;
     }
-    setBusy(true);
+    const signal = armRequest();
     setBusyAction("fire");
     setFireShotError(null);
     try {
       const shot = await recordShot(shotBody());
+      if (signal.aborted) return;
       setPlayedShot(shot);
       setIsolateRound(true);
       setCameraView((view) => reduceCameraCommand(view, { type: "orbit" }).view);
       setLastAction({ kind: "fired" });
       const round = await loadRound();
-      setRoundShots(round.shots || []);
+      if (!signal.aborted) setRoundShots(round.shots || []);
     } catch (reason) {
-      setFireShotError(reason instanceof Error ? reason.message : String(reason));
+      if (!signal.aborted) setFireShotError(reason instanceof Error ? reason.message : String(reason));
     } finally {
-      setBusy(false);
-      setBusyAction(null);
+      if (!signal.aborted) stopRequest();
     }
   }
 
@@ -1470,8 +1513,9 @@ export function App() {
       }}
       onSave={() => {
         if (!playServerOk) return;
-        void savePlayerRanges(playerClubs, golferMiss)
+        void savePlayerRanges(playerClubs, golferMiss, profileId)
           .then((payload) => {
+            if (activeProfile.current !== profileId) return;
             setPlayerClubs(payload.clubs || playerClubs);
             if (payload.miss)
               setGolferMiss({
@@ -1536,6 +1580,8 @@ export function App() {
   }
 
   function resetTools(mode: AppMode) {
+    setPractice(false);
+    if (appMode === "rounds" && busy) setRoundStatus("Round canceled.");
     setZone(0);
     setShowDots(true);
     setFound(null);
@@ -1566,10 +1612,27 @@ export function App() {
     setDeveloperMode(!developerMode);
   }
 
+  const conditions: CaddieControlsProps = {
+    // Top bar already owns the profile and scorecard tee pickers.
+    players: [], tees: [],
+    value: { playerId: profileId, teeId: teeSetId, wind: windSpeed, windFrom, dispersion, risk: preference },
+    onChange(patch) {
+      if (patch.wind != null) setWindSpeed(patch.wind);
+      if (patch.windFrom != null) setWindFrom(patch.windFrom);
+      if (patch.risk) setPreference(patch.risk);
+      if (patch.dispersion != null) setDispersion(patch.dispersion);
+    },
+  };
+  const contextKey = JSON.stringify([courseId, profileId, teeSetId, pins, playServerOk]);
   const onLanding = view.screen === "landing";
   const inTools = view.screen === "tools";
   const notice = (
     <>
+      {playServerOk && savedError && (
+        <div className="server-note" role="alert">
+          Saved plans unavailable. <button type="button" onClick={() => setSavedRetry(n => n + 1)}>Retry plans</button>
+        </div>
+      )}
       {healthError && (
         <div className="server-note" role="alert">
           {healthError} <button onClick={() => setRetry((n) => n + 1)}>Retry</button>
@@ -1632,7 +1695,9 @@ export function App() {
         activeId={profileId}
         onClose={() => setProfilesOpen(false)}
         onSelect={(profile: FullProfile) => {
+          activeProfile.current = profile.id;
           setProfileId(profile.id);
+          if (!profile.miss) setGolferMiss({ lateral_bias_yd: 0, distance_bias_yd: 0, execution_rate: 0.7 });
           setPlayerName(profile.name);
           setPlayerClubs(profile.clubs || []);
           if (profile.miss) {
@@ -1675,6 +1740,9 @@ export function App() {
       {view.screen === "briefing" && (
         <div className="shell-dock shell-dock--briefing">
           <HoleBriefing
+            controls={conditions}
+            onDecision={setBriefingChoice}
+            courseId={courseId}
             hole={view.hole}
             holes={scorecard?.holes ?? NO_HOLES}
             teeSet={scorecard?.tee_sets?.find((tee) => tee.id === teeSetId) ?? null}
@@ -1717,9 +1785,23 @@ export function App() {
         bodyClassName="mode-column"
         notice={notice}
       >
+        {typeof selectedHole === "number" && (planning || shooting || appMode === "rounds" || appMode === "caddie" || appMode === "shotlab") &&
+          (practice ? <GreenExplorer courseId={courseId} hole={selectedHole}
+            initialBall={greenBookPoint(shooting ? shotBall : planning ? null : startPoint)}
+            initialCup={greenBookPoint(pinSample)} onClose={() => setPractice(false)}/>
+            : <button type="button" className="ge-open" disabled={busy} onClick={() => setPractice(true)}>Explore practice green</button>)}
+        {(planning || shooting || appMode === "rounds" || appMode === "caddie") && <CaddieControls {...conditions}/>}
+        {decision && <CaddieMap opening={decision} clubs={playerClubs} onFocus={focusPoints} onSelect={setAlternative}/>}
+        {previewingAlternative && <small>Alternative preview. Return to the recommendation to play its simulated rest.</small>}
         {planning &&
           (typeof selectedHole === "number" && playerClubs.length ? (
             <HolePlannerPanel
+              key={contextKey}
+              courseId={courseId}
+              preference={preference}
+              miss={golferMiss}
+              ranges={clubRangeBag()}
+              onFocus={focusPoints}
               hole={selectedHole}
               par={selectedScorecard?.par || null}
               playerId={profileId}
@@ -1727,15 +1809,18 @@ export function App() {
               clubs={playerClubs}
               wind={windSpeed}
               windFrom={windFrom}
-              onWind={setWindSpeed}
-              onWindFrom={setWindFrom}
               online={!!playServerOk}
               onSelectHole={(h) => applyHoleOverlaySelection(h)}
               onScene={setPlan}
               onOptimalZones={setOptimalZones}
               onFit={fitHole}
               savedStrategies={savedStrategies}
-              onSavedChange={setSavedStrategies}
+              onSavedChange={(reply) => {
+                if (!matchesPlayer(reply, courseId, activeProfile.current)) return;
+                saveRevision.current++;
+                setSavedError(false);
+                setSavedStrategies(reply);
+              }}
             />
           ) : (
             <p>Choose a mapped hole and connect its shot server to plan holes.</p>
@@ -1743,6 +1828,7 @@ export function App() {
         {shooting &&
           (typeof selectedHole === "number" && playerClubs.length ? (
             <ShotSimulatorPanel
+              key={contextKey}
               hole={selectedHole}
               par={selectedScorecard?.par || null}
               playerId={profileId}
@@ -1761,8 +1847,10 @@ export function App() {
               }}
               wind={windSpeed}
               windFrom={windFrom}
-              onWind={setWindSpeed}
-              onWindFrom={setWindFrom}
+              courseId={courseId}
+              ranges={clubRangeBag()}
+              miss={golferMiss}
+              preference={preference}
               online={!!playServerOk}
               onOverlay={setShotOverlay}
               onOptimalZones={setOptimalZones}
@@ -1867,7 +1955,7 @@ export function App() {
             }}
             onSaveRanges={() => {
               if (!playServerOk) return;
-              void savePlayerRanges(playerClubs)
+              void savePlayerRanges(playerClubs, undefined, profileId)
                 .then(() => setRangeNote("Ranges saved for this player."))
                 .catch((reason) => setRangeNote(reason instanceof Error ? reason.message : String(reason)));
             }}
@@ -1895,13 +1983,11 @@ export function App() {
         )}
         {appMode === "caddie" && (
           <CaddiePanel
-            preference={preference}
-            onPreference={setPreference}
             busy={busy}
             serverOnline={playServerOk === true}
             ready={playServerOk === true && startPoint != null}
             canTake={
-              playedShot?.rest != null &&
+              !previewingAlternative && playedShot?.rest != null &&
               caddieNotice == null &&
               caddieReview == null &&
               !!strategyResult?.recommendation
@@ -1923,7 +2009,7 @@ export function App() {
             medianCarryYd={
               playedCloud?.carry_m?.p50 == null ? null : Math.round(metersToYards(playedCloud.carry_m.p50))
             }
-            result={strategyResult}
+            result={decision ? null : strategyResult}
             steps={caddieSteps}
             notice={caddieNotice}
             error={fireShotError}
@@ -1943,8 +2029,10 @@ export function App() {
             status={roundStatus}
             holes={roundHoles}
             onPlay={() => void playRound()}
-            onCancel={stopRequest}
+            onScore={(hole, putts) => setRoundHoles(rows => rows.map(row => row.hole === hole ? scorePutts(row, putts) : row))}
+            onCancel={() => { stopRequest(); setRoundStatus("Round canceled."); }}
             onSelectShot={(hole, index) => {
+              setPractice(false);
               if (selectedHole !== hole) applyHoleOverlaySelection(hole);
               setRoundReview({ hole, index });
               setMapView("simulated");
@@ -2298,20 +2386,24 @@ export function App() {
                         typeof selectedHole === "number" ? selectedHole : null,
                         startPoint,
                       );
+                      const signal = armRequest();
                       void recordDrop(body)
                         .then(() => {
+                          if (signal.aborted) return;
                           const outcome = dropSucceededOutcome(sample);
                           setStartPoint(outcome.nextStart);
                           setRoundMessage(outcome.successMessage);
                           setLastAction({ kind: "dropped" });
                           return loadRound();
                         })
-                        .then((payload) => setRoundShots(payload.shots || []))
+                        .then((payload) => { if (!signal.aborted && payload) setRoundShots(payload.shots || []); })
                         .catch((reason: unknown) => {
+                          if (signal.aborted) return;
                           const outcome = dropFailedOutcome(reason);
                           setDropError(outcome.dropError);
                           setStartPoint(priorStart);
-                        });
+                        })
+                        .finally(() => { if (!signal.aborted) stopRequest(); });
                     }}
                     onCloud={() => {
                       if (shouldIgnoreCloudClick(roundActionState)) {
@@ -2321,18 +2413,18 @@ export function App() {
                         return;
                       }
                       setCloudError(null);
-                      setBusy(true);
+                      const signal = armRequest();
                       setBusyAction("cloud");
-                      requestCloud({ ...shotBody(), count: 80 })
+                      requestCloud({ ...shotBody(), count: 80 }, signal)
                         .then((cloud) => {
+                          if (signal.aborted) return;
                           setPlayedCloud(cloud);
                           setGuide(null);
                           setIsolateRound(true);
                         })
-                        .catch((reason: unknown) => setCloudError(cloudFailedOutcome(reason).cloudError))
+                        .catch((reason: unknown) => !signal.aborted && setCloudError(cloudFailedOutcome(reason).cloudError))
                         .finally(() => {
-                          setBusy(false);
-                          setBusyAction(null);
+                          if (!signal.aborted) stopRequest();
                         });
                     }}
                     onGuide={() => {
@@ -2343,17 +2435,17 @@ export function App() {
                         return;
                       }
                       setGuideError(null);
-                      setBusy(true);
+                      const signal = armRequest();
                       setBusyAction("guide");
-                      requestGuide({ ...shotBody(), count: 8 })
+                      requestGuide({ ...shotBody(), count: 8 }, signal)
                         .then((payload) => {
+                          if (signal.aborted) return;
                           setGuide(payload);
                           setPlayedCloud(null);
                         })
-                        .catch((reason: unknown) => setGuideError(guideFailedOutcome(reason).guideError))
+                        .catch((reason: unknown) => !signal.aborted && setGuideError(guideFailedOutcome(reason).guideError))
                         .finally(() => {
-                          setBusy(false);
-                          setBusyAction(null);
+                          if (!signal.aborted) stopRequest();
                         });
                     }}
                     onGreen={() => {
@@ -2366,11 +2458,13 @@ export function App() {
                       const point = aimPoint || sample;
                       if (!point) return;
                       setGreenReadError(null);
-                      requestGreen(point.easting, point.northing)
+                      const signal = armRequest();
+                      requestGreen(point.easting, point.northing, signal)
                         .then((payload) => {
-                          setGreenNote(formatGreenReadNote(payload));
+                          if (!signal.aborted) setGreenNote(formatGreenReadNote(payload));
                         })
-                        .catch((reason: unknown) => setGreenReadError(greenReadFailedOutcome(reason).greenReadError));
+                        .catch((reason: unknown) => !signal.aborted && setGreenReadError(greenReadFailedOutcome(reason).greenReadError))
+                        .finally(() => { if (!signal.aborted) stopRequest(); });
                     }}
                     onBook={() => {
                       if (shouldIgnoreHoleBookClick(roundActionState)) {
@@ -2391,27 +2485,37 @@ export function App() {
                     }}
                     onClearHole={(hole) => {
                       if (!playServerOk) return;
+                      const signal = armRequest();
                       clearHole(hole)
-                        .then((payload) => setRoundShots(payload.shots))
+                        .then((payload) => {
+                          if (signal.aborted) return;
+                          setRoundShots(payload.shots);
+                          setPlayedShot(null);
+                          setPlayedCloud(null);
+                          setReplayShot(null);
+                        })
                         .catch((reason: unknown) =>
-                          setRoundMessage(reason instanceof Error ? reason.message : String(reason)),
-                        );
+                          !signal.aborted && setRoundMessage(reason instanceof Error ? reason.message : String(reason)),
+                        ).finally(() => { if (!signal.aborted) stopRequest(); });
                     }}
                     onSelectShot={(index) => {
                       const shot = roundShots[index];
                       if (!shot) return;
+                      stopRequest();
+                      if (shot.hole && shot.hole !== selectedHole) applyHoleOverlaySelection(shot.hole);
+                      setPlayedCloud(null);
+                      setMapView("simulated");
                       setPlayedShot(shot);
                       setIsolateRound(true);
                       setCameraView((view) => reduceCameraCommand(view, { type: "orbit" }).view);
                     }}
                     onNextTee={() => {
-                      const tee = playedShot?.next_tee?.tee;
-                      if (!tee || !sample) {
-                        setRoundMessage(playedShot?.next_tee?.note || "Click a start. No tee polygon.");
-                        return;
+                      if (advanceToTee(playedShot?.next_tee, sampleFromEasting, applyHoleOverlaySelection, setStartPoint)) {
+                        setBallLie("tee");
+                        setCustomAim(false);
+                      } else {
+                        setRoundMessage(playedShot?.next_tee?.note || "Next tee terrain unavailable.");
                       }
-                      setStartPoint({ ...sample, easting: tee.easting, northing: tee.northing });
-                      if (playedShot?.next_tee?.hole) applyHoleOverlaySelection(playedShot.next_tee.hole);
                     }}
                     cameraModeNote={formatCameraModeNote(cameraView)}
                     lastActionLine={formatRoundLastActionLine(lastAction)}
@@ -2725,6 +2829,8 @@ export function App() {
               topDown={topDown}
               featurePolygons={featurePolygons}
               decisions={{
+                decision: view.screen === "briefing" && briefing?.hole === view.hole
+                  ? (briefing.opening?.alternatives.find(card => card === briefingChoice) ?? briefing.opening?.card) : activeDecision,
                 zones: zoneView,
                 optimalZones: shownOptimalZones,
                 shotBrowser: shooting ? shotOverlay : null,
@@ -2773,7 +2879,7 @@ export function App() {
               pin={planStep?.phase === "Putt" ? null : pinSample}
               landingNote={landingNote}
               onPickRest={
-                appMode === "caddie" &&
+                appMode === "caddie" && !previewingAlternative &&
                 caddieReview == null &&
                 !!strategyResult?.recommendation &&
                 !busy &&
@@ -2785,7 +2891,7 @@ export function App() {
                 setSample(next);
                 setMeshElevation(mesh);
                 setSurfacePick(surface);
-                if (!mapClicksEdit(view)) {
+                if (practice || (appMode === "rounds" && busy) || !mapClicksEdit(view)) {
                   // A briefing tap can pick a zone. It never places a ball or changes a plan.
                   const hit = zoneView && zoneAt(zoneView.zones, next.xEast, next.zSouth);
                   if (hit) zoneView.choose(hit.id);

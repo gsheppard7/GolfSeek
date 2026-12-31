@@ -163,8 +163,7 @@ export function pickerItems(
     const card = holes.find((item) => item.hole === hole);
     return {
       hole,
-      opening,
-    name: card?.name || null,
+      name: card?.name || null,
       par: positive(card?.par),
       yards: positive(card?.yards?.[teeSetId]),
       mapped: mapped ? mapped.has(hole) : null,
@@ -496,7 +495,7 @@ export function deriveBriefing(input: BriefingInput): HoleBriefingModel {
     }));
 
   const weather = input.weather;
-  const candidate = online && status !== "unmapped" && !saved && input.plan.status !== "loading"
+  const candidate = online && status !== "unmapped" && saved === null && input.plan.status !== "loading"
     ? openingFor(hole, plan, !weather || (weather.guide && weather.speed === 0) ? targets : null)
     : null;
   const matches = (c: Opening["card"]) =>
@@ -526,6 +525,7 @@ export function deriveBriefing(input: BriefingInput): HoleBriefingModel {
   const strategy = option ? "plan" : saved ? "saved" : saved === null ? "none" : "unknown";
   return {
     hole,
+    opening,
     name: card?.name || null,
     par: positive(card?.par),
     yards: teeSet ? positive(card?.yards?.[teeSet.id]) : null,

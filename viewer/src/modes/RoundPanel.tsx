@@ -1,3 +1,4 @@
+import type { Opening } from "../caddieMap";
 import { dropLabel } from "../outcomes";
 import type { ReactNode } from "react";
 import type { HoleShotCloud, HoleShotResult } from "../shot";
@@ -7,6 +8,7 @@ export interface RoundShotLine {
   lie: string;
   carryYd: number | null;
   result: string;
+  opening?: Opening | null;
   shot?: HoleShotResult | null;
   cloud?: HoleShotCloud | null;
 }
@@ -16,6 +18,7 @@ export interface RoundHoleResult {
   par: number | null;
   shots: RoundShotLine[];
   penalties: number;
+  enteredPutts?: boolean;
   putts: number | null;
   score: number | null;
   unfinished: boolean;
@@ -28,6 +31,7 @@ export function RoundPanel({
   status,
   holes,
   onPlay,
+  onScore,
   onCancel,
   onSelectShot,
   selected,
@@ -38,6 +42,7 @@ export function RoundPanel({
   serverOnline: boolean;
   status: string | null;
   holes: RoundHoleResult[];
+  onScore?: (hole: number, putts: number) => void;
   onPlay: () => void;
   onCancel: () => void;
   onSelectShot: (hole: number, index: number) => void;
@@ -79,15 +84,26 @@ export function RoundPanel({
             Hole {hole.hole}
             {hole.par ? ` · par ${hole.par}` : ""}
             {hole.unfinished ? " · unfinished" : hole.score != null ? ` · ${hole.score}` : ""}
-            {hole.putts != null ? ` · ${hole.putts} assumed putts` : ""}
+            {hole.putts != null ? ` · ${hole.putts} ${hole.enteredPutts ? "entered" : "assumed"} putts` : ""}
             {hole.penalties ? ` · ${hole.penalties} penalty` : ""}
             {hole.note ? ` · ${hole.note}` : ""}
           </p>
+          {onScore && !busy && !hole.unfinished && hole.putts != null && (
+            <form onSubmit={event => {
+              event.preventDefault();
+              onScore(hole.hole, Number(new FormData(event.currentTarget).get("putts")));
+            }}>
+              <label>Hole {hole.hole} putts
+                <input key={hole.putts} type="number" name="putts" required min={1} step={1} defaultValue={hole.putts}/>
+              </label>
+              <button type="submit">Update simulated score</button>
+            </form>
+          )}
           {hole.shots.map((shot, index) => (
             <button
               key={`${hole.hole}-${index}`}
               type="button"
-              className="shot-jump"
+              className="shot-jump" disabled={busy}
               aria-pressed={selected?.hole === hole.hole && selected.index === index}
               onClick={() => onSelectShot(hole.hole, index)}
             >

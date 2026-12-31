@@ -1,6 +1,6 @@
 import { it } from "vitest";
 import assert from "node:assert/strict";
-import { briefingKey, frame, openingFor, precision, roundOpening, share, validCard, warning, type SimulationCard } from "./caddieMap";
+import { strategyOpening, briefingKey, frame, openingFor, precision, roundOpening, share, validCard, warning, type SimulationCard } from "./caddieMap";
 import type { PlanHoleResponse, RoundProjectionHole } from "./plannerApi";
 
 // Test-only v1 reply. Two unfinished outcomes remain in every denominator.
@@ -74,4 +74,15 @@ it("uses large touch targets and high contrast text on both panel and controls",
     assert.ok(css.includes("#"+bg) && css.includes(fg === "ffffff" ? "white" : "#"+fg));
     assert.ok((luminance(fg)+.05)/(luminance(bg)+.05) > 7);
   }
+});
+
+it("keeps only alternatives for the same starting lie, hole and pin", () => {
+  const pick = { club_id:card.club_id, caddie:card };
+  const other = { ...card, input_id:"alternative" };
+  const result = {recommendation:pick, alternatives:[
+    {caddie:other}, {caddie:{...other, origin_xz:[1,1] as [number,number]}},
+    {caddie:{...other, pin_xz:[2,2] as [number,number]}}, pick,
+  ]};
+  assert.equal(strategyOpening(4,result),null);
+  assert.deepEqual(strategyOpening(3,result)?.alternatives,[other]);
 });

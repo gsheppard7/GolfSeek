@@ -1,3 +1,4 @@
+import type { SimulationCard } from "../caddieMap";
 import { CaddieMap, CaddieControls, type CaddieControlsProps } from "../CaddieMap.jsx";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { yard, type XY } from "../outcomes";
@@ -18,6 +19,7 @@ import { useHoleBriefing, type HoleBriefingInputs } from "./useHoleBriefing";
 
 export interface HoleBriefingProps extends HoleBriefingInputs {
   controls?: CaddieControlsProps;
+  onDecision?: (card: SimulationCard) => void;
   /** Course or server problems, shown above the panel. */
   notice?: ReactNode;
   onSelectHole: (hole: number) => void;
@@ -110,6 +112,7 @@ export function HoleBriefing(props: HoleBriefingProps) {
       <BriefingCard
         model={model}
         controls={props.controls}
+        onDecision={props.onDecision}
         clubs={props.clubs}
         onFocus={props.onFocusStep}
         activeStep={activeStep}
@@ -144,6 +147,7 @@ export function HoleBriefing(props: HoleBriefingProps) {
 
 export interface BriefingCardProps {
   controls?: CaddieControlsProps;
+  onDecision?: (card: SimulationCard) => void;
   clubs?: HoleBriefingInputs["clubs"];
   onFocus?: HoleBriefingProps["onFocusStep"];
   model: HoleBriefingModel;
@@ -224,7 +228,7 @@ export function BriefingCard(props: BriefingCardProps) {
           <dd className={model.yards == null ? "is-missing" : undefined}>{shown(model.yards)}</dd>
         </div>
       </dl>
-      {model.opening && <CaddieMap opening={model.opening} clubs={props.clubs} onFocus={props.onFocus}
+      {model.opening && <CaddieMap opening={model.opening} onSelect={props.onDecision} clubs={props.clubs} onFocus={props.onFocus}
         avoid={model.avoid.filter(a => a.stage === "tee").map(a => a.zone)}/>}
       {props.controls && <CaddieControls {...props.controls}/>}
 

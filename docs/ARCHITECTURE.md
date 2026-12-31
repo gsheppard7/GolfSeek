@@ -136,3 +136,11 @@ Terrain clicks select zones by local coordinates.
 Each server keeps 16 recent responses in memory, keyed by course, hole,
 par, pin, start, saved golfer contents, transient edits, wind, ordered
 driver totals and lattice step. Mutable inputs are resolved before lookup.
+
+## Caddie and green selection · 2026-12-31
+
+App owns the course URL, selected hole, profile, scorecard tee, pins, wind, spread and risk. Course changes reload the shell. The top bar selects profile and tee. The briefing and tools share controlled playing conditions. A scorecard tee selects display yardage. Hole plans use mapped starts. The shot simulator and strategy requests can use a placed ball. Local geometry stays in metres with x east and z south.
+
+The briefing keys loads by selection and saved strategy. Its opening feeds Spot View and the terrain aim. The planner compares explicit club sequences, while round projection supplies a separate opening per unsaved hole. Strategy play requests a recommendation followed by a cloud for its club and bearing. Each simulated shot retains its own card and cloud. These are separate samples. The decision overlay follows terrain for display only. See CADDIE_API.md.
+
+GreenExplorer receives detached local points. Coverage and reads use green.v1 and projected metres on the analysis grid. Unsupported areas have no advice. Practice replay cannot write pins or strokes. Only the explicit simulated putt form replaces assumed putts in memory. See GREEN_READER_API.md and CADDIE_GREEN_QA.md.
