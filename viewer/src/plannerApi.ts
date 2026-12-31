@@ -1,3 +1,4 @@
+import type { SimulationCard } from "./caddieMap";
 import { fetchJson } from "./api";
 import type { Club, GolferMiss } from "./round";
 import type { HoleShotResult } from "./shot";
@@ -105,6 +106,7 @@ export interface PlanStats {
 }
 
 export interface PlannedOption {
+  caddie?: SimulationCard | null;
   label: string;
   name: string;
   shot_clubs: string[];
@@ -160,6 +162,7 @@ export interface PlanHoleResponse {
   wind: { wind_speed_m_s: number; wind_from_deg: number };
   plans: PlannedOption[]; // [plan_a, plan_b, optimal]
   recommended: {
+    caddie?: SimulationCard | null;
     key: "plan_a" | "plan_b";
     label: string;
     name: string;
@@ -184,6 +187,7 @@ export interface PlanHoleResponse {
 }
 
 export interface RoundProjectionHole {
+  caddie?: SimulationCard | null;
   hole: number;
   par: number | null;
   mapped: boolean;
@@ -204,6 +208,7 @@ export interface RoundProjectionHole {
   trial_count?: number;
   seed?: number;
   alternatives: {
+    caddie?: SimulationCard | null;
     club_id: string;
     club_name: string;
     offset_deg: number;
@@ -302,6 +307,8 @@ export interface OptimalZonePolygon {
 }
 
 export interface OptimalTargetZone {
+  finish_probability?: number | null;
+  caddie?: SimulationCard | null;
   id: string;
   kind: "tee" | "layup" | "go_for_it" | "approach" | "pin_inner" | "club_plan";
   label: string;

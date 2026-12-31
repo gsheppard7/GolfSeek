@@ -338,3 +338,19 @@ Phone, video, and drone work stay blocked (T20, T61–T64). Extent confirmation 
 Start both processes with `python -m golfseek.dev --course sand-ridge`. Diagnostics stay behind Settings. Simulate draws a dispersion cloud with a new seed. The highlighted path is the sample nearest the median carry.
 
 Create `STOP` in the repo root to halt overnight runs. Keep the human gates in `docs/BLOCKERS.md` intact.
+
+## Mobile caddie briefing, 2026-12-30
+
+The assigned viewer work adds v1 opening estimates, risk polygons, alternative comparison, controlled settings and Spot View advice. Standalone optimal zones assume the stored player in calm conditions. Run the paired plan for bag edits and wind. Saved lines do not inherit a fresh winner. Tee choice changes scorecard yardage. The server uses the mapped tee and fixed 12% gust SD. The spread control scales available club deviations.
+
+Changed under viewer/src — CaddieMap.tsx, caddieMap.ts, caddieMap.css, caddieMap.test.ts, plannerApi.ts, strategyZones.ts, strategyZones.test.ts, entry/HoleBriefing.tsx, entry/useHoleBriefing.ts, entry/briefing.ts, entry/briefing.test.ts, entry/spotView.ts and entry/index.ts.
+
+In viewer, npm test and npm run build both exited 127, missing vitest and tsc respectively. No installs. Node 24 syntax checks passed on changed .ts files. From viewer/src the following fallback passed five tests including 360 portrait projections, CSS target size and color ratios. This does not check TSX or browser layout.
+
+```sh
+sed -e 's/from "vitest"/from "node:test"/' -e 's|"./caddieMap"|"./caddieMap.ts"|' caddieMap.test.ts | node --input-type=module-typescript
+```
+
+An isolated Node check of startLoad using stripTypeScriptTypes passed abort, late response, offline, wrong hole and recovery. React assertions await Vitest. No Python changes or pytest run. No roadmap status changes. Next is the mission integration owner, with T129 still in progress independently.
+
+Pass courseId and controls to HoleBriefing using App's current profile, clubs, tee, weather and change handlers. Mount CaddieMap with roundOpening(row) only for the current request and clear it while refreshing. Reuse the existing controls once. At 390 × 844 check both courses with GPS disabled, switch player, tee, pin, bag and weather mid-request, cancel and retry offline, compare the card and Spot View, expand alternatives, verify framing and touch scrolling, then reopen a saved plan and check navigation. Real packages and browser behavior remain unverified.

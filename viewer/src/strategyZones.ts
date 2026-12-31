@@ -48,6 +48,7 @@ export interface ZoneStage {
   zones: StrategyZone[];
 }
 export interface ZoneMap {
+  courseId?: string;
   hole: number;
   par: number | null;
   reason: string | null;
@@ -188,6 +189,7 @@ export function parseZoneMap(raw: unknown, hole: number): ZoneMap {
   }
   return {
     hole,
+    courseId: text(body.course_id) ?? undefined,
     par: optional(body.par),
     reason: text(body.reason),
     assumptions: list(body.assumptions ?? []).filter((s): s is string => typeof s === "string"),
@@ -236,6 +238,8 @@ export function zoneRequest(input: {
   wind: string;
   windFrom: string;
   golfer: ZoneGolfer;
+  playerId?: string;
+  teeId?: string;
 }): { payload: string | null; problem: string } {
   const speed = Number(input.wind);
   const from = Number(input.windFrom);
@@ -248,6 +252,8 @@ export function zoneRequest(input: {
   return {
     payload: JSON.stringify({
       hole: input.hole,
+      player_id: input.playerId,
+      tee_id: input.teeId,
       club_ranges: ranges,
       miss: input.miss,
       wind_speed_m_s: speed,

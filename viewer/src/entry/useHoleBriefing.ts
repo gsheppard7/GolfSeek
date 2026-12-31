@@ -1,3 +1,4 @@
+import { briefingKey, type Risk } from "../caddieMap";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { SHOT_SIMULATION_OFFLINE } from "../api";
 import type { XY } from "../outcomes";
@@ -58,6 +59,7 @@ function useSource<T>(
 ): SourceState<T> {
   const [reply, setReply] = useState<{ key: string; state: SourceState<T> } | null>(null);
   useEffect(() => {
+    setReply(null);
     if (key == null) return;
     return load((state) => setReply({ key, state }));
   }, [key]);
@@ -66,6 +68,9 @@ function useSource<T>(
 }
 
 export interface HoleBriefingInputs {
+  courseId?: string;
+  dispersion?: number;
+  risk?: Risk;
   /** Null shows the hole picker and loads nothing. */
   hole: number | null;
   holes: EntryHole[];
@@ -99,26 +104,49 @@ export function useHoleBriefing(input: HoleBriefingInputs): HoleBriefingData {
   const { hole, holes, teeSet, mappedHoles, savedStrategies, online, playerId, clubs, miss, wind, windFrom, pin } = input;
   const [attempt, setAttempt] = useState(0);
   const mapped = hole == null || !mappedHoles ? null : mappedHoles.has(hole);
-  const saved = hole == null ? undefined : savedForHole(savedStrategies, playerId, hole);
+  const courseId = input.courseId ?? savedStrategies?.course_id;
+  const dispersion = input.dispersion ?? 1;
+  const risk = input.risk ?? "balanced";
+  const bag = useMemo(() => clubs.map(c => ({
+    ...c,
+    carry_std_yd: c.carry_std_yd == null ? c.carry_std_yd : c.carry_std_yd * dispersion,
+    lateral_std_yd: c.lateral_std_yd == null ? c.lateral_std_yd : c.lateral_std_yd * dispersion,
+  })), [clubs, dispersion]);
+  const saved = hole == null || savedStrategies?.course_id !== courseId ? undefined : savedForHole(savedStrategies, playerId, hole);
   const teeClub = saved?.shot_clubs[0] || undefined;
 
   const active = hole != null && online === true && mapped !== false;
   const waiting = online === false ? OFFLINE : online == null ? LOADING : IDLE;
-  const place = [attempt, hole, pin ? [pin.easting, pin.northing] : null, playerId, profileRanges(clubs, "own"), miss];
+  const planKey = briefingKey({ attempt, courseId, hole, teeId: teeSet?.id, pin, pinLocal: input.pinLocal,
+    playerId, clubs: bag, miss, wind, windFrom, dispersion, risk, saved, active });
+  function checked<T extends { player_id?: string; course_id?: string }>(data: T): T {
+    if ((data.player_id && data.player_id !== playerId) || (courseId && data.course_id && data.course_id !== courseId))
+      throw new Error("The reply belongs to a different course or player.");
+    return data;
+  }
 
   const optimal = useSource<OptimalZonesResponse>(
-    active ? JSON.stringify([...place, teeClub]) : null,
+    active ? planKey : null,
     waiting,
-    (done) => startLoad(hole!, (signal) => fetchOptimalZones(hole!, playerId, signal, { clubA: teeClub }), done),
+    (done) => {
+      let cancel = () => {};
+      const timer = setTimeout(() => {
+        cancel = startLoad(hole!, async signal =>
+          checked(await fetchOptimalZones(hole!, playerId, signal, { clubA: teeClub })), done);
+      }, SETTLE_MS);
+      return () => { clearTimeout(timer); cancel(); };
+    },
   );
 
-  const { payload, problem } = zoneRequest({ hole: hole ?? 1, clubs, miss, wind, windFrom, golfer: "own" });
-  const zoneKey = active && payload ? JSON.stringify([...place, payload]) : null;
+  const { payload, problem } = zoneRequest({ hole: hole ?? 1, clubs: bag, playerId, teeId: teeSet?.id, miss, wind, windFrom, golfer: "own" });
+  const zoneKey = active && payload ? planKey : null;
   const zoneReply = useSource<ZoneMap>(zoneKey, waiting, (done) => {
     let cancel = () => {};
     const timer = setTimeout(() => {
       cancel = startZoneLoad(zoneKey!, hole!, payload!, ({ map, error }) =>
-        done(map ? { status: "ready", data: map } : failedState(error ?? "The strategy zones reply could not be read.")),
+        done(courseId && map?.courseId && courseId !== map.courseId
+          ? failedState("The strategy zones belong to another course.")
+          : map ? { status: "ready", data: map } : failedState(error ?? "The strategy zones reply could not be read.")),
       );
     }, SETTLE_MS);
     return () => {
@@ -132,7 +160,6 @@ export function useHoleBriefing(input: HoleBriefingInputs): HoleBriefingData {
   );
 
   // A plan runs only when asked, and belongs to the inputs it was asked with.
-  const planKey = JSON.stringify([...place, wind, windFrom]);
   const [planReply, setPlanReply] = useState<{ key: string; state: SourceState<PlanHoleResponse> } | null>(null);
   const stopPlan = useRef<() => void>(() => {});
   function cancelPlan() {
@@ -140,7 +167,7 @@ export function useHoleBriefing(input: HoleBriefingInputs): HoleBriefingData {
     setPlanReply(null);
   }
   useEffect(() => cancelPlan, [planKey]);
-  const plan: SourceState<PlanHoleResponse> = planReply?.key === planKey ? planReply.state : IDLE;
+  const plan: SourceState<PlanHoleResponse> = active && planReply?.key === planKey ? planReply.state : IDLE;
 
   function runPlan() {
     if (!active) return;
@@ -154,6 +181,10 @@ export function useHoleBriefing(input: HoleBriefingInputs): HoleBriefingData {
     const body = {
       hole,
       player_id: playerId,
+      preference: risk,
+      tee_id: teeSet?.id,
+      club_ranges: profileRanges(bag, "own"),
+      miss,
       count: PLAN_TRIALS,
       seed: PLAN_SEED,
       wind_speed_m_s: Number(wind),
@@ -161,7 +192,7 @@ export function useHoleBriefing(input: HoleBriefingInputs): HoleBriefingData {
     };
     stopPlan.current = startLoad(
       hole!,
-      (signal) => planHoleApi(body, signal),
+      async signal => checked(await planHoleApi(body, signal)),
       (state) => setPlanReply({ key: planKey, state }),
     );
   }
@@ -174,6 +205,7 @@ export function useHoleBriefing(input: HoleBriefingInputs): HoleBriefingData {
         ? null
         : deriveBriefing({
             hole,
+            weather: { speed: Number(wind), from: Number(windFrom), guide: !problem && dispersion === 1 },
             scorecard: holes.find((item) => item.hole === hole) ?? null,
             teeSet,
             mapped,
@@ -185,7 +217,7 @@ export function useHoleBriefing(input: HoleBriefingInputs): HoleBriefingData {
             zones,
             plan,
           }),
-    [hole, holes, teeSet, mapped, online, clubs, saved, pinX, pinZ, optimal, zones, plan],
+    [hole, holes, teeSet, mapped, online, clubs, saved, pinX, pinZ, optimal, zones, plan, wind, windFrom, problem, dispersion],
   );
   // Keep one object per result, because the map overlay updates whenever this changes.
   const optimalZones = useMemo(() => model && briefingOverlay(model, optimal, plan), [model, optimal, plan]);
