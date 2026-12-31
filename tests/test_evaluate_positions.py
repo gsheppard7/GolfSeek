@@ -105,3 +105,9 @@ def test_missing(tmp_path, monkeypatch, capsys):
     with pytest.raises(SystemExit):
         ev.main()
     assert "manifest.json" in capsys.readouterr().err
+
+
+def test_paired_estimate_exclusions():
+    assert ev.paired_estimate([None, -1, 1]) == dict(complete=2, excluded=1, mean=0, se=1)
+    assert ev.paired_estimate([None])["mean"] is None
+    assert ev.paired_estimate([0])["se"] is None

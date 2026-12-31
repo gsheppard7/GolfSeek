@@ -1,5 +1,11 @@
 # Progress
 
+## Paired caddie benchmark, 2026-12-30
+
+Changed src/golfseek/{benchmark,evaluate_positions,candidate_evaluation,hole_strategy}.py, scripts/benchmark_caddie.py, tests/test_{caddie_benchmark,evaluate_positions}.py, docs/CADDIE_BENCHMARK.md and this log. See the benchmark report for exact experiment commands and test-only results. Next related task T135 needs B7 packages, absent here. No status change.
+
+Full /opt/homebrew/bin/python3.11 -m pytest --tb=short --disable-warnings with loopback access gave 274 passed, 24 skipped and four B7 failures (three Mayfield discovery checks and Sand Ridge publication). npm --prefix viewer test and npm --prefix viewer run build lacked vitest and tsc.
+
 ## Entry flow repair 3, 2026-12-29
 
 Fixed one review finding in mobile map framing. No Python, course data, task statuses, blockers or `verified` flags changed.

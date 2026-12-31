@@ -126,10 +126,10 @@ class HoleStrategy:
             lines.extend(Line(club, length, v, math.degrees(base) + v) for v in shifts)
         return lines
 
-    def project(self, origins, lines, lies, draws):
+    def project(self, origins, lines, lies, draws, *, seed=271828):
         """Fast flat rest estimates in projected east/north meters."""
-        rho = np.array([line.club.get("carry_lateral_correlation", 0.) for line in lines])[:, None]
-        strikes, length_noise, side_noise, gust = disturbances(271828, draws, rho)
+        rho = np.array([line.club.get("carry_lateral_correlation", 0.2) for line in lines])[:, None]
+        strikes, length_noise, side_noise, gust = disturbances(seed, draws, rho)
 
         def column(key):
             return np.array([line.club[key] for line in lines])[:, None]

@@ -63,9 +63,12 @@ def disturbances(seed, count, rho):
     """Fixed streams even when clubs have different mishit rates."""
     if np.any(np.abs(rho) > 1) or not np.isfinite(rho).all():
         raise ValueError("Carry/lateral correlation must be between -1 and 1.")
-    rng = np.random.default_rng(seed)
-    u = rng.random(count)
-    along, side, gust = rng.normal(size=(3, count))
+    # A larger budget must extend the same strikes, directions and gusts.
+    u = np.random.default_rng(seed).random(count)
+    along, side, gust = (
+        np.random.default_rng([seed, stream]).normal(size=count)
+        for stream in (1, 2, 3)
+    )
     return (
         u,
         along,
