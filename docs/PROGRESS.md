@@ -338,3 +338,28 @@ Phone, video, and drone work stay blocked (T20, T61–T64). Extent confirmation 
 Start both processes with `python -m golfseek.dev --course sand-ridge`. Diagnostics stay behind Settings. Simulate draws a dispersion cloud with a new seed. The highlighted path is the sample nearest the median carry.
 
 Create `STOP` in the repo root to halt overnight runs. Keep the human gates in `docs/BLOCKERS.md` intact.
+
+## 2026-12-30 — Assigned green analysis and putting backend
+
+Added analysis coverage in `src/golfseek/green_analysis.py`, inverse roll and
+optional speed-aware practice clouds in `src/golfseek/putting.py`, and dispatch in
+`src/golfseek/play_server.py`. Added `scripts/green_coverage.py`,
+`docs/GREEN_COVERAGE.md`, `docs/GREEN_READER_API.md`, tests below and a decision
+in `docs/DECISIONS.md`. Existing planner and saved scoring behavior retained.
+
+Used installed Python 3.12. Commands and final results follow.
+
+- `PYTHONPATH=src python scripts/green_coverage.py > docs/GREEN_COVERAGE.md` exited 0.
+  Regeneration matched byte for byte. Sand Ridge has all 18 numbered polygons.
+  Neither prepared grid nor Mayfield playing polygons were present.
+- `python -m pytest tests/test_green_analysis.py tests/test_putting*.py tests/test_planning.py::test_practice_putt_uses_terrain_and_tracks_holed_shares --tb=short -s`
+  exited 0 with 12 passed and 2 package skips. Test-only inverse sweep solved 133/135.
+- `python -m pytest --tb=line` with local loopback exited 1 with 271 passed, 25 skipped,
+  4 failed. Missing Mayfield discovery, preparation and publication outputs and
+  Sand Ridge viewer feature export prevent a clean run. No external retrieval.
+- Real-course elevation and replay checks await prepared packages. Viewer tests,
+  build and phone QA were outside this backend run. Steps in GREEN_READER_API.md.
+
+Next integration check is repeating the audit and pytest with local course
+packages. No roadmap status change for this assigned backend task. T129 remains
+the in-progress roadmap entry.
