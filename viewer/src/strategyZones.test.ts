@@ -178,6 +178,8 @@ describe("units and golfer profiles", () => {
     const base = zoneRequest(input).payload;
     for (const edit of [
       { hole: 2 },
+      { playerId: "test-player" },
+      { teeId: "back" },
       { wind: "4" },
       { windFrom: "90" },
       { golfer: "300" as const },

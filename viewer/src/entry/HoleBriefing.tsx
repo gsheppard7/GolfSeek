@@ -1,3 +1,4 @@
+import { CaddieMap, CaddieControls, type CaddieControlsProps } from "../CaddieMap.jsx";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { yard, type XY } from "../outcomes";
 import type { OptimalZonesResponse } from "../plannerApi";
@@ -16,6 +17,7 @@ import { shown, UNAVAILABLE } from "./landing";
 import { useHoleBriefing, type HoleBriefingInputs } from "./useHoleBriefing";
 
 export interface HoleBriefingProps extends HoleBriefingInputs {
+  controls?: CaddieControlsProps;
   /** Course or server problems, shown above the panel. */
   notice?: ReactNode;
   onSelectHole: (hole: number) => void;
@@ -33,8 +35,13 @@ export interface HoleBriefingProps extends HoleBriefingInputs {
 
 /** The Play a Hole flow. Mount it in the shell dock, where the tool drawer otherwise sits. */
 export function HoleBriefing(props: HoleBriefingProps) {
-  const { hole, playerId } = props;
-  const { model, optimalZones, zoneMap, runPlan, cancelPlan, retry } = useHoleBriefing(props);
+  const { hole } = props;
+  const playerId = props.controls?.value.playerId ?? props.playerId;
+  const teeSet = props.controls?.tees.find(t => t.id === props.controls?.value.teeId) ?? props.teeSet;
+  const { model, optimalZones, zoneMap, runPlan, cancelPlan, retry } = useHoleBriefing(props.controls ? {
+    ...props, ...props.controls.value,
+    teeSet,
+  } : props);
   const [picking, setPicking] = useState(false);
   const [activeStep, setActiveStep] = useState<string | null>(null);
   const [wantedStage, setWantedStage] = useState<ZoneStageId>("tee");
@@ -88,10 +95,10 @@ export function HoleBriefing(props: HoleBriefingProps) {
     !model || picking ? (
       <HolePicker
         holes={props.holes}
-        teeSet={props.teeSet}
+        teeSet={teeSet}
         selected={hole}
         mappedHoles={props.mappedHoles}
-        savedStrategies={props.savedStrategies}
+        savedStrategies={props.courseId && props.savedStrategies?.course_id !== props.courseId ? null : props.savedStrategies}
         playerId={playerId}
         onSelectHole={(next) => {
           setPicking(false);
@@ -102,6 +109,9 @@ export function HoleBriefing(props: HoleBriefingProps) {
     ) : (
       <BriefingCard
         model={model}
+        controls={props.controls}
+        clubs={props.clubs}
+        onFocus={props.onFocusStep}
         activeStep={activeStep}
         stage={stage?.id ?? null}
         selectedZone={scene?.selected ?? null}
@@ -133,6 +143,9 @@ export function HoleBriefing(props: HoleBriefingProps) {
 }
 
 export interface BriefingCardProps {
+  controls?: CaddieControlsProps;
+  clubs?: HoleBriefingInputs["clubs"];
+  onFocus?: HoleBriefingProps["onFocusStep"];
   model: HoleBriefingModel;
   activeStep: string | null;
   stage: ZoneStageId | null;
@@ -211,6 +224,9 @@ export function BriefingCard(props: BriefingCardProps) {
           <dd className={model.yards == null ? "is-missing" : undefined}>{shown(model.yards)}</dd>
         </div>
       </dl>
+      {model.opening && <CaddieMap opening={model.opening} clubs={props.clubs} onFocus={props.onFocus}
+        avoid={model.avoid.filter(a => a.stage === "tee").map(a => a.zone)}/>}
+      {props.controls && <CaddieControls {...props.controls}/>}
 
       {(statusText || model.problems.length > 0) && (
         <div className={`gs-entry-status gs-entry-status--${model.status}`} role={failed ? "alert" : "status"}>

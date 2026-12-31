@@ -1,0 +1,33 @@
+.gs-caddie {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 10px;
+  border-radius: 12px;
+  background: #092621;
+  color: #f3fff9;
+  font: 500 14px/1.45 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+.gs-caddie strong { color: #ffdf74; font-size: 17px; }
+.gs-caddie svg { display: block; width: 100%; max-height: 24svh; }
+.gs-caddie summary, .gs-caddie button, .gs-caddie input, .gs-caddie select {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 6px;
+  white-space: normal;
+  text-align: left;
+  background: #17473e;
+  color: white;
+  border: 1px solid #88bbaa;
+  border-radius: 8px;
+  font: 600 16px/1.4 system-ui, sans-serif;
+  cursor: pointer;
+  margin-top: 5px;
+}
+.gs-caddie summary { display: list-item; }
+.gs-caddie [aria-pressed=true], .gs-caddie :focus-visible { outline: 2px solid #ffdf74; }
+.gs-caddie-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(130px,100%),1fr)); gap: 8px; margin: 8px 0; }
+.gs-caddie-fields label { min-width: 0; }

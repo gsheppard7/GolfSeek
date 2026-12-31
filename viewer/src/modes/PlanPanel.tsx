@@ -1,4 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { GreenExplorer } from "../GreenExplorer.jsx";
+import { greenBookPoint } from "../roundGreenBook";
 import type { Sample } from "../geo";
 import { fetchJson } from "../api";
 import { requestCloud, type Club, type GolferMiss } from "../round";
@@ -146,13 +148,14 @@ export default function PlanPanel(props: PlanProps) {
   );
 }
 
-function ComparePanel({ clubs, hole, online, onScene, onFit, wind, windFrom }: PlanProps) {
+function ComparePanel({ clubs, hole, pin, ball, online, onScene, onFit, wind, windFrom }: PlanProps) {
   const bag = clubs.filter((c) => c.typical_carry_yd);
   if (!bag.some((c) => c.id === "iron2")) bag.push(iron);
   const [inputs, setInputs] = useState(() => [
     preset(bag.find((c) => c.id === "driver") ?? bag[0]),
     preset(bag.find((c) => c.id === "iron2")!),
   ]);
+  const [exploring, setExploring] = useState(false);
   const [practice, setPractice] = useState(false);
   const [count, setCount] = useState("24");
   const [error, setError] = useState("");
@@ -241,6 +244,13 @@ function ComparePanel({ clubs, hole, online, onScene, onFit, wind, windFrom }: P
     <section className="mode-panel planner">
       <div className="kicker">Hole {hole} · mapped tee</div>
       <h2>Compare plans</h2>
+      {online && (exploring ? (
+        <GreenExplorer courseId={new URLSearchParams(window.location.search).get("course") || "sand-ridge"}
+          hole={hole} initialBall={greenBookPoint(ball?.point)} initialCup={greenBookPoint(pin)}
+          onClose={() => setExploring(false)} />
+      ) : (
+        <button type="button" className="ge-open" onClick={() => setExploring(true)}>Explore practice putts</button>
+      ))}
       <details className="plan-setup" open={!result}>
         <summary>
           {result
