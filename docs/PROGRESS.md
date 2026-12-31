@@ -1,5 +1,16 @@
 # Progress
 
+## Shot Simulator repair · 2026-12-31
+
+Next T129 remains in progress. The orchestrator reported 315 Python tests and 287 viewer tests passed with viewer build exit 0 before this repair. Earlier worktree failures below are local snapshots.
+
+Changed src/golfseek/{shot_browser,candidate_evaluation}.py, tests/test_candidate_evaluation.py and docs/{PROGRESS,CADDIE_API,CADDIE_GREEN_QA,BLOCKERS}.md. Browser finalists now use the shared evaluator, risk ranking and requested-draw rates. Null wind fields inherit numeric strategy values. The regression switches winners on identical test draws and checks 19/20 greens with one unfinished draw.
+
+- `PYTHONPATH=src /opt/homebrew/bin/python3.11 -m pytest tests/test_candidate_evaluation.py -q --tb=short` exited 0 (8 passed, 1 skipped).
+- `.venv/bin/python -m pytest`, `npm --prefix viewer test` and `npm --prefix viewer run build` each exited 127 here (missing virtual environment, Vitest and tsc).
+- `PYTHONPATH=src /opt/homebrew/bin/python3.11 -m pytest --tb=no --disable-warnings -o addopts='' -q` exited 1 (285 passed, 26 skipped, 6 failed). Three Mayfield and one Sand Ridge publication or package checks still require B7 files. Both denied loopback tests passed separately with local bind access using `PYTHONPATH=src /opt/homebrew/bin/python3.11 -m pytest tests/test_play_api.py::test_http_health_and_malformed_shot tests/test_profiles_and_planner.py::test_profiles_and_saved_strategies_http -q --tb=short` (exit 0).
+- Prepared-course replay and desktop and 390×844 browser QA remain unrun here. In Shot Simulator, switch risk with the same target and confirm the refreshed optimal club minimizes the selected cost among physics-scored clubs. Different preferences can agree.
+
 ## App integration · 2026-12-31
 
 Next T129 (in progress). T130–T136 remain todo. See [QA, evidence and unrun checks](CADDIE_GREEN_QA.md). This worktree has the B7 package gap. No verification flags or saved course files changed.

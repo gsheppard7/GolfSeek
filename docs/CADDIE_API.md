@@ -6,6 +6,7 @@ These local estimates use the current course package and provisional player sett
 
 | Producer | Card location | Decision |
 | --- | --- | --- |
+| browse_clubs | clubs[].caddie and optimal.caddie for physics-scored clubs | Top six screened clubs plus requested clubs, 20 draws each. Rank by preference-weighted decision_cost. Surface rates include unfinished draws in the denominator. Screen-only estimates follow finalists and have no card. |
 | strategy_response | recommendation.caddie and alternatives[].caddie | Up to eight candidate lines, 8–40 detailed draws per line. choices.conservative and choices.aggressive are cards from the same comparison and may agree. |
 | simulate_shot and simulate_hole | trial.shots[].decision.caddie and decision.alternatives[].caddie | Fast screening followed by up to nine detailed finalists per decision, 32 draws each. |
 | compare | plans[].tee_aim.caddie | Fixed opening club, requested offset and 64 draws. |

@@ -1,6 +1,10 @@
 # Caddie and green integration review · 2026-12-31
 
-## Evidence in this worktree
+## Combined checks before the Shot Simulator repair
+
+The orchestrator reported 315 Python tests passed, 287 viewer tests passed and a successful viewer build (exit 0). These results supersede the earlier dependency and package failures for that environment. They do not cover the subsequent repair or manual phone QA.
+
+## Historical worktree evidence before integration
 
 The requested commands `.venv/bin/python -m pytest`, `npm --prefix viewer test` and `npm --prefix viewer run build` each exited 127. The interpreter, Vitest and local tsc are absent respectively. No dependencies were installed.
 

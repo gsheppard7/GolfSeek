@@ -203,3 +203,51 @@ def test_prepared_strategy_when_available():
     card = result["recommendation"]["caddie"]
     print("Sand Ridge estimate", card["club_id"], card["draws"], card["counts"])
     assert card["hole"] == 10 and card["draws"] == 8
+
+
+def test_null_wind_inherits_environment_and_cache_identity():
+    strategy = model()
+    strategy.env.update(wind_speed_m_s=4.5, wind_from_deg=90)
+    normal = evaluate(strategy, request(), _sample_cloud)["caddie"]
+    nullable = evaluate(
+        strategy, request(wind_speed_m_s=None, wind_from_deg=None), _sample_cloud
+    )["caddie"]
+    assert nullable == normal
+    assert nullable["assumptions"]["wind_speed_m_s"] == 4.5
+    assert nullable["assumptions"]["wind_from_deg"] == 90
+
+
+def test_browser_ranks_by_preference_and_counts_unfinished(monkeypatch):
+    from golfseek import shot_browser as browser
+
+    strategy = model()
+    rt = strategy.runtime
+    rt.manifest = {}
+    monkeypatch.setattr(browser, "_player", lambda *_: strategy.player)
+    monkeypatch.setattr(browser, "optimal_shot_zone", lambda *a, **kw: None)
+    n = browser.BROWSER_DRAWS
+
+    def sample(runtime, req, *, player, scoring=False):
+        assert req["candidate_model"] == VERSION
+        if not scoring:
+            return {}, None, None
+        assert req["count"] == n
+        # One failed iron draw versus a wedge with half its finishes two putts away.
+        distances = [0] * (n - 1) if req["club_id"] == "iron8" else [0, 10] * (n // 2)
+        rows = []
+        for distance in distances:
+            x, z = runtime.grid.local_xz(350 - distance, 400)
+            rows.append(dict(rest_x=x, rest_z=z, surface="green"))
+        return (dict(rows=rows),)
+
+    monkeypatch.setattr(browser, "_sample_cloud", sample)
+    body = dict(easting=200, northing=400, target_easting=350, target_northing=400)
+    for preference, winner in (("conservative", "lob_wedge"), ("aggressive", "iron8")):
+        result = browser.browse_clubs(rt, dict(body, preference=preference))
+        assert result["optimal"]["club_id"] == winner
+        iron = next(c for c in result["clubs"] if c["club_id"] == "iron8")
+        card = iron["caddie"]
+        assert card["version"] == VERSION
+        assert iron["decision_cost"] == card["costs"][preference]
+        assert card["counts"]["unfinished"] == 1
+        assert iron["green_rate"] == card["probabilities"]["green"] == (n - 1) / n

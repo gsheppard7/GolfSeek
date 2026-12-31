@@ -24,6 +24,8 @@ Tasks T61–T64 stay blocked. There is no local swing recording in the repo. Do 
 
 The project owner reports that project checks now run with the prepared Mayfield and Sand Ridge files and that all pytest tests pass (exit 0, 2026-12-27). This no longer blocks pytest. The viewer checks, smoke script and T135 evaluation have no recorded run with these packages. The original entry follows as a setup reference.
 
+2026-12-31 combined checks before the Shot Simulator repair passed according to the orchestrator (315 Python tests, 287 viewer tests and viewer build exit 0). The package limitation below is local to individual worktrees. Smoke and T135 evidence remain separate.
+
 2026-12-31 verification worktree exception. This worktree lacks data/processed and populated viewer/public/courses. Python 3.11 with loopback access reproduced four package failures. The virtual environment and viewer dependencies are also absent. Retain the prior project result. Prepared files and a provisioned verification environment are needed for the outstanding checks in CADDIE_GREEN_QA.md.
 
 `data/processed/` and the course folders in `viewer/public/courses/` are gitignored, so a new Git worktree never contains them. Three tests in `tests/test_mayfield_discovery.py` and one in `tests/test_publish.py` read those files and fail without them. Source edits cannot fix this. Do not commit the packages, write stand-in files or turn these tests into skips.

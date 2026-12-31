@@ -95,6 +95,9 @@ def evaluate(strategy, request, sampler, *, sampled=None):
         "profile_spread": True,
         "candidate_model": VERSION,
     }
+    for field in ("wind_speed_m_s", "wind_from_deg"):
+        if req.get(field) is None:
+            req[field] = strategy.env.get(field, 0.0)
     req.update(easting=float(req["easting"]), northing=float(req["northing"]))
     n = req["count"]
     if not 1 <= n <= 64:
