@@ -1,0 +1,30 @@
+.green-explorer {
+  min-width: 0;
+  padding: 10px;
+  background: #0b2423;
+  color: #effff8;
+  border: 1px solid #427065;
+  border-radius: 14px;
+  font: 15px/1.4 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+.green-explorer .ge-row { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
+.green-explorer :is(button,select,input,summary), button.ge-open {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 7px;
+  font-size: 15px;
+}
+.green-explorer summary { cursor: pointer; line-height: 30px; }
+.green-explorer label { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.green-explorer input { width: 104px; font-size: 16px; }
+.green-explorer button[aria-pressed=true] { background: #b8fbd3; color: #082621; }
+.green-explorer :focus-visible { outline: 3px solid #ffda65; outline-offset: 1px; }
+.green-explorer p { margin: 6px 0; color: #d4eae1; font-size: 14px; }
+.green-explorer .ge-map { position: relative; margin: 8px 0; background: #051615; }
+.green-explorer .ge-map svg { width: 100%; aspect-ratio: 1; height: auto; display: block; touch-action: none; }
+.ge-map span { position: absolute; top: 4px; right: 4px; pointer-events: none; background: #041513dc; padding: 2px; }
+.ge-map span:last-child { top: auto; bottom: 6px; left: 8px; right: auto; border-bottom: 3px solid white; white-space: nowrap; }
+.green-explorer [role=status] { padding: 6px 0; }
+.ge-result { background: #164338; border-radius: 8px; padding: 8px; }
+.ge-result strong { color: #ffe499; }

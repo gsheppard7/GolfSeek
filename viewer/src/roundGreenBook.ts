@@ -114,3 +114,9 @@ export function formatHoleBookNote(payload: HoleBookPayload): string {
   }
   return `${panel.preamble} ${panel.holeLines.join("; ")}`.trim();
 }
+/** Snapshot the map sample. Exploration never holds the round's mutable pin. */
+export function greenBookPoint(sample?: {xEast:number; zSouth:number} | null): [number,number] | undefined {
+  if (sample && Number.isFinite(sample.xEast) && Number.isFinite(sample.zSouth)) {
+    return [sample.xEast, sample.zSouth];
+  }
+}

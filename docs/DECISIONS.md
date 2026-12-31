@@ -457,3 +457,10 @@ solver. Keep the single-point walk and existing seeded planner roll intact.
 Only an explicit Stimp setting on a practice cloud selects the inverse model.
 Restrict the new solver to fully supported analysis cells, including every
 cell crossed between samples. See GREEN_READER_API.md for bounds and units.
+
+## Practice green isolation · 2026-12-30
+
+Use the green.v1 inverse read for the explorer. Keep its Stimp, ball and cup local
+even when launched alongside a comparison. A practice cup may differ from the saved
+pin, so only detached preview coordinates leave the editor. Existing practice
+clouds and scoring continue to use their own inputs.
