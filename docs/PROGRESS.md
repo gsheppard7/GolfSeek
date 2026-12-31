@@ -354,3 +354,68 @@ sed -e 's/from "vitest"/from "node:test"/' -e 's|"./caddieMap"|"./caddieMap.ts"|
 An isolated Node check of startLoad using stripTypeScriptTypes passed abort, late response, offline, wrong hole and recovery. React assertions await Vitest. No Python changes or pytest run. No roadmap status changes. Next is the mission integration owner, with T129 still in progress independently.
 
 Pass courseId and controls to HoleBriefing using App's current profile, clubs, tee, weather and change handlers. Mount CaddieMap with roundOpening(row) only for the current request and clear it while refreshing. Reuse the existing controls once. At 390 × 844 check both courses with GPS disabled, switch player, tee, pin, bag and weather mid-request, cancel and retry offline, compare the card and Spot View, expand alternatives, verify framing and touch scrolling, then reopen a saved plan and check navigation. Real packages and browser behavior remain unverified.
+
+## 2026-12-30 — Assigned green analysis and putting backend
+
+Added analysis coverage in `src/golfseek/green_analysis.py`, inverse roll and
+optional speed-aware practice clouds in `src/golfseek/putting.py`, and dispatch in
+`src/golfseek/play_server.py`. Added `scripts/green_coverage.py`,
+`docs/GREEN_COVERAGE.md`, `docs/GREEN_READER_API.md`, tests below and a decision
+in `docs/DECISIONS.md`. Existing planner and saved scoring behavior retained.
+
+Used installed Python 3.12. Commands and final results follow.
+
+- `PYTHONPATH=src python scripts/green_coverage.py > docs/GREEN_COVERAGE.md` exited 0.
+  Regeneration matched byte for byte. Sand Ridge has all 18 numbered polygons.
+  Neither prepared grid nor Mayfield playing polygons were present.
+- `python -m pytest tests/test_green_analysis.py tests/test_putting*.py tests/test_planning.py::test_practice_putt_uses_terrain_and_tracks_holed_shares --tb=short -s`
+  exited 0 with 12 passed and 2 package skips. Test-only inverse sweep solved 133/135.
+- `python -m pytest --tb=line` with local loopback exited 1 with 271 passed, 25 skipped,
+  4 failed. Missing Mayfield discovery, preparation and publication outputs and
+  Sand Ridge viewer feature export prevent a clean run. No external retrieval.
+- Real-course elevation and replay checks await prepared packages. Viewer tests,
+  build and phone QA were outside this backend run. Steps in GREEN_READER_API.md.
+
+Next integration check is repeating the audit and pytest with local course
+packages. No roadmap status change for this assigned backend task. T129 remains
+the in-progress roadmap entry.
+
+## Practice green explorer · 2026-12-30
+
+Owner assignment, pending viewer verification. No overnight task status changed.
+Changed viewer/src/{GreenExplorer.tsx,greenExplorer.ts,greenExplorer.css,
+greenExplorer.test.ts,greenReaderApi.ts,greenReaderApi.test.ts,roundGreenBook.ts,
+modes/PlanPanel.tsx} and docs/{PROGRESS,DECISIONS}.md.
+
+Compare plans opens a separate practice session when online. For round integration
+import { GreenExplorer } from "./GreenExplorer.jsx" in viewer/src (explicit JSX
+specifier distinguishes the TSX component from greenExplorer.ts on case-insensitive
+filesystems). Supply courseId, hole, optional initialBall and initialCup via
+greenBookPoint(sample), and onClose. Optional onPreview receives a detached
+{positions:{ball,cup},stimpFt} with nullable local [east,south] metre pairs.
+Use only for ephemeral previews. Reset restores opening positions and Stimp 10.
+The comparison simulation, saved pin and round score have no write connection.
+
+In viewer, npm test and npm run build both exited 127 (missing vitest and tsc,
+no node_modules). No installs allowed. Six pure logic/client tests passed with
+Node 24's built-in runner, substituting node:test for Vitest's it export.
+Reproduce from viewer/src with
+
+```sh
+node --input-type=module <<'JS'
+import {registerHooks} from 'node:module';
+registerHooks({resolve(name,ctx,next){return next(name==='vitest'?'node:test':name.startsWith('./')&&!name.endsWith('.ts')?name+'.ts':name,ctx)}});
+await import('./greenExplorer.test.ts');
+await import('./greenReaderApi.test.ts');
+JS
+```
+
+Next is owner integration and verification (no separate roadmap ID supplied).
+No prepared data/processed directory. Unrun checks include React rendering,
+type checking, full Vitest, build, pytest (no Python edits) and prepared-course
+browser QA. At 390 × 844 open Compare plans → Explore practice putts. Check
+scrolling, focus rings and 44 px controls, tap and drag each marker, zoom and
+center, enter coordinates and use arrow keys. Check unsupported cells clear
+the path. Change speed and hole during a request. Compare replay with returned
+samples and repeat with reduced motion. Reset, close and confirm unchanged pin,
+score and comparison results. Repeat offline and with missing Mayfield coverage.

@@ -387,6 +387,12 @@ def make_handler(runtime: CourseRuntime):
                     self._send(200, confirm_response(runtime, body))
                 elif self.path == "/api/guide":
                     self._send(200, _guide(runtime, body))
+                elif self.path == "/api/green-coverage" or (
+                    self.path == "/api/green-read" and ("ball" in body or "cup" in body)
+                ):
+                    from golfseek.putting import green_request
+
+                    self._send(200, green_request(runtime, body, coverage=self.path == "/api/green-coverage"))
                 elif self.path == "/api/green-read":
                     self._send(200, _green(runtime, body))
                 elif self.path == "/api/round/clear":
