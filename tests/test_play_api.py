@@ -74,6 +74,15 @@ def test_http_health_and_malformed_shot():
         assert status == 400
         assert missing["code"] == "invalid_input"
         assert missing["message"]
+        for route, payload in [
+            ("/api/green-coverage", {"hole": 0}),
+            ("/api/green-read", {"hole": 19, "ball": {}, "cup": {}}),
+            ("/api/strategy", {"hole": 1}),
+        ]:
+            status, error = _request(port, route, json.dumps(payload).encode(), method="POST")
+            assert status == 400
+            assert error["code"] == "invalid_input"
+            assert error["message"]
     finally:
         server.shutdown()
         thread.join()

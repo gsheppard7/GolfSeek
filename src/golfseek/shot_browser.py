@@ -13,6 +13,7 @@ from typing import Any
 import numpy as np
 
 from golfseek.ballistics import YARD_M
+from golfseek.candidate_evaluation import VERSION, evaluate
 from golfseek.hole_strategy import HoleStrategy, Line
 from golfseek.optimal_zones import optimal_shot_zone
 from golfseek.lie import lie_at, lie_spec
@@ -144,6 +145,7 @@ def browse_clubs(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
             **env,
             "hole": hole,
             "model": "ballistic",
+            "candidate_model": VERSION,
             "easting": start[0],
             "northing": start[1],
             "player_id": player["id"],
@@ -157,12 +159,12 @@ def browse_clubs(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
             "count": BROWSER_DRAWS,
         }
         if use_physics:
-            rows = _sample_cloud(runtime, request, scoring=True, player=player)[0]["rows"]
-            if rows:
-                summary = strategy.score_finishes(rows, BROWSER_DRAWS)
+            summary = evaluate(strategy, request, _sample_cloud)
+            if summary is not None:
+                card = summary["caddie"]
+                rows = strategy.cache[card["input_id"]]
                 est = summary["expected_strokes"]
-                n = len(rows)
-                cx, cz = np.median([(r["rest_x"], r["rest_z"]) for r in rows], axis=0)
+                cx, cz = card["rest_xz"]
                 carries = [float(r["carry_m"]) for r in rows if r.get("carry_m") is not None]
                 totals = [float(r["total_m"]) for r in rows if r.get("total_m") is not None]
                 rems = [
@@ -177,10 +179,7 @@ def browse_clubs(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
                 ]
                 theta = math.radians(line.azimuth)
                 aim_range = min(math.hypot(float(cx) - sx, float(cz) - sz), distance_m)
-                surf_counts = {
-                    s: sum(1 for r in rows if r["surface"] == s) / n
-                    for s in ("green", "fairway", "rough", "deep_rough", "bunker", "water", "unknown")
-                }
+                rates = card["probabilities"]
                 results.append(
                     {
                         "club_id": club["id"],
@@ -203,12 +202,15 @@ def browse_clubs(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
                         "median_carry_m": round(float(np.median(carries)), 2) if carries else None,
                         "median_total_m": round(float(np.median(totals)), 2) if totals else None,
                         "median_remaining_m": round(float(np.median(rems)), 2) if rems else None,
-                        "green_rate": round(surf_counts["green"], 3),
-                        "fairway_rate": round(surf_counts["fairway"], 3),
-                        "rough_rate": round(surf_counts["rough"] + surf_counts["deep_rough"], 3),
-                        "bunker_rate": round(surf_counts["bunker"], 3),
-                        "water_rate": round(surf_counts["water"], 3),
-                        "unknown_rate": round(surf_counts["unknown"], 3),
+                        "green_rate": round(rates["green"], 3),
+                        "fairway_rate": round(rates["fairway"], 3),
+                        "rough_rate": round(rates["rough"], 3),
+                        "bunker_rate": round(rates["bunker"], 3),
+                        "water_rate": round(rates["water"], 3),
+                        "unknown_rate": round(rates["unknown"], 3),
+                        "caddie": card,
+                        "decision_cost": summary["decision_cost"],
+                        "downside_strokes": summary["downside_strokes"],
                         "physics_scored": True,
                         "optimal": False,
                         "request": request,
@@ -251,7 +253,7 @@ def browse_clubs(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
     results.sort(
         key=lambda item: (
             not item["physics_scored"],
-            item["expected_strokes"] if item["expected_strokes"] is not None else math.inf,
+            item.get("decision_cost", item["expected_strokes"]) if item["expected_strokes"] is not None else math.inf,
             item["water_rate"] or 0.0,
             abs(item["offset_deg"]),
         )

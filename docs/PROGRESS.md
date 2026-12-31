@@ -1,5 +1,30 @@
 # Progress
 
+## Shot Simulator repair · 2026-12-31
+
+Next T129 remains in progress. The orchestrator reported 315 Python tests and 287 viewer tests passed with viewer build exit 0 before this repair. Earlier worktree failures below are local snapshots.
+
+Changed src/golfseek/{shot_browser,candidate_evaluation}.py, tests/test_candidate_evaluation.py and docs/{PROGRESS,CADDIE_API,CADDIE_GREEN_QA,BLOCKERS}.md. Browser finalists now use the shared evaluator, risk ranking and requested-draw rates. Null wind fields inherit numeric strategy values. The regression switches winners on identical test draws and checks 19/20 greens with one unfinished draw.
+
+- `PYTHONPATH=src /opt/homebrew/bin/python3.11 -m pytest tests/test_candidate_evaluation.py -q --tb=short` exited 0 (8 passed, 1 skipped).
+- `.venv/bin/python -m pytest`, `npm --prefix viewer test` and `npm --prefix viewer run build` each exited 127 here (missing virtual environment, Vitest and tsc).
+- `PYTHONPATH=src /opt/homebrew/bin/python3.11 -m pytest --tb=no --disable-warnings -o addopts='' -q` exited 1 (285 passed, 26 skipped, 6 failed). Three Mayfield and one Sand Ridge publication or package checks still require B7 files. Both denied loopback tests passed separately with local bind access using `PYTHONPATH=src /opt/homebrew/bin/python3.11 -m pytest tests/test_play_api.py::test_http_health_and_malformed_shot tests/test_profiles_and_planner.py::test_profiles_and_saved_strategies_http -q --tb=short` (exit 0).
+- Prepared-course replay and desktop and 390×844 browser QA remain unrun here. In Shot Simulator, switch risk with the same target and confirm the refreshed optimal club minimizes the selected cost among physics-scored clubs. Different preferences can agree.
+
+## App integration · 2026-12-31
+
+Next T129 (in progress). T130–T136 remain todo. See [QA, evidence and unrun checks](CADDIE_GREEN_QA.md). This worktree has the B7 package gap. No verification flags or saved course files changed.
+
+- Connected controlled conditions, corrected the misplaced opening field in the picker, kept saved plans scoped by course and profile, preserved existing plans during bulk saves, and added retry. Fixed default-player range writes, stale clouds and projections, next-tee placement and replay selection. Integrated practice and explicit simulated putt counts.
+- Viewer files under viewer/src include App.tsx, DecisionMap.tsx, RoundPanel.tsx, CaddieMap.tsx, caddieMap.ts, api.ts, round.ts, entry/{appView.ts,briefing.ts,HoleBriefing.tsx}, modes/{HolePlannerPanel,ShotSimulatorPanel,CaddiePanel,RoundPanel}.tsx, caddieMap.test.ts, caddieIntegration.test.ts, greenIntegration.test.ts, entry/briefing.test.ts and modes/panels.test.ts. Also tests/test_play_api.py and docs/{ARCHITECTURE,DECISIONS,PROGRESS,TASKS,BLOCKERS,CADDIE_GREEN_QA}.md.
+- `.venv/bin/python -m pytest`, `npm --prefix viewer test`, `npm --prefix viewer run build` each exited 127. `PYTHONPATH=src /opt/homebrew/bin/python3.11 -m pytest --tb=short --disable-warnings` with loopback exited 1 (285 passed, 26 skipped, 4 missing-artifact failures). Focused Node fallback 17 passed. `PYTHONPATH=src /opt/homebrew/bin/python3.11 -m pytest tests/test_overnight_status.py --disable-warnings` passed 4 after the roadmap edits. Seeded benchmark and candidate tests with GOLFSEEK_FAST=8192 passed 9 and skipped 1. Commands, performance limits and prior workstream evidence are in the QA report, CADDIE_BENCHMARK.md and GREEN_COVERAGE.md.
+
+## Paired caddie benchmark, 2026-12-30
+
+Changed src/golfseek/{benchmark,evaluate_positions,candidate_evaluation,hole_strategy}.py, scripts/benchmark_caddie.py, tests/test_{caddie_benchmark,evaluate_positions}.py, docs/CADDIE_BENCHMARK.md and this log. See the benchmark report for exact experiment commands and test-only results. Next related task T135 needs B7 packages, absent here. No status change.
+
+Full /opt/homebrew/bin/python3.11 -m pytest --tb=short --disable-warnings with loopback access gave 274 passed, 24 skipped and four B7 failures (three Mayfield discovery checks and Sand Ridge publication). npm --prefix viewer test and npm --prefix viewer run build lacked vitest and tsc.
+
 ## Entry flow repair 3, 2026-12-29
 
 Fixed one review finding in mobile map framing. No Python, course data, task statuses, blockers or `verified` flags changed.
@@ -338,3 +363,84 @@ Phone, video, and drone work stay blocked (T20, T61–T64). Extent confirmation 
 Start both processes with `python -m golfseek.dev --course sand-ridge`. Diagnostics stay behind Settings. Simulate draws a dispersion cloud with a new seed. The highlighted path is the sample nearest the median carry.
 
 Create `STOP` in the repo root to halt overnight runs. Keep the human gates in `docs/BLOCKERS.md` intact.
+
+## Mobile caddie briefing, 2026-12-30
+
+The assigned viewer work adds v1 opening estimates, risk polygons, alternative comparison, controlled settings and Spot View advice. Standalone optimal zones assume the stored player in calm conditions. Run the paired plan for bag edits and wind. Saved lines do not inherit a fresh winner. Tee choice changes scorecard yardage. The server uses the mapped tee and fixed 12% gust SD. The spread control scales available club deviations.
+
+Changed under viewer/src — CaddieMap.tsx, caddieMap.ts, caddieMap.css, caddieMap.test.ts, plannerApi.ts, strategyZones.ts, strategyZones.test.ts, entry/HoleBriefing.tsx, entry/useHoleBriefing.ts, entry/briefing.ts, entry/briefing.test.ts, entry/spotView.ts and entry/index.ts.
+
+In viewer, npm test and npm run build both exited 127, missing vitest and tsc respectively. No installs. Node 24 syntax checks passed on changed .ts files. From viewer/src the following fallback passed five tests including 360 portrait projections, CSS target size and color ratios. This does not check TSX or browser layout.
+
+```sh
+sed -e 's/from "vitest"/from "node:test"/' -e 's|"./caddieMap"|"./caddieMap.ts"|' caddieMap.test.ts | node --input-type=module-typescript
+```
+
+An isolated Node check of startLoad using stripTypeScriptTypes passed abort, late response, offline, wrong hole and recovery. React assertions await Vitest. No Python changes or pytest run. No roadmap status changes. Next is the mission integration owner, with T129 still in progress independently.
+
+Pass courseId and controls to HoleBriefing using App's current profile, clubs, tee, weather and change handlers. Mount CaddieMap with roundOpening(row) only for the current request and clear it while refreshing. Reuse the existing controls once. At 390 × 844 check both courses with GPS disabled, switch player, tee, pin, bag and weather mid-request, cancel and retry offline, compare the card and Spot View, expand alternatives, verify framing and touch scrolling, then reopen a saved plan and check navigation. Real packages and browser behavior remain unverified.
+
+## 2026-12-30 — Assigned green analysis and putting backend
+
+Added analysis coverage in `src/golfseek/green_analysis.py`, inverse roll and
+optional speed-aware practice clouds in `src/golfseek/putting.py`, and dispatch in
+`src/golfseek/play_server.py`. Added `scripts/green_coverage.py`,
+`docs/GREEN_COVERAGE.md`, `docs/GREEN_READER_API.md`, tests below and a decision
+in `docs/DECISIONS.md`. Existing planner and saved scoring behavior retained.
+
+Used installed Python 3.12. Commands and final results follow.
+
+- `PYTHONPATH=src python scripts/green_coverage.py > docs/GREEN_COVERAGE.md` exited 0.
+  Regeneration matched byte for byte. Sand Ridge has all 18 numbered polygons.
+  Neither prepared grid nor Mayfield playing polygons were present.
+- `python -m pytest tests/test_green_analysis.py tests/test_putting*.py tests/test_planning.py::test_practice_putt_uses_terrain_and_tracks_holed_shares --tb=short -s`
+  exited 0 with 12 passed and 2 package skips. Test-only inverse sweep solved 133/135.
+- `python -m pytest --tb=line` with local loopback exited 1 with 271 passed, 25 skipped,
+  4 failed. Missing Mayfield discovery, preparation and publication outputs and
+  Sand Ridge viewer feature export prevent a clean run. No external retrieval.
+- Real-course elevation and replay checks await prepared packages. Viewer tests,
+  build and phone QA were outside this backend run. Steps in GREEN_READER_API.md.
+
+Next integration check is repeating the audit and pytest with local course
+packages. No roadmap status change for this assigned backend task. T129 remains
+the in-progress roadmap entry.
+
+## Practice green explorer · 2026-12-30
+
+Owner assignment, pending viewer verification. No overnight task status changed.
+Changed viewer/src/{GreenExplorer.tsx,greenExplorer.ts,greenExplorer.css,
+greenExplorer.test.ts,greenReaderApi.ts,greenReaderApi.test.ts,roundGreenBook.ts,
+modes/PlanPanel.tsx} and docs/{PROGRESS,DECISIONS}.md.
+
+Compare plans opens a separate practice session when online. For round integration
+import { GreenExplorer } from "./GreenExplorer.jsx" in viewer/src (explicit JSX
+specifier distinguishes the TSX component from greenExplorer.ts on case-insensitive
+filesystems). Supply courseId, hole, optional initialBall and initialCup via
+greenBookPoint(sample), and onClose. Optional onPreview receives a detached
+{positions:{ball,cup},stimpFt} with nullable local [east,south] metre pairs.
+Use only for ephemeral previews. Reset restores opening positions and Stimp 10.
+The comparison simulation, saved pin and round score have no write connection.
+
+In viewer, npm test and npm run build both exited 127 (missing vitest and tsc,
+no node_modules). No installs allowed. Six pure logic/client tests passed with
+Node 24's built-in runner, substituting node:test for Vitest's it export.
+Reproduce from viewer/src with
+
+```sh
+node --input-type=module <<'JS'
+import {registerHooks} from 'node:module';
+registerHooks({resolve(name,ctx,next){return next(name==='vitest'?'node:test':name.startsWith('./')&&!name.endsWith('.ts')?name+'.ts':name,ctx)}});
+await import('./greenExplorer.test.ts');
+await import('./greenReaderApi.test.ts');
+JS
+```
+
+Next is owner integration and verification (no separate roadmap ID supplied).
+No prepared data/processed directory. Unrun checks include React rendering,
+type checking, full Vitest, build, pytest (no Python edits) and prepared-course
+browser QA. At 390 × 844 open Compare plans → Explore practice putts. Check
+scrolling, focus rings and 44 px controls, tap and drag each marker, zoom and
+center, enter coordinates and use arrow keys. Check unsupported cells clear
+the path. Change speed and hole during a request. Compare replay with returned
+samples and repeat with reduced motion. Reset, close and confirm unchanged pin,
+score and comparison results. Repeat offline and with missing Mayfield coverage.

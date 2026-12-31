@@ -1,3 +1,4 @@
+import type { SimulationCard } from "./caddieMap";
 import { Html, Line } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import { useLayoutEffect, useMemo, useRef } from "react";
@@ -12,6 +13,7 @@ import type { ZoneScene } from "./strategyZones";
 import type { OptimalZonesResponse, ShotBrowserOverlay } from "./plannerApi";
 
 export interface DecisionLayers {
+  decision?: SimulationCard | null;
   zones: ZoneScene | null;
   optimalZones?: OptimalZonesResponse | null;
   shotBrowser?: ShotBrowserOverlay | null;
@@ -120,6 +122,7 @@ export function DecisionMap({ layers, grid }: { layers: DecisionLayers; grid: Gr
   const putting = plan?.trials[plan.side].shots[plan.index]?.phase === "Putt";
   return (
     <>
+      {layers.decision && <DecisionLine card={layers.decision} grid={grid}/>}
       {layers.optimalZones && <OptimalZonesLayer data={layers.optimalZones} grid={grid} />}
       {layers.zones && <StrategyZonesLayer scene={layers.zones} grid={grid} />}
       {layers.shotBrowser && (
@@ -361,4 +364,19 @@ export function DecisionMap({ layers, grid }: { layers: DecisionLayers; grid: Gr
       {replay?.trajectory?.length && <Replay shot={replay} />}
     </>
   );
+}
+
+function DecisionLine({ card, grid }: { card: SimulationCard; grid: Grid }) {
+  const [[x0,z0],[x1,z1]] = card.landing_window_xz;
+  function segment([a,b]: number[], [c,d]: number[]): [number,number,number][] {
+    return Array.from({length: 33}, (_,i) => {
+      const x = a + (c-a)*i/32, z = b + (d-b)*i/32;
+      return [x, ground(grid,{x,z}) + 0.85, z];
+    });
+  }
+  const corners = [[x0,z0],[x1,z0],[x1,z1],[x0,z1],[x0,z0]];
+  return <group>
+    <Line points={segment(card.origin_xz,card.aim_xz)} color="#fff2a1" lineWidth={3}/>
+    <Line points={corners.slice(1).flatMap((end,i) => segment(corners[i],end))} color="#59f5db" lineWidth={2}/>
+  </group>;
 }

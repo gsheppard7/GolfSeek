@@ -1169,6 +1169,8 @@ The first priority is a usable Ball Finder from a fresh viewer load. Then make t
 - acceptance: Pick a hole, ball position and stroke number in Auto shot. Use the same club and aim strategy as Auto plan, replay just that shot, account for strokes already taken and clear stale results on edits.
 - test: Check selected starts, shot numbering, penalties and invalid locations. Run pytest, viewer tests, build and desktop and narrow Chrome checks.
 
+See [integration evidence and outstanding checks](CADDIE_GREEN_QA.md) for T130–T136. T129 remains the active prerequisite.
+
 ## T130 — Estimate strokes remaining from a position
 
 - status: todo

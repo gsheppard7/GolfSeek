@@ -487,6 +487,7 @@ def sample_dispersion(
     spin_axis_tilt_deg: float = 0.0,
     intended_carry_yd: float | None = None,
     lateral_bias_yd: float = 0.0,
+    candidate_model: bool = False,
     profile_spread: bool = False,
     scoring: bool = False,
 ) -> dict[str, Any]:
@@ -510,28 +511,48 @@ def sample_dispersion(
     along_hat, across_hat = _orthonormal_aim(aim_azimuth_deg)
     rows: list[dict[str, Any]] = []
     t0 = time.perf_counter()
-    for _ in range(count):
-        mishit = bool(rng.random() < mishit_p)
-        if mishit:
-            quality = float(rng.uniform(0.35, 0.7))
-            speed = floor + (typical - floor) * quality * 0.85
-            angle = launch_angle + float(rng.normal(1.2, 2.2))
-            spin = spin_rpm * float(rng.uniform(0.7, 1.4))
-            aim_scale = 1.8
+    if candidate_model:
+        from golfseek.candidate_evaluation import disturbances
+        strikes, lengths, sides, gusts = disturbances(
+            seed, count, float(player_club.get("carry_lateral_correlation", .2)))
+        noisy = lateral_m > 0 or player_club["carry_std_yd"] > 0
+        # Separate launch variation from the shared strike and gust streams.
+        launch_noise = np.random.default_rng([seed, 71]).normal(size=(count, 2))
+    for i in range(count):
+        mishit = bool((strikes[i] if candidate_model else rng.random()) < mishit_p)
+        if candidate_model:
+            spread = float(player_club["carry_std_yd"]) / max(carry_yd, 5)
+            speed = float(np.clip(typical * (1 + .5 * spread * lengths[i]), floor, maximum))
+            angle = launch_angle
+            spin = spin_rpm
+            if noisy or mishit:
+                angle += launch_noise[i, 0] * (2.2 if mishit else .7)
+                spin *= float(np.clip(1 + .05 * launch_noise[i, 1], .8, 1.2))
+            if mishit:
+                speed *= .85
+                angle += 1.2
+            aim_error = bias_deg + sigma_deg * sides[i] * (1.8 if mishit else 1.2)
         else:
-            center = 0.45
-            quality = float(np.clip(rng.normal(center, 0.12), 0.05, 1.0))
-            speed = typical + (maximum - typical) * ((quality - center) / max(1.0 - center, 1e-6))
-            if profile_spread:
-                # Approximate d(range)/range = 2 d(speed)/speed. Launch
-                # angle, spin, lie and wind still affect realized carry.
-                spread = float(player_club["carry_std_yd"]) / max(carry_yd, 5.0)
-                speed = typical * (1 + 0.5 * spread * (quality - center) / 0.12)
-            speed = float(np.clip(speed, floor, maximum))
-            angle = launch_angle + float(rng.normal(0.0, 0.7 + (1.0 - quality) * 0.8))
-            spin = spin_rpm * float(np.clip(rng.normal(1.0, 0.04 + (1.0 - quality) * 0.05), 0.8, 1.2))
-            aim_scale = 1.0 + (1.0 - quality) * 0.4
-        aim_error = float(rng.normal(bias_deg, sigma_deg * aim_scale))
+            if mishit:
+                quality = float(rng.uniform(0.35, 0.7))
+                speed = floor + (typical - floor) * quality * 0.85
+                angle = launch_angle + float(rng.normal(1.2, 2.2))
+                spin = spin_rpm * float(rng.uniform(0.7, 1.4))
+                aim_scale = 1.8
+            else:
+                center = 0.45
+                quality = float(np.clip(rng.normal(center, 0.12), 0.05, 1.0))
+                speed = typical + (maximum - typical) * ((quality - center) / max(1.0 - center, 1e-6))
+                if profile_spread:
+                    # Approximate d(range)/range = 2 d(speed)/speed. Launch
+                    # angle, spin, lie and wind still affect realized carry.
+                    spread = float(player_club["carry_std_yd"]) / max(carry_yd, 5.0)
+                    speed = typical * (1 + 0.5 * spread * (quality - center) / 0.12)
+                speed = float(np.clip(speed, floor, maximum))
+                angle = launch_angle + float(rng.normal(0.0, 0.7 + (1.0 - quality) * 0.8))
+                spin = spin_rpm * float(np.clip(rng.normal(1.0, 0.04 + (1.0 - quality) * 0.05), 0.8, 1.2))
+                aim_scale = 1.0 + (1.0 - quality) * 0.4
+            aim_error = float(rng.normal(bias_deg, sigma_deg * aim_scale))
         angle = max(4.0, min(42.0, angle))
         try:
             shot = simulate_ballistic_shot(
@@ -547,7 +568,7 @@ def sample_dispersion(
                 base_elevation_m=base_elevation_m,
                 launch_x_m=launch_x_m,
                 launch_z_m=launch_z_m,
-                wind_speed_m_s=wind_speed_m_s,
+                wind_speed_m_s=wind_speed_m_s * gusts[i] if candidate_model else wind_speed_m_s,
                 wind_from_deg=wind_from_deg,
                 temperature_c=temperature_c,
                 pressure_pa=pressure_pa,
@@ -579,6 +600,7 @@ def sample_dispersion(
                 "curve_m": rest_lateral - early_lateral,
                 "along_m": float(rel_rest @ along_hat),
                 "mishit": mishit,
+                "wind_speed_m_s": wind_speed_m_s * gusts[i] if candidate_model else wind_speed_m_s,
                 "trajectory": shot["trajectory"] if not scoring and len(rows) < 24 else None,
                 "launch": {
                     "ball_speed_m_s": speed,
@@ -610,7 +632,7 @@ def sample_dispersion(
                 base_elevation_m=base_elevation_m,
                 launch_x_m=launch_x_m,
                 launch_z_m=launch_z_m,
-                wind_speed_m_s=wind_speed_m_s,
+                wind_speed_m_s=chosen["wind_speed_m_s"],
                 wind_from_deg=wind_from_deg,
                 temperature_c=temperature_c,
                 pressure_pa=pressure_pa,

@@ -52,3 +52,5 @@ export {
   type SpotPose,
   type SpotPoseProvider,
 } from "./spotView";
+export { CaddieMap, CaddieControls, type CaddieMapProps, type CaddieControlsProps, type CaddieSettings } from "../CaddieMap.jsx";
+export { roundOpening, openingFor, type Opening, type SimulationCard } from "../caddieMap";

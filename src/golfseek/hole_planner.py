@@ -6,8 +6,6 @@ wind, and HoleStrategy screening without inventing distances or accuracy claims.
 
 from __future__ import annotations
 
-import hashlib
-import json
 import math
 import random
 from typing import Any
@@ -15,6 +13,7 @@ from typing import Any
 import numpy as np
 from shapely import Point
 
+from golfseek.candidate_evaluation import VERSION, evaluate, identity, revision, risk_cost
 from golfseek.ballistics import YARD_M
 from golfseek.hole_strategy import HoleStrategy, Line
 from golfseek.lie import lie_spec
@@ -98,7 +97,7 @@ def _pick_aim_for_club(
                 "club_id": club["id"],
                 "club_ranges": club,
                 "miss": strategy.miss,
-                "profile_spread": True,
+                "profile_spread": True, "candidate_model": VERSION,
                 "aim_azimuth_deg": az,
                 "count": AIM_COUNT,
                 "seed": AIM_SEED,
@@ -135,7 +134,7 @@ def _pick_aim_for_club(
                 seen.append(off)
         lines = [Line(club, carry_target, off, base_az + off) for off in seen]
         costs = strategy.screen(np.tile(start, (len(lines), 1)), lines, [lie] * len(lines), 32)
-        best_idx = min(range(len(lines)), key=lambda i: (float(costs[i]), abs(lines[i].offset)))
+        best_idx = min(range(len(lines)), key=lambda i: (float(costs[i]), abs(lines[i].offset), lines[i].club["id"], lines[i].offset))
         best = lines[best_idx]
         return best.azimuth, best.offset, best.carry, None
 
@@ -184,15 +183,8 @@ def _play_custom_trial(
             if club is None or not club.get("typical_carry_yd"):
                 forced_id = ""
         if club is None:
-            if swing == 0 and ideal_mode:
-                # Best tee club determined externally when passed in shot_clubs.
-                auto_id, auto_carry = approach(player["clubs"], distance, lie)
-                club = flight_club(player, auto_id)
-                carry_target = auto_carry
-            else:
-                auto_id, auto_carry = approach(player["clubs"], distance, lie)
-                club = flight_club(player, auto_id)
-                carry_target = auto_carry
+            auto_id, carry_target = approach(player["clubs"], distance, lie)
+            club = flight_club(player, auto_id)
         if club is None:
             break
 
@@ -200,8 +192,8 @@ def _play_custom_trial(
         if forced_id or is_tee:
             cache_key = (
                 club["id"],
-                round(east, 1),
-                round(north, 1),
+                east,
+                north,
                 lie,
                 aim_mode,
                 manual_offset,
@@ -233,6 +225,7 @@ def _play_custom_trial(
         request: dict[str, Any] = {
             **env,
             "hole": hole,
+            "player_id": player["id"],
             "easting": east,
             "northing": north,
             "club_id": club["id"],
@@ -246,7 +239,7 @@ def _play_custom_trial(
                 if ideal_mode
                 else strategy.miss
             ),
-            "profile_spread": True,
+            "profile_spread": True, "candidate_model": VERSION,
             "carry_target_yd": carry_target,
             "aim_azimuth_deg": az,
             "seed": seed + swing,
@@ -341,112 +334,6 @@ def _default_club_sequence(player: dict[str, Any], par: int | None, distance_m: 
     return [tee_a], [tee_b]
 
 
-def _pick_optimal_opening(
-    runtime: Any,
-    strategy: HoleStrategy,
-    hole: int,
-    start: tuple[float, float],
-    pin: tuple[float, float],
-    par: int | None,
-) -> dict[str, Any]:
-    """Screen tee clubs and aim lines rapidly to find the lowest realistic expected score."""
-    lines = strategy.lines(start, "tee")
-    if not lines:
-        raise ValueError("No playable tee shots available for this golfer.")
-    costs = strategy.screen(np.tile(start, (len(lines), 1)), lines, ["tee"] * len(lines), 48)
-    order = sorted(range(len(lines)), key=lambda i: (float(costs[i]), abs(lines[i].offset)))
-
-    # Keep the best line for up to 5 distinct clubs so driver isn't blindly favored.
-    finalists: list[Line] = []
-    for i in order:
-        line = lines[i]
-        if all(line.club["id"] != f.club["id"] for f in finalists):
-            finalists.append(line)
-            if len(finalists) >= 5:
-                break
-
-    # Evaluate finalists with a compact full-physics cloud (fast & real terrain/water).
-    scored: list[dict[str, Any]] = []
-    for line in finalists:
-        req = {
-            **strategy.env,
-            "hole": hole,
-            "model": "ballistic",
-            "easting": start[0],
-            "northing": start[1],
-            "club_id": line.club["id"],
-            "club_ranges": line.club,
-            "miss": strategy.miss,
-            "profile_spread": True,
-            "aim_azimuth_deg": line.azimuth,
-            "carry_target_yd": line.carry,
-            "seed": AIM_SEED,
-            "count": 20,
-        }
-        rows = _sample_cloud(runtime, req, scoring=True, player=strategy.player)[0]["rows"]
-        summary = strategy.score_finishes(rows, 20)
-        est = summary["expected_strokes"]
-        if est is None or not math.isfinite(est):
-            continue
-        cx, cz = np.median([(r["rest_x"], r["rest_z"]) for r in rows], axis=0)
-        sx, sz = _local(runtime, *start)
-        theta = math.radians(line.azimuth)
-        aim_range = min(math.hypot(cx - sx, cz - sz), math.dist(start, pin))
-        scored.append(
-            {
-                "club_id": line.club["id"],
-                "club_name": line.club["name"],
-                "offset_deg": round(float(line.offset), 1),
-                "azimuth_deg": float(line.azimuth),
-                "carry_target_yd": line.carry,
-                "expected_strokes": round(float(est), 3),
-                "water": int(summary["water"]),
-                "unknown": int(summary["unknown"]),
-                "green": int(summary["green"]),
-                "completed": int(summary["completed"]),
-                "target": {"x": float(cx), "z": float(cz), "surface": runtime.resolve(float(cx), float(cz))},
-                "aim": {"x": sx + aim_range * math.cos(theta), "z": sz + aim_range * math.sin(theta)},
-                "request": req,
-                "fairway_rate": round(sum(1 for r in rows if r["surface"] == "fairway") / max(1, len(rows)), 4),
-            }
-        )
-    if not scored:
-        best_line = finalists[0]
-        return {
-            "club_id": best_line.club["id"],
-            "club_name": best_line.club["name"],
-            "offset_deg": round(float(best_line.offset), 1),
-            "azimuth_deg": float(best_line.azimuth),
-            "carry_target_yd": best_line.carry,
-            "expected_strokes": None,
-            "water": 0,
-            "unknown": 0,
-            "green": 0,
-            "completed": 0,
-            "fairway_rate": 0.0,
-            "alternatives": [],
-        }
-
-    scored.sort(key=lambda item: (item["expected_strokes"], item["water"], abs(item["offset_deg"])))
-    winner = scored[0]
-    return {
-        **winner,
-        "par": par,
-        "alternatives": [
-            {
-                "club_id": s["club_id"],
-                "club_name": s["club_name"],
-                "offset_deg": s["offset_deg"],
-                "expected_strokes": s["expected_strokes"],
-                "water": s["water"],
-                "unknown": s["unknown"],
-                "fairway_rate": s["fairway_rate"],
-            }
-            for s in scored[1:]
-        ],
-    }
-
-
 def _normalize_plan_spec(raw: dict[str, Any] | None, fallback_clubs: list[str], default_label: str) -> dict[str, Any]:
     raw = raw or {}
     clubs_raw = raw.get("shot_clubs")
@@ -495,9 +382,18 @@ def _tee_aim_payload(runtime: Any, trial_list: list[dict[str, Any]], offset_deg:
         "offset_deg": round(float(offset_deg), 1),
         "target": {"x": cx, "z": cz, "surface": runtime.resolve(cx, cz)},
         "seed": int(req.get("seed") or AIM_SEED),
-        "count": 48,
+        "count": len(first_shots),
         "aim_azimuth_deg": float(req.get("aim_azimuth_deg") or 0.0),
     }
+
+
+def _opening_card(strategy, trials):
+    first = next((t["shots"][0] for t in trials if t["shots"]), None)
+    if not first:
+        return None
+    request = dict(first["request"], seed=AIM_SEED, count=32)
+    summary = evaluate(strategy, request, _sample_cloud)
+    return summary["caddie"] if summary else None
 
 
 def plan_hole(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
@@ -585,6 +481,7 @@ def plan_hole(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
                 ideal_mode=True,
             )
         return {
+            "caddie": _opening_card(strategy, trials),
             "label": spec["label"],
             "name": _plan_name(spec["shot_clubs"], player_effective, "Auto"),
             "shot_clubs": spec["shot_clubs"],
@@ -603,10 +500,12 @@ def plan_hole(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
     plan_a = run_plan(spec_a)
     plan_b = run_plan(spec_b)
 
-    # Recommend whichever plan has the lowest average strokes.
-    mean_a = plan_a["stats"]["mean"]
-    mean_b = plan_b["stats"]["mean"]
-    if mean_a is not None and (mean_b is None or mean_a <= mean_b):
+    # Rank on uncapped scores so a blowup still affects the decision.
+    for plan in (plan_a, plan_b):
+        plan["decision_cost"] = plan_cost(plan["trials"], plan["caddie"], strategy.preference)
+    if plan_a["decision_cost"] is None and plan_b["decision_cost"] is None:
+        raise ValueError("Neither plan has a playable opening and completed trial.")
+    if (plan_a["decision_cost"] or math.inf) <= (plan_b["decision_cost"] or math.inf):
         recommended_key = "plan_a"
         recommended_plan = plan_a
     else:
@@ -625,6 +524,8 @@ def plan_hole(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
         player=player_effective,
         club_a=club_a_id,
         club_b=club_b_id,
+        strategy=strategy,
+        cards={"plan_a": plan_a["caddie"], "plan_b": plan_b["caddie"]},
     )
     return {
         "course_id": runtime.course_id,
@@ -642,6 +543,8 @@ def plan_hole(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
         "plans": [plan_a, plan_b],
         "recommended": {
             "key": recommended_key,
+            "caddie": recommended_plan["caddie"],
+            "decision_cost": recommended_plan["decision_cost"],
             "label": recommended_plan["label"],
             "name": recommended_plan["name"],
             "mean": recommended_plan["stats"]["mean"],
@@ -659,36 +562,24 @@ def plan_hole(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _cache_key(runtime: Any, player: dict[str, Any], env: dict[str, float], seed: int, count: int) -> str:
-    payload = {
-        "course": runtime.course_id,
-        "player": player["id"],
-        "miss": player.get("miss"),
-        "seed": seed,
-        "count": count,
-        "clubs": [
-            (
-                c.get("id"),
-                c.get("typical_carry_yd"),
-                c.get("max_carry_yd"),
-                c.get("carry_std_yd"),
-                c.get("lateral_std_yd"),
-                c.get("mishit_probability"),
-            )
-            for c in (player.get("clubs") or [])
-        ],
-        "wind": env,
-    }
-    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+def plan_cost(trials, card, preference):
+    stats = summarize([dict(t, score=t["raw_score"]) for t in trials], None)
+    if stats["mean"] is None or not card:
+        return None
+    count = stats["finished"] + stats["unfinished"]
+    downside = max(card["downside_strokes"], stats["p90"] - stats["mean"])
+    return risk_cost(stats["mean"] + 8 * stats["unfinished"] / count, downside, preference)
+
+
+def _cache_key(runtime, player, env, seed, count, body=None):
+    edits = {k: v for k, v in (body or {}).items() if k != "refresh"}
+    return identity(revision(runtime), player, env, seed, count, edits,
+                    runtime.tee_points(), _par_map(runtime),
+                    [_pin_xy(runtime, hole) for hole in range(1, 19)])
 
 
 def round_projection(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
-    """Project all 18 holes using the EXACT same simulation contract as plan_hole.
-
-    Using the same seed, trial count, player_effective, and fairway aim mode
-    guarantees that every hole's number on the 18-hole card matches what you
-    get when opening that hole and clicking Compare plans.
-    """
+    """Project 18 holes with the same paired trials and risk costs as plan_hole."""
     env = _env(body)
     player = _player(runtime, body)
     seed = int(body.get("seed", 7))
@@ -699,7 +590,7 @@ def round_projection(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("Seed must be between 1 and 1,000,000,000.")
     force_refresh = bool(body.get("refresh"))
     saved = load_saved_strategies(runtime.root, runtime.course_id, player["id"])
-    ckey = _cache_key(runtime, player, env, seed, count)
+    ckey = _cache_key(runtime, player, env, seed, count, body)
 
     cached = None if force_refresh else _PROJECTION_CACHE.get(ckey)
     if cached is None:
@@ -752,7 +643,7 @@ def round_projection(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
                 )
                 continue
             costs = strategy.screen(np.tile(start, (len(lines), 1)), lines, ["tee"] * len(lines), 40)
-            order = sorted(range(len(lines)), key=lambda i: (float(costs[i]), abs(lines[i].offset)))
+            order = sorted(range(len(lines)), key=lambda i: (float(costs[i]), abs(lines[i].offset), lines[i].club["id"], lines[i].offset))
             finalists: list[Line] = []
             for i in order:
                 ln = lines[i]
@@ -771,43 +662,33 @@ def round_projection(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
                     "club_id": ln.club["id"],
                     "club_ranges": ln.club,
                     "miss": strategy.miss,
-                    "profile_spread": True,
+                    "profile_spread": True, "candidate_model": VERSION,
                     "aim_azimuth_deg": ln.azimuth,
                     "carry_target_yd": ln.carry,
                     "seed": AIM_SEED,
                     "count": 12,
                 }
-                rows = _sample_cloud(runtime, req, scoring=True, player=player)[0]["rows"]
-                summary = strategy.score_finishes(rows, 12)
+                summary = evaluate(strategy, req, _sample_cloud)
+                if not summary:
+                    continue
                 est = summary["expected_strokes"]
                 if est is None or not math.isfinite(est):
                     continue
                 scored.append(
                     {
                         "club_id": ln.club["id"],
+                        "decision_cost": summary["decision_cost"],
                         "club_name": ln.club["name"],
                         "offset_deg": round(float(ln.offset), 1),
                         "expected_strokes": round(float(est), 2),
                         "fairway_rate": round(
-                            sum(1 for r in rows if r["surface"] == "fairway") / max(1, len(rows)), 3
+                            summary["caddie"]["probabilities"]["fairway"], 3
                         ),
-                        "water_rate": round(int(summary["water"]) / max(1, len(rows)), 3),
+                        "water_rate": round(int(summary["water"]) / 12, 3),
                     }
                 )
-            if not scored:
-                best = {
-                    "club_id": finalists[0].club["id"],
-                    "club_name": finalists[0].club["name"],
-                    "offset_deg": round(float(finalists[0].offset), 1),
-                    "expected_strokes": round(float(costs[order[0]]), 2),
-                    "fairway_rate": None,
-                    "water_rate": None,
-                }
-                alts: list[dict[str, Any]] = []
-            else:
-                scored.sort(key=lambda item: (item["expected_strokes"], item["water_rate"] or 0, abs(item["offset_deg"])))
-                best = scored[0]
-                alts = scored[1:]
+            scored.sort(key=lambda item: (item["decision_cost"], item["water_rate"],
+                                          abs(item["offset_deg"]), item["club_id"]))
 
             # Build player_effective identically to plan_hole!
             player_effective = {
@@ -815,12 +696,10 @@ def round_projection(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
                 "clubs": strategy.clubs + [c for c in (player.get("clubs") or []) if c.get("flight") == "not_modeled"],
                 "miss": strategy.miss,
             }
-            # Run the EXACT same paired trials (same seed, count, fairway aim,
-            # offsets=[]) as plan_hole for the top screened clubs, and pick the
-            # club with the lowest REAL mean strokes!
-            candidate_ids = list(dict.fromkeys(ln.club["id"] for ln in finalists[:2]))
+            # Pair the two strongest distinct openings on the plan_hole trial seeds.
+            candidate_ids = list(dict.fromkeys(item["club_id"] for item in scored))[:2]
             if not candidate_ids:
-                candidate_ids = [finalists[0].club["id"]]
+                candidate_ids = [ln.club["id"] for ln in finalists[:2]]
             aim_cache: dict[tuple[Any, ...], tuple[float, float, float | None, dict[str, Any] | None]] = {}
             club_results: list[dict[str, Any]] = []
             for cid in candidate_ids:
@@ -845,12 +724,15 @@ def round_projection(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
                 stats = summarize(trials, par)
                 club_obj = flight_club(player_effective, cid)
                 offset_used = trials[0]["shots"][0]["offset_deg"] if trials and trials[0]["shots"] else 0.0
+                card = _opening_card(strategy, trials)
                 club_results.append(
                     {
                         "club_id": cid,
                         "club_name": club_obj["name"] if club_obj else cid,
                         "offset_deg": round(float(offset_used), 1),
                         "stats": stats,
+                        "caddie": card,
+                        "decision_cost": plan_cost(trials, card, strategy.preference),
                         "trials_count": len(trials),
                         "water_rate": round(
                             sum(
@@ -865,11 +747,17 @@ def round_projection(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
                 )
             club_results.sort(
                 key=lambda item: (
-                    item["stats"]["mean"] if item["stats"]["mean"] is not None else math.inf,
+                    item["decision_cost"] or math.inf,
                     item["water_rate"],
                     abs(item["offset_deg"]),
                 )
             )
+            if club_results[0]["decision_cost"] is None:
+                holes_out.append(dict(hole=hole, par=par, mapped=True, distance_m=dist_m,
+                                      best_club_id=None, best_club_name=None, best_offset_deg=None,
+                                      optimal_expected_strokes=None, fairway_rate=None, water_rate=None,
+                                      caddie=None, alternatives=[], note="No playable completed plan."))
+                continue
             winner = club_results[0]
             wstats = winner["stats"]
             holes_out.append(
@@ -878,6 +766,7 @@ def round_projection(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
                     "par": par,
                     "mapped": True,
                     "distance_m": round(dist_m, 1),
+                    "caddie": winner["caddie"],
                     "best_club_id": winner["club_id"],
                     "best_club_name": winner["club_name"],
                     "best_offset_deg": winner["offset_deg"],
@@ -893,6 +782,7 @@ def round_projection(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
                     "alternatives": [
                         {
                             "club_id": alt["club_id"],
+                            "caddie": alt["caddie"],
                             "club_name": alt["club_name"],
                             "offset_deg": alt["offset_deg"],
                             "expected_strokes": round(float(alt["stats"]["mean"]), 3) if alt["stats"]["mean"] is not None else None,
@@ -924,6 +814,8 @@ def round_projection(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
         h_saved = saved["holes"].get(str(item["hole"]))
         is_saved = bool(h_saved and h_saved.get("expected_strokes") is not None)
         row = {**item, "saved_strategy": h_saved, "using_saved": is_saved}
+        if is_saved:
+            row["caddie"] = None  # The fresh projection may have a different club or aim.
         if item["par"]:
             total_par += int(item["par"])
         # Always prefer the user's manually saved simulation for that hole!

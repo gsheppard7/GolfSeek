@@ -1,3 +1,4 @@
+import type { Opening } from "../caddieMap";
 import { dropLabel } from "../outcomes";
 import type { ReactNode } from "react";
 import type { HoleShotCloud, HoleShotResult } from "../shot";
@@ -22,6 +23,7 @@ export interface CaddieStep {
   carryYd: number | null;
   resultLie: string;
   remainingYd: number | null;
+  opening?: Opening | null;
   shot?: HoleShotResult | null;
   cloud?: HoleShotCloud | null;
 }
@@ -37,8 +39,6 @@ function percent(rate: number | undefined): string {
 }
 
 export function CaddiePanel({
-  preference,
-  onPreference,
   busy,
   serverOnline,
   ready,
@@ -56,8 +56,6 @@ export function CaddiePanel({
   selectedStep,
   onSelectStep,
 }: {
-  preference: string;
-  onPreference: (value: string) => void;
   busy: boolean;
   serverOnline: boolean;
   ready: boolean;
@@ -91,14 +89,6 @@ export function CaddiePanel({
       {!serverOnline && <p className="error">Shot simulation is offline.</p>}
       {error && <p className="error">{error}</p>}
       {notice && <p className="warn">{notice}</p>}
-      <label>
-        Preference
-        <select value={preference} onChange={(event) => onPreference(event.target.value)}>
-          <option value="conservative">Conservative</option>
-          <option value="balanced">Balanced</option>
-          <option value="aggressive">Aggressive</option>
-        </select>
-      </label>
       <div className="controls">
         <button type="button" onClick={onStartTee} disabled={!serverOnline || busy}>
           Start from tee

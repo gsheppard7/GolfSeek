@@ -315,13 +315,13 @@ export function RoundPanel({
           <ol>
             {shots.map((entry, index) => (
               <li key={`${entry.hole}-${index}`}>
-                <button type="button" onClick={() => onSelectShot(index)}>
+                <button type="button" disabled={actionState.busy} onClick={() => onSelectShot(index)}>
                   Hole {entry.hole ?? "?"} {entry.origin || "shot"} → {entry.rest.surface_class}
                 </button>
               </li>
             ))}
           </ol>
-          <button type="button" onClick={() => shot && onClearHole(shot.hole)}>
+          <button type="button" disabled={!shot?.hole || actionState.busy || !actionState.playServerOk} onClick={() => shot && onClearHole(shot.hole)}>
             Clear this hole
           </button>
         </>

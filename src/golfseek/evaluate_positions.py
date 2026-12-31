@@ -30,6 +30,17 @@ def seeds(base, count):
     return range(base, base + 10 * count, 10)
 
 
+def paired_estimate(differences):
+    """Independent replicate differences for one fixed scenario."""
+    values = [x for x in differences if x is not None]
+    return dict(
+        complete=len(values),
+        excluded=len(differences) - len(values),
+        mean=stats.mean(values) if values else None,
+        se=stats.stdev(values) / math.sqrt(len(values)) if len(values) > 1 else None,
+    )
+
+
 def summary(pairs):
     result = {"attempts": len(pairs)}
     for mode in MODES:

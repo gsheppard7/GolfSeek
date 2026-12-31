@@ -449,3 +449,24 @@ Every hole control uses `applyHoleOverlaySelection`. An overlay is drawn only wh
 Top-down framing leaves room for open panels. It moves the camera only and does not change positions, distances or the analysis grid. In 3D a panel can still cover part of a hole.
 
 Spot View shows a golfer's photo beside the briefing for the shot they choose. It does not work out where the photo was taken or line up targets with it. Its route drawing is a separate diagram. Photos stay in the browser. Placing targets on a photo would need a measured camera position and direction, which the viewer does not have.
+
+## Green reader v1 — Separate exploratory reads from scored replays
+
+Use the existing green-read POST with ball and cup objects for the inverse
+solver. Keep the single-point walk and existing seeded planner roll intact.
+Only an explicit Stimp setting on a practice cloud selects the inverse model.
+Restrict the new solver to fully supported analysis cells, including every
+cell crossed between samples. See GREEN_READER_API.md for bounds and units.
+
+## Practice green isolation · 2026-12-30
+
+Use the green.v1 inverse read for the explorer. Keep its Stimp, ball and cup local
+even when launched alongside a comparison. A practice cup may differ from the saved
+pin, so only detached preview coordinates leave the editor. Existing practice
+clouds and scoring continue to use their own inputs.
+
+## Shared conditions and simulated score edits · 2026-12-31
+
+Keep one profile and tee picker in the top bar and one conditions editor per active planning surface. Duplicate wind and preference inputs made it easy to carry an invisible setting into a second tool. Show detailed candidate rates from the validated card once. Keep legacy summaries for responses without cards. Close rankings can change across samples, so label estimates and preserve the separate replay distribution.
+
+Bulk projection saves fill unsaved holes only. Explicit single-plan saves remain available. Historical plans cannot inherit a new recommendation. Practice ball and cup edits are disposable. Entered putts replace the assumed count for a finished simulated hole and never append to the recorded round. Changing simulation settings or starting another simulation clears that in-memory run.

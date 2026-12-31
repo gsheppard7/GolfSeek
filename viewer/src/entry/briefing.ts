@@ -1,3 +1,4 @@
+import { openingFor, type Opening } from "../caddieMap";
 import { percent, yard, type XY } from "../outcomes";
 import type {
   OptimalTargetZone,
@@ -79,6 +80,7 @@ export interface CaddieCard {
   source: BriefingSource;
 }
 export interface HoleBriefingModel {
+  opening?: Opening | null;
   hole: number;
   name: string | null;
   par: number | null;
@@ -100,6 +102,7 @@ export interface HoleBriefingModel {
   canRunPlan: boolean;
 }
 export interface BriefingInput {
+  weather?: { speed: number; from: number; guide: boolean };
   hole: number;
   scorecard: EntryHole | null;
   teeSet: EntryTeeSet | null;
@@ -191,7 +194,7 @@ export function briefingOverlay(
 ): OptimalZonesResponse | null {
   const targets = briefingOptimalZones(model.hole, optimal, plan);
   if (!targets || model.strategy !== "saved") return targets;
-  const used = targets.zones.flatMap((zone) => {
+  const used = targets.zones.flatMap(({ caddie: _card, finish_probability: _share, ...zone }) => {
     const line = model.steps.find((step) => step.zoneId === zone.id)?.line;
     return line ? [{ zone, line }] : [];
   });
@@ -491,9 +494,38 @@ export function deriveBriefing(input: BriefingInput): HoleBriefingModel {
       source,
     }));
 
+  const weather = input.weather;
+  const candidate = online && status !== "unmapped" && saved === null && input.plan.status !== "loading"
+    ? openingFor(hole, plan, !weather || (weather.guide && weather.speed === 0) ? targets : null)
+    : null;
+  const matches = (c: Opening["card"]) =>
+    (!input.pin || Math.hypot(c.pin_xz[0]-input.pin.x, c.pin_xz[1]-input.pin.z) < 0.1) &&
+    (!weather || (c.assumptions.wind_speed_m_s === weather.speed &&
+      (!weather.speed || (c.assumptions.wind_from_deg-weather.from) % 360 === 0)));
+  const opening = candidate && matches(candidate.card)
+    ? { ...candidate, alternatives: candidate.alternatives.filter(matches) } : null;
+  const steps = option
+    ? planSteps(option)
+    : saved
+      ? savedSteps(saved, clubs, targets, input.pin && finite(input.pin) ? input.pin : null)
+      : zoneSteps(targets);
+  // The selected trial remains useful context, but its individual carry is
+  // not the median aim displayed on the opening card or in Spot View.
+  if (opening && steps[0]?.stage === "tee") {
+    const { card } = opening;
+    const from = { x: card.origin_xz[0], z: card.origin_xz[1] };
+    const to = { x: card.aim_xz[0], z: card.aim_xz[1] };
+    steps[0] = {
+      ...steps[0], distanceM: card.carry_m, line: { from, to },
+      club: clubs.find(c => c.id === card.club_id)?.name ?? steps[0].club ?? card.club_id,
+      points: [from, to, ...card.landing_window_xz.map(([x,z]) => ({x,z}))],
+      target: "Modeled aim at median carry",
+    };
+  }
   const strategy = option ? "plan" : saved ? "saved" : saved === null ? "none" : "unknown";
   return {
     hole,
+    opening,
     name: card?.name || null,
     par: positive(card?.par),
     yards: teeSet ? positive(card?.yards?.[teeSet.id]) : null,
@@ -509,11 +541,7 @@ export function deriveBriefing(input: BriefingInput): HoleBriefingModel {
             ...(zoneMap?.reason ? [`${zoneMap.reason}.`] : []),
           ],
     strategy,
-    steps: option
-      ? planSteps(option)
-      : saved
-        ? savedSteps(saved, clubs, targets, input.pin && finite(input.pin) ? input.pin : null)
-        : zoneSteps(targets),
+    steps,
     best,
     avoid,
     hazards,

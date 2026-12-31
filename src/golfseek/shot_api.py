@@ -8,6 +8,7 @@ from typing import Any
 
 from shapely.geometry import Point
 
+from golfseek.candidate_evaluation import VERSION, evaluate, with_history
 from golfseek.areas import search_areas
 from golfseek.features_holes import numbered_fairway_union
 from golfseek.lie import apply_lie, lie_spec
@@ -181,6 +182,11 @@ def _apply_range_entry(club: dict[str, Any], entry: dict[str, Any]) -> dict[str,
         if not math.isfinite(value) or value <= 0:
             raise ValueError(f"{key} must be positive")
         updated[key] = value
+    if entry.get("carry_lateral_correlation") is not None:
+        rho = float(entry["carry_lateral_correlation"])
+        if not -1 <= rho <= 1:
+            raise ValueError("Carry/lateral correlation must be between -1 and 1.")
+        updated["carry_lateral_correlation"] = rho
     for key in _PATTERN_KEYS:
         if entry.get(key) is None:
             continue
@@ -202,7 +208,7 @@ def apply_club_ranges(club: dict[str, Any], body: dict[str, Any]) -> dict[str, A
     named = ranges.get(club.get("id"))
     if isinstance(named, dict):
         return _apply_range_entry(club, named)
-    if any(isinstance(value, dict) for value in ranges.values()):
+    if any(isinstance(value, dict) for key, value in ranges.items() if key != "skill_history"):
         return club
     owner = ranges.get("club_id")
     if owner not in (None, club.get("id")):
@@ -221,23 +227,7 @@ def save_player_ranges(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
         incoming = by_id.get(str(club.get("id")))
         if not incoming:
             continue
-        for key in _RANGE_KEYS:
-            if incoming.get(key) is None:
-                continue
-            value = float(incoming[key])
-            if value <= 0:
-                raise ValueError(f"{key} must be positive")
-            club[key] = value
-        if float(club.get("max_carry_yd") or 0) < float(club.get("typical_carry_yd") or 0):
-            raise ValueError(f"{club.get('id')} max carry must be at least the typical carry")
-        for key in _PATTERN_KEYS:
-            if incoming.get(key) is None:
-                continue
-            value = float(incoming[key])
-            if value < 0 or (key == "mishit_probability" and value > 1):
-                raise ValueError(f"{club.get('id')} {key} is out of range")
-            club[key] = value
-        club["source"] = "entered_in_viewer"
+        club.update(_apply_range_entry(club, incoming))
     miss = body.get("miss")
     if isinstance(miss, dict):
         rate = miss.get("execution_rate")
@@ -355,6 +345,8 @@ def _sample_cloud(
     club = flight_club(player, body.get("club_id")) or club_by_id(player, "driver")
     if club is None or club.get("flight") == "not_modeled":
         raise ValueError("dispersion needs a full-swing club")
+    if body.get("candidate_model") == VERSION:
+        club = with_history(club)
     club = apply_club_ranges(club, body)
     if "miss" in body:
         player = {**player, "miss": miss_settings(player, body)}
@@ -377,6 +369,7 @@ def _sample_cloud(
     env = _environment(body)
     cloud = sample_dispersion(
         player_club=club,
+        candidate_model=body.get("candidate_model") == VERSION,
         profile_spread=body.get("profile_spread") is True,
         scoring=scoring,
         speeds=speeds,
@@ -475,6 +468,16 @@ def _targets(runtime: Any, hole: int | None, start_e: float, start_n: float) -> 
 
 
 def strategy_response(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
+    return _strategy_response(runtime, body, legacy=False)
+
+
+def prior_strategy_response(runtime, body):
+    """Benchmark only, preserving the previous heuristic and sampling."""
+    return _strategy_response(runtime, body, legacy=True)
+
+
+def _strategy_response(runtime, body, *, legacy):
+    from golfseek.hole_strategy import HoleStrategy
     player = _player(runtime, body)
     hole = body.get("hole")
     start_e = float(body["easting"])
@@ -490,8 +493,16 @@ def strategy_response(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
             "alternatives": [],
             "note": "This hole has no pin on a traced green, so there is no recommendation.",
         }
+    model = None
+    if not legacy:
+        env = {k: _environment(body)[k] for k in ("wind_speed_m_s", "wind_from_deg")}
+        if not 0 <= env["wind_speed_m_s"] <= 40 or not math.isfinite(env["wind_from_deg"]):
+            raise ValueError("Check wind direction and speed.")
+        model = HoleStrategy(runtime, player, int(hole),
+                             (targets[0]["easting"], targets[0]["northing"]), env,
+                             {"position_model": "position_value", "preference": "balanced", **body})
     candidates = build_candidates(
-        player,
+        player if legacy else dict(player, clubs=sorted(model.clubs, key=lambda c: c["id"])),
         start_easting=start_e,
         start_northing=start_n,
         aim_azimuth_deg=float(body.get("aim_azimuth_deg") or 0.0),
@@ -510,8 +521,11 @@ def strategy_response(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
             distinct.setdefault(key, candidate)
         candidates = list(distinct.values())
 
-    def sample(candidate: dict[str, Any]) -> list[dict[str, Any]]:
+    def sample(candidate):
         request = dict(body)
+        if model:
+            request.update(candidate_model=VERSION, profile_spread=True, miss=model.miss)
+        probes = {}
         request["club_id"] = candidate["club_id"]
         request["aim_azimuth_deg"] = candidate["aim_azimuth_deg"]
         request.pop("carry_target_yd", None)
@@ -520,8 +534,6 @@ def strategy_response(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
         request["count"] = count
         request["seed"] = seed
         if from_tee and candidate.get("carry_target_yd") is None:
-            probes = {}
-
             def probe(aim):
                 probes[aim] = _sample_cloud(runtime, dict(request, aim_azimuth_deg=aim),
                                             scoring=True, player=player)[0]["rows"]
@@ -532,6 +544,7 @@ def strategy_response(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
                                    candidate["club_id"], "fairway", 0, probe,
                                    count=count, seed=seed)
             candidate["aim_azimuth_deg"] = line["aim_azimuth_deg"]
+            request["aim_azimuth_deg"] = line["aim_azimuth_deg"]
             rows = probes[line["aim_azimuth_deg"]]
             if line["target"]:
                 target = line["target"]
@@ -539,8 +552,10 @@ def strategy_response(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
                 candidate.update(target_label=target["surface"] + " landing zone",
                                  target_easting=east, target_northing=north,
                                  target_distance_m=math.hypot(start_e-east, start_n-north))
-        else:
+        elif legacy:
             rows = _sample_cloud(runtime, request, scoring=True, player=player)[0]["rows"]
+        if model:
+            return evaluate(model, request, _sample_cloud, sampled=rows if probes else None)
         samples = []
         for row in rows:
             rest_e, rest_n = _ground(runtime, row["rest_x"], row["rest_z"])
@@ -555,7 +570,29 @@ def strategy_response(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
         return samples
 
     preference = str(body.get("preference") or "balanced")
-    result = recommend(candidates, sample, preference=preference)
+    if legacy:
+        result = recommend(candidates, sample, preference=preference)
+    else:
+        scored = []
+        for candidate in candidates:
+            summary = sample(candidate)
+            if not summary:
+                continue
+            card = summary["caddie"]
+            rates = {k + "_rate": v for k, v in card["probabilities"].items()}
+            scored.append(dict(**candidate, **rates, caddie=card, count=count,
+                               expected_cost=summary["decision_cost"],
+                               expected_strokes=summary["expected_strokes"]))
+        scored.sort(key=lambda r: (r["expected_cost"], r["club_id"], r["aim_azimuth_deg"]))
+        result = dict(formula="Expected strokes including replays plus preference-weighted downside.",
+                      preference=preference, verified=False, assumptions=True,
+                      recommendation=scored[0] if scored else None, alternatives=scored[1:4],
+                      candidates_scored=len(scored), caddie_version=VERSION)
+        result["choices"] = {
+            name: min(scored, key=lambda r: (r["caddie"]["costs"][name], r["club_id"],
+                                             r["aim_azimuth_deg"]))["caddie"]
+            for name in ("conservative", "aggressive") if scored
+        }
     result["sample_count"] = count
     result["note"] = "Each candidate uses a small ballistic sample. It is an estimate, not a measured scoring model."
     return result

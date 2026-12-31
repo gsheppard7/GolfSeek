@@ -1,3 +1,4 @@
+import { precision, share, warning, yards } from "../caddieMap";
 import { yard, type XY } from "../outcomes";
 import { SOURCE_LABELS, type BriefingLine, type HoleBriefingModel } from "./briefing";
 import { UNAVAILABLE } from "./landing";
@@ -130,6 +131,8 @@ export interface SpotCard {
 /** The overlay repeats the briefing. It adds nothing about where the golfer stands. */
 export function spotCard(briefing: HoleBriefingModel, stepIndex: number): SpotCard {
   const step = briefing.steps[stepIndex];
+  const opening = stepIndex === 0 ? briefing.opening : null;
+  const c = opening?.card;
   const tee = briefing.teeName ? `${briefing.teeName} tees` : "selected tee";
   return {
     title: `Hole ${briefing.hole} · ${briefing.par == null ? "par unavailable" : `par ${briefing.par}`}`,
@@ -138,7 +141,14 @@ export function spotCard(briefing: HoleBriefingModel, stepIndex: number): SpotCa
     distance: step?.distanceM == null ? UNAVAILABLE : `${yard(step.distanceM)} yd`,
     target: step?.target ?? "Target line unavailable",
     source: step ? SOURCE_LABELS[step.source] : null,
-    advice: briefing.cards.map((card) => ({ title: card.title, body: card.body, source: SOURCE_LABELS[card.source] })),
+    advice: [
+      ...(opening && c ? [{
+        title: opening.source + " · " + c.club_id + " · " + yards(c.carry_m) + " yd carry",
+        body: [warning(c), "Penalty " + share(c,"penalty"), "Unfinished " + share(c,"unfinished"), precision(c)].filter(Boolean).join(" · "),
+        source: "Opening estimate",
+      }] : []),
+      ...briefing.cards.map((card) => ({ title: card.title, body: card.body, source: SOURCE_LABELS[card.source] })),
+    ],
   };
 }
 

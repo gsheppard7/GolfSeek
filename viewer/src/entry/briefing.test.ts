@@ -6,6 +6,7 @@ import type { Club } from "../round";
 import { parseZoneMap } from "../strategyZones";
 import { deriveBriefing, pickerItems, savedForHole, type BriefingInput } from "./briefing";
 import { BriefingCard, HoleBriefing, type BriefingCardProps } from "./HoleBriefing";
+import { spotCard } from "./spotView";
 import { HolePicker } from "./HolePicker";
 import { failedState, startLoad } from "./useHoleBriefing";
 
@@ -482,4 +483,31 @@ describe("briefing requests", () => {
     expect(states).toContainEqual({ status: "error", message: "Broken." });
     expect(failedState("Shot simulation is offline.")).toEqual(offline);
   });
+});
+
+it("shows the opening denominator and median in the briefing and Spot View only for current conditions", () => {
+  const caddie = {
+    version: "caddie.v1", units: "m", input_id: "test-only", club_id: "wood3", hole: 6,
+    draws: 16, counts: { penalty: 4, water: 3, bunker: 1, fairway_or_green: 8, unfinished: 2 },
+    probabilities: { penalty: .25, water: 3/16, bunker: 1/16, fairway_or_green: .5, unfinished: .125 },
+    max_probability_se: .125, danger_side: "right", water_on_line: true, water_carry_m: 91.44,
+    origin_xz: [0,0], aim_xz: [0,-180], pin_xz: [0,-340], rest_xz: [1,-190], carry_m: 180,
+    landing_window_xz: [[-10,-190],[10,-170]], fairway_green_window_xz: null,
+    assumptions: { wind_speed_m_s: 3, wind_from_deg: 90, gust_fraction_sd: .12 },
+    expected_strokes: 4.2, downside_strokes: 1.5,
+  };
+  const data = { ...plan, plans: [plan.plans[0], { ...plan.plans[1], shot_clubs: ["wood3"], caddie }] } as PlanHoleResponse;
+  const current: Partial<BriefingInput> = {
+    saved: null, weather: { speed: 3, from: 90, guide: true }, plan: { status: "ready", data },
+  };
+  const model = derive(current);
+  expect(model.steps[0].distanceM).toBe(180);
+  expect(html(current)).toContain("25% (4/16)");
+  expect(html(current)).toContain("12.5 pp");
+  expect(spotCard(model, 0).advice[0].body).toContain("25% (4/16)");
+  expect(derive({ ...current, online: false }).opening).toBeNull();
+  expect(derive({ ...current, pin: { x: 0, z: -330 } }).opening).toBeNull();
+  expect(derive({ ...current, weather: { speed: 4, from: 90, guide: true } }).opening).toBeNull();
+  expect(derive({ ...current, saved }).opening).toBeNull();
+  expect(derive({ ...current, saved: undefined }).opening).toBeNull();
 });

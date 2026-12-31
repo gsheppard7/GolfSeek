@@ -1,3 +1,5 @@
+import { matchesPlayer } from "../entry/appView";
+import type { GolferMiss } from "../round";
 import { useEffect, useRef, useState } from "react";
 import type { Sample } from "../geo";
 import { percent, planColors, yard } from "../outcomes";
@@ -33,8 +35,7 @@ export function ShotSimulatorPanel({
   onClearBall,
   wind,
   windFrom,
-  onWind,
-  onWindFrom,
+  courseId, ranges, miss, preference,
   online,
   onOverlay,
   onOptimalZones,
@@ -54,8 +55,10 @@ export function ShotSimulatorPanel({
   onClearBall: () => void;
   wind: string;
   windFrom: string;
-  onWind: (v: string) => void;
-  onWindFrom: (v: string) => void;
+  courseId: string;
+  ranges: Record<string, Record<string, number>>;
+  miss: GolferMiss;
+  preference: string;
   online: boolean;
   onOverlay: (overlay: ShotBrowserOverlay | null) => void;
   onOptimalZones: (zones: OptimalZonesResponse | null) => void;
@@ -85,7 +88,7 @@ export function ShotSimulatorPanel({
       abortRef.current?.abort();
       cloudAbortRef.current?.abort();
     };
-  }, [ball?.easting, ball?.northing, target?.easting, target?.northing, wind, windFrom, playerId, hole, targetMode, lieOverride, aimMode]);
+  }, [ball?.easting, ball?.northing, target?.easting, target?.northing, wind, windFrom, playerId, hole, targetMode, lieOverride, aimMode, online, preference, JSON.stringify([ranges, miss])]);
 
   // Draw overlay for Compare A, Compare B, and Optimal / Ideal shot.
   useEffect(() => {
@@ -136,12 +139,13 @@ export function ShotSimulatorPanel({
     cloudAbortRef.current?.abort();
     const ctl = new AbortController();
     cloudAbortRef.current = ctl;
+    onPreviewCloud(null);
     setCloudBusy(true);
     requestCloud({ ...entry.request, count: 64 }, ctl.signal)
       .then((cloud) => {
         if (!ctl.signal.aborted) onPreviewCloud(cloud);
       })
-      .catch(() => {})
+      .catch(reason => { if (!ctl.signal.aborted) setError(String(reason)); })
       .finally(() => {
         if (ctl === cloudAbortRef.current) setCloudBusy(false);
       });
@@ -163,7 +167,7 @@ export function ShotSimulatorPanel({
       const data = await browseClubsApi(
         {
           hole,
-          player_id: playerId,
+          player_id: playerId, preference, club_ranges: ranges, miss,
           easting: ball.easting,
           northing: ball.northing,
           ...(targetMode === "custom" && target
@@ -177,6 +181,7 @@ export function ShotSimulatorPanel({
         ctl.signal,
       );
       if (ctl.signal.aborted) return;
+      if (!matchesPlayer(data, courseId, playerId) || data.hole !== hole) throw new Error("Shot selection changed. Retry.");
       setResult(data);
       onOptimalZones(data.optimal_zones ?? null);
       const first = data.clubs[0]?.club_id ?? "";
@@ -309,21 +314,6 @@ export function ShotSimulatorPanel({
             </select>
           </label>
         </div>
-        <details className="section">
-          <summary>
-            Wind · {wind || 0} m/s from {windFrom || 0}°
-          </summary>
-          <div className="two">
-            <label>
-              Wind · m/s
-              <input type="number" min="0" max="40" value={wind} onChange={(e) => onWind(e.target.value)} />
-            </label>
-            <label>
-              From · deg
-              <input type="number" value={windFrom} onChange={(e) => onWindFrom(e.target.value)} />
-            </label>
-          </div>
-        </details>
       </div>
 
       {ball && (

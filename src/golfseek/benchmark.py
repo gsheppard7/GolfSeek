@@ -122,3 +122,104 @@ if __name__ == "__main__":
         print(
             f"Skipped. Missing prepared course, playing map or tee for {args.course} hole {args.hole} ({exc})."
         )
+
+
+def compare_choices(runtime, body, *, seed, budget, fast_draws):
+    """Select with each production handler and replay both choices under D98."""
+    import numpy as np
+    from golfseek import shot_api
+    from golfseek.candidate_evaluation import evaluate
+    from golfseek.hole_strategy import HoleStrategy, Line
+
+    if not 16 <= budget <= 40 or not 64 <= fast_draws <= 65536:
+        raise ValueError("Use 16–40 selection and 64–65536 screen draws")
+    start = body["easting"], body["northing"]
+    lie = runtime.resolve(*shot_api._local(runtime, *start))
+    env = {k: body.get(k, 0) for k in ("wind_speed_m_s", "wind_from_deg")}
+    pin = shot_api._pin_xy(runtime, body["hole"])
+    model = HoleStrategy(
+        runtime,
+        shot_api._player(runtime, body),
+        body["hole"],
+        pin,
+        env,
+        dict(body, position_model="position_value"),
+    )
+    execution = seed + 100_000_000
+    report = dict(seed=seed, execution=execution, lie=lie, paired_delta=None)
+    for name, handler in (
+        ("prior", shot_api.prior_strategy_response),
+        ("new", shot_api.strategy_response),
+    ):
+        started = time.perf_counter()
+        choices = []
+        for count in (budget // 2, budget):
+            best = handler(runtime, dict(body, seed=seed, count=count))[
+                "recommendation"
+            ]
+            choices.append(
+                None
+                if not best
+                else {
+                    k: best[k]
+                    for k in ("club_id", "aim_azimuth_deg", "carry_target_yd")
+                    if best.get(k) is not None
+                }
+            )
+        choice = choices[-1]
+        item = report[name] = dict(
+            choice=choice,
+            seconds_select=time.perf_counter() - started,
+            stable=choices[0] == choice if all(choices) else None,
+            strokes=None,
+        )
+        if not choice:
+            continue
+        club = next(c for c in model.clubs if c["id"] == choice["club_id"])
+        line = Line(club, choice.get("carry_target_yd"), 0, choice["aim_azimuth_deg"])
+        t = time.perf_counter()
+        east, north = model.project(
+            np.array([start]), [line], [lie], fast_draws, seed=execution
+        )
+        item.update(fast_draws=fast_draws, seconds_fast=time.perf_counter() - t)
+        model.cache.clear()
+        t = time.perf_counter()
+        result = evaluate(
+            model,
+            dict(body, **choice, seed=execution, count=64),
+            shot_api._sample_cloud,
+        )
+        rows = next(iter(model.cache.values()))
+        item.update(
+            seconds_detail=time.perf_counter() - t,
+            attempts=64,
+            unfinished=64 - len(rows),
+        )
+        if rows:
+            rest = np.array(
+                [shot_api._ground(runtime, r["rest_x"], r["rest_z"]) for r in rows]
+            )
+            fast = np.column_stack((east.ravel(), north.ravel()))
+            item.update(
+                spread_m=float(np.linalg.norm(rest.std(axis=0))),
+                center_error_m=math.dist(rest.mean(axis=0), fast.mean(axis=0)),
+            )
+            if len(rows) == 64:
+                errors = np.linalg.norm(rest - fast[:64], axis=1)
+                item.update(
+                    mae_m=float(errors.mean()), p90_m=float(np.quantile(errors, 0.9))
+                )
+        if result:
+            card = result["caddie"]
+            item.update(
+                strokes=card["expected_strokes"],
+                downside=card["downside_strokes"],
+                penalties=card["counts"]["penalty"],
+            )
+            if len(rows) == 64:
+                half = model.score_finishes(rows[:32], 32)["expected_strokes"]
+                if math.isfinite(half):
+                    item["convergence"] = abs(half - item["strokes"])
+    if all(report[k]["strokes"] is not None for k in ("new", "prior")):
+        report["paired_delta"] = report["new"]["strokes"] - report["prior"]["strokes"]
+    return report
