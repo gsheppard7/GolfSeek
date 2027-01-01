@@ -293,12 +293,18 @@ export function DecisionMap({ layers, grid }: { layers: DecisionLayers; grid: Gr
                     lineWidth={selected ? 4 : 2.5}
                     depthTest={false}
                     renderOrder={selected ? 22 : 19}
-                    onClick={(e) => {
+                    onClick={plan.shotNumber ? undefined : (e) => {
                       e.stopPropagation();
                       plan.choose(i, j);
                     }}
                   />
-                  {((!putting && shot.model !== "practice_putt") || selected) && (
+                  {plan.shotNumber ? (
+                    <Html position={pts[pts.length - 1]} center zIndexRange={[22, 10]} style={{ pointerEvents: "none" }}>
+                      <span className="step-marker" style={{ color: planColors[i] }}>
+                        <span className="sr-only">Shot </span>{plan.shotNumber}
+                      </span>
+                    </Html>
+                  ) : ((!putting && shot.model !== "practice_putt") || selected) && (
                     <Html position={pts[pts.length - 1]} center zIndexRange={[22, 10]}>
                       <button
                         className="step-marker"
@@ -313,7 +319,7 @@ export function DecisionMap({ layers, grid }: { layers: DecisionLayers; grid: Gr
                         onClick={() => plan.choose(i, j)}
                       >
                         {plan.trials.length === 1 ? "" : i === 0 ? "A" : i === 1 ? "B" : "★"}
-                        {plan.shotNumber ?? j + 1}
+                        {j + 1}
                       </button>
                     </Html>
                   )}

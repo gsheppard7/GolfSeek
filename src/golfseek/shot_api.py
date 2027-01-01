@@ -488,6 +488,11 @@ def prior_strategy_response(runtime, body):
 
 def _strategy_response(runtime, body, *, legacy):
     from golfseek.hole_strategy import HoleStrategy
+
+    # The candidate input ID includes the request as well as the strategy.
+    if "preference" in body and body["preference"] is None:
+        body = body.copy()
+        del body["preference"]
     player = _player(runtime, body)
     hole = body.get("hole")
     start_e = float(body["easting"])

@@ -10,7 +10,8 @@ import { planColors, percent, yard, dropLabel } from "../outcomes";
 import { SurfaceBar } from "../OutcomePanel";
 import { InfoDisclosure } from "./InfoDisclosure";
 import "./panels.css";
-import type { PlanScene } from "./PlanPanel";
+import type { PlanProps, PlanScene } from "./PlanPanel";
+import { SimulatePanel } from "./SimulatePanel";
 import {
   deleteHoleStrategyApi,
   fetchOptimalZones,
@@ -83,23 +84,7 @@ function defaultPlansForHole(clubs: Club[], par: number | null) {
   };
 }
 
-export function HolePlannerPanel({
-  courseId, miss, ranges, preference, onFocus,
-  hole,
-  par,
-  playerId,
-  playerName,
-  clubs,
-  wind,
-  windFrom,
-  online,
-  onSelectHole,
-  onScene, onReplay,
-  onOptimalZones,
-  onFit,
-  savedStrategies,
-  onSavedChange,
-}: {
+type PlannerProps = Pick<PlanProps, "mode" | "onMode" | "ball" | "pin" | "onBall" | "golfer"> & {
   hole: number;
   par: number | null;
   playerId: string;
@@ -116,11 +101,53 @@ export function HolePlannerPanel({
   savedStrategies: SavedStrategiesResponse | null;
   courseId: string;
   preference: string;
+  dispersion: number;
   miss: GolferMiss;
   ranges: Record<string, Record<string, number>>;
   onFocus: (points: {x:number;z:number}[]) => void;
   onSavedChange: (next: SavedStrategiesResponse) => void;
-}) {
+};
+
+export function HolePlannerPanel(props: PlannerProps) {
+  const { mode, onMode, hole } = props;
+  return (
+    <>
+      <div className="gs-panel planner-modes" role="group" aria-label="Hole planning">
+        {([["compare", "Compare & round"], ["hole", "Auto plan"], ["shot", "Auto shot"]] as const).map(
+          ([value, label]) => (
+            <button key={value} type="button" aria-pressed={mode === value}
+              onClick={() => { if (mode !== value) onMode(value); }}>
+              {label}
+            </button>
+          ),
+        )}
+      </div>
+      {mode === "shot" || mode === "hole" ? (
+        <SimulatePanel key={mode + hole} {...props} />
+      ) : (
+        <ComparisonPanel {...props} />
+      )}
+    </>
+  );
+}
+
+function ComparisonPanel({
+  courseId, miss, ranges, preference, onFocus,
+  hole,
+  par,
+  playerId,
+  playerName,
+  clubs,
+  wind,
+  windFrom,
+  online,
+  onSelectHole,
+  onScene, onReplay,
+  onOptimalZones,
+  onFit,
+  savedStrategies,
+  onSavedChange,
+}: PlannerProps) {
   const flightClubs = useMemo(
     () => clubs.filter((c) => c.flight !== "not_modeled" && c.typical_carry_yd),
     [clubs],

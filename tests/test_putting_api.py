@@ -1,6 +1,7 @@
 """Exercise real handler dispatch without binding a socket."""
 
 import io, json
+import pytest
 from golfseek.play_server import make_handler
 from tests.test_green_analysis import terrain
 from tests.test_putting import BODY
@@ -53,3 +54,14 @@ def test_legacy_green_point_and_missing_data():
     rt.valid[:] = False
     assert post(rt, "green-read", BODY)[1]["reason"] == "insufficient_coverage"
     assert post(rt, "green-coverage", dict(hole=2))[1]["reason"] == "missing_polygon"
+
+
+@pytest.mark.parametrize("hole", [True, False, 1.0, 1.5, "1", "bad", None, [], {}, 0, 19])
+def test_non_integer_or_out_of_range_hole(hole):
+    rt = terrain()
+    cloud = dict(model="practice_putt", **BODY["ball"], aim_azimuth_deg=0, seed=3)
+    for route, body in [("green-coverage", {}), ("green-read", BODY), ("cloud", cloud)]:
+        status, error = post(rt, route, dict(body, hole=hole))
+        assert status == 400
+        assert error["code"] == "invalid_input"
+        assert error["message"] == "Expected hole number 1–18."

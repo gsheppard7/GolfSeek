@@ -3,7 +3,7 @@ import type { Read } from "./greenReaderApi";
 import type { HoleShotResult, ShotTrajectoryPoint } from "./shot";
 
 export type Stroke = { shot: HoleShotResult; club: string; phase: string };
-export type Replay = { title: string; strokes: Stroke[]; fullHole: boolean };
+export type Replay = { title: string; strokes: Stroke[]; fullHole: boolean; shotNumber?: number };
 export type Frame3 = Required<ShotTrajectoryPoint>;
 export type Clip = {
   number?: number;
@@ -103,7 +103,7 @@ export function replayStrokes(replay: Replay | null) {
   return (
     replay?.strokes.flatMap((stroke, i) => {
       const clip = shotClip(stroke);
-      return clip ? [{ ...clip, number: i + 1 }] : [];
+      return clip ? [{ ...clip, number: (replay.shotNumber ?? 1) + i }] : [];
     }) ?? []
   );
 }

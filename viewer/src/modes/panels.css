@@ -1311,3 +1311,43 @@
     min-width: 0;
   }
 }
+
+/* Shared planner switch and numbered shot controls */
+.gs-panel.gs-panel.planner-modes {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr 1fr;
+  gap: 6px;
+  margin: 12px 0;
+}
+.gs-panel.gs-panel.planner-modes button {
+  min-height: 44px;
+  min-width: 44px;
+  padding-inline: 5px;
+  white-space: normal;
+}
+.gs-panel.gs-panel.simulator :is(button, input, select, summary) {
+  min-width: 44px;
+  min-height: 44px;
+}
+.gs-panel.gs-panel.simulator .stroke-control {
+  display: grid;
+  grid-template-columns: 44px minmax(64px, 1fr) 44px auto;
+}
+.gs-panel.gs-panel.simulator .stroke-control input {
+  width: 100%;
+}
+.gs-panel.gs-panel.simulator .plan-setup {
+  overflow-x: auto;
+}
+.gs-panel.gs-panel.simulator .ranges {
+  min-width: 0;
+}
+@media (max-width: 390px) {
+  .gs-panel.gs-panel.simulator .stroke-control {
+    grid-template-columns: 44px minmax(64px, 1fr) 44px;
+  }
+  .gs-panel.gs-panel.simulator .clear-ball {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+}
