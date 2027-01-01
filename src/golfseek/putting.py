@@ -107,8 +107,14 @@ def roll(runtime, start, pin, hole, seed):
     )
 
 
+def _hole_number(hole):
+    if type(hole) is not int or not 1 <= hole <= 18:
+        raise ValueError("Expected hole number 1–18.")
+    return hole
+
+
 def putt_cloud(runtime, body):
-    hole = int(body["hole"])
+    hole = _hole_number(body.get("hole"))
     start = float(body["easting"]), float(body["northing"])
     pin = _pin_xy(runtime, hole)
     x, z = _local(runtime, *start)
@@ -294,9 +300,7 @@ def solve(green, ball, cup, drag):
 def green_request(runtime, body, *, coverage=False, green=None):
     from golfseek.green_analysis import Green
 
-    hole = int(body["hole"])
-    if type(body["hole"]) is not int or not 1 <= hole <= 18:
-        raise ValueError("Expected hole number 1–18.")
+    hole = _hole_number(body.get("hole"))
     green = green or Green(runtime, hole)
     if coverage or green.reason:
         return green.coverage()
