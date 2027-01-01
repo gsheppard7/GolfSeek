@@ -489,10 +489,11 @@ def prior_strategy_response(runtime, body):
 def _strategy_response(runtime, body, *, legacy):
     from golfseek.hole_strategy import HoleStrategy
 
-    # The candidate input ID includes the request as well as the strategy.
+    # Candidate identity includes the request, so null must match omission there too.
     if "preference" in body and body["preference"] is None:
         body = body.copy()
         del body["preference"]
+    preference = str(body.get("preference") or "balanced")
     player = _player(runtime, body)
     hole = body.get("hole")
     start_e = float(body["easting"])
@@ -501,7 +502,7 @@ def _strategy_response(runtime, body, *, legacy):
     if not targets:
         return {
             "formula": "Shot cost = 1 + expected penalty strokes + expected strokes remaining. Strokes remaining is a distance-and-lie heuristic, not a strokes-gained model.",
-            "preference": body.get("preference") or "balanced",
+            "preference": preference,
             "verified": False,
             "assumptions": True,
             "recommendation": None,
@@ -515,7 +516,7 @@ def _strategy_response(runtime, body, *, legacy):
             raise ValueError("Check wind direction and speed.")
         model = HoleStrategy(runtime, player, int(hole),
                              (targets[0]["easting"], targets[0]["northing"]), env,
-                             {"position_model": "position_value", "preference": "balanced", **body})
+                             {"position_model": "position_value", **body, "preference": preference})
     candidates = build_candidates(
         player if legacy else dict(player, clubs=sorted(model.clubs, key=lambda c: c["id"])),
         start_easting=start_e,
@@ -584,7 +585,6 @@ def _strategy_response(runtime, body, *, legacy):
             samples.append(outcome)
         return samples
 
-    preference = str(body.get("preference") or "balanced")
     if legacy:
         result = recommend(candidates, sample, preference=preference)
     else:

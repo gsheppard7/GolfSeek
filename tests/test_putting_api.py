@@ -2,6 +2,7 @@
 
 import io, json
 import pytest
+from golfseek.putting import green_request, putt_cloud
 from golfseek.play_server import make_handler
 from tests.test_green_analysis import terrain
 from tests.test_putting import BODY
@@ -65,3 +66,14 @@ def test_non_integer_or_out_of_range_hole(hole):
         assert status == 400
         assert error["code"] == "invalid_input"
         assert error["message"] == "Expected hole number 1–18."
+
+
+@pytest.mark.parametrize("hole", [True, False, 1.0, 1.5, "1", "bad", None, 0, 19])
+@pytest.mark.parametrize("entry, options", [
+    (putt_cloud, {}),
+    (green_request, {}),
+    (green_request, {"coverage": True}),
+])
+def test_invalid_hole_before_terrain_lookup(hole, entry, options):
+    with pytest.raises(ValueError, match=r"^Expected hole number 1–18\.$"):
+        entry(object(), {"hole": hole}, **options)
