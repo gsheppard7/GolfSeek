@@ -1,5 +1,23 @@
 # Progress
 
+## iPhone app · 2027-01-01
+
+Direct user request. Next roadmap task remains T129 (in progress). No task status, blocker, saved pin, course package or `verified` flag changed.
+
+- New standalone SwiftUI app in `ios/`. It needs no server. Tabs: Play (caddie, other clubs, own aim, 3D replay, green reader, ball finder, shot logging), Plan (two-plan comparison, 18-hole projection, 3D replay of a typical hole), Bag (clubs, misses, several golfers) and Round (scorecard, shots, bag calibration).
+- `ios/GolfSeekCore` is a Swift port of the engine. `ios/scripts/export_course.py` builds the course pack and the Python reference answers. `ios/run-tests.sh <folder>` runs the comparison, the app walk-throughs and a picture export.
+- Changed `src/golfseek/shot_browser.py`. The 58° is now the only club offered at or under its full carry, as the golfer asked on 2026-12-17. A lie the golfer picks now reaches the full simulation. Before, only the quick screening used it. Added a regression test in `tests/test_caddie_live.py`.
+
+### Verification
+
+- `.venv/bin/python -m pytest` passed in full. No viewer files changed and no viewer checks were run.
+- `.venv/bin/python ios/scripts/export_course.py`, then the comparison on this Mac: 1,500 shots, 144 caddie answers, 216 putt reads, 12 plan comparisons, 18 projected holes and 20 finder searches all matched Python. Caddie median 1.4 ms, slowest about 9 ms.
+- Yardage entry matched within 0.25 m in 52 of 54 cases. The other two are on hole 15, off by 4.5 m and 1.3 m. `caddie_live._resolve_distance_point` starts its circle due east, on that fairway, and picks the middle of one piece. The app uses the true middle. The Python is unchanged.
+- `ios/run-tests.sh` passed 11 walk-throughs on the iPhone 16 Pro and iPhone SE (3rd generation) simulators, iOS 18.3. An unsigned Release build for iPhone succeeded at 24 MB.
+- **Not done:** nothing has run or been timed on a real iPhone.
+- **Not in the app:** optimal and strategy zones, hole briefing and Spot View, the Round Simulator, numbered Auto shot, and 3D putting. The caddie has one mapped tee per hole.
+- **Before an App Store release, a person needs to settle:** use of the club's name, scorecard and traced course data (see B2), the imagery terms, an app icon, and an Apple developer team for signing. The app ships `players/default.json` as its starting bag.
+
 ## T129 numbered Auto shot and API corrections · 2026-12-31
 
 Next task **T129** remains `in_progress` for verification. No later task started. See [QA and remaining Chrome steps](CADDIE_GREEN_QA.md) and the local package gap in B7.

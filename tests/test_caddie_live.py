@@ -187,3 +187,31 @@ def test_sand_ridge_caddie_live_tee_and_distance_modes():
     assert approach["plan_b"]["why"]
     assert approach["plan_b"]["avoid"]
     assert approach["plan_b"]["best_case"]
+
+
+def test_picked_lie_reaches_the_full_simulation(monkeypatch):
+    root = Path(__file__).resolve().parents[1]
+    if not (root / "data" / "processed" / "sand-ridge" / "manifest.json").is_file():
+        pytest.skip("Sand Ridge processed package not available.")
+    from golfseek import shot_browser
+    from golfseek.caddie_live import advise_shot
+    from golfseek.play_server import CourseRuntime
+
+    rt = CourseRuntime(root, "sand-ridge")
+    lies = []
+    sample = shot_browser._sample_cloud
+
+    def spy(runtime, body, **kw):
+        lies.append(body.get("lie_override"))
+        return sample(runtime, body, **kw)
+
+    monkeypatch.setattr(shot_browser, "_sample_cloud", spy)
+    spot = {"hole": 10, "location_mode": "distance", "distance_yd": 150}
+    fairway = advise_shot(rt, {**spot, "lie": "fairway"})
+    here = {"hole": 10, "location_mode": "map", "easting": fairway["start"]["easting"], "northing": fairway["start"]["northing"]}
+    lies.clear()
+    bunker = advise_shot(rt, {**here, "lie": "bunker"})
+    assert bunker["lie"] == "bunker"
+    assert set(lies) == {"bunker"}
+    # Sand costs ball speed, so the same spot takes more club.
+    assert bunker["optimal"]["typical_carry_yd"] > fairway["optimal"]["typical_carry_yd"]

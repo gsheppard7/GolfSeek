@@ -30,7 +30,7 @@ from golfseek.shot_api import (
     apply_club_ranges,
     flight_club,
 )
-from golfseek.strategy import WATER_SURFACES, WEDGE_IDS
+from golfseek.strategy import WATER_SURFACES, WEDGE_IDS, lob_for_distance
 
 BROWSER_SEED = 42_000_007
 BROWSER_DRAWS = 20
@@ -155,7 +155,11 @@ def browse_clubs(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
 
     # Build one best candidate line for EVERY eligible flight club in the bag.
     club_lines: list[tuple[dict[str, Any], Line]] = []
+    # Same rule as HoleStrategy.lines: the 58 is the only club at or under its full carry.
+    covered = lob_for_distance(strategy.clubs, target_yd) is not None
     for club in strategy.clubs:
+        if covered and club["id"] != "lob_wedge":
+            continue
         if club["id"] == "driver" and lie != "tee":
             continue
         typical_yd = float(club["typical_carry_yd"])
@@ -213,6 +217,8 @@ def browse_clubs(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
             "carry_target_yd": line.carry,
             "seed": BROWSER_SEED,
             "count": BROWSER_DRAWS,
+            # The full simulation must play the lie the golfer picked, not the mapped one.
+            "lie_override": lie_override if lie_override in allowed_lies else None,
         }
         if use_physics:
             summary = evaluate(strategy, request, _sample_cloud)

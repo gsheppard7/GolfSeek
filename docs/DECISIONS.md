@@ -476,3 +476,11 @@ Bulk projection saves fill unsaved holes only. Explicit single-plan saves remain
 Use one terrain canvas for the map, shot replay and putting. The active hole's green.v1 coverage supplies the supported cells, downhill directions and contours. A close view uses the analysis heights at 1× and the course aerial for context. Colour and surface grain are display effects. The map, green book and 3D practice view share an assumed Stimp setting by course and hole for this session. Saved pins, shot physics and scores stay independent of practice edits.
 
 Replay the selected simulation trial in order, preserving individual paths across drops and re-hits. Use simulation times when available. Untimed legacy paths have display timing only. A plan's sampled putt count has no corresponding coordinates. For a supported green finish, append one explicitly labeled practice read to the current pin. Single-shot replay stops at the shot finish. Neither path uses a temporary practice cup to complete a plan. Leave unsupported positions unset and let the golfer choose practice coordinates.
+
+## iPhone app · 2027-01-01
+
+Run everything on the phone in compiled Swift, with no server. A golfer can lose signal on a course, and the caddie has to answer within a couple of seconds. The Python stays the reference. `GolfSeekCore` reproduces NumPy's random numbers, so the same seed gives the same swings and answers can be compared exactly. After changing physics, strategy, putting, planner or finder code in Python, rerun `ios/scripts/export_course.py` and `ios/run-tests.sh`, then port the change.
+
+The course pack is generated from `courses/<id>` and the prepared package, and stays out of git. Physics uses the 1 m grid and the 3D view draws a 3 m mesh.
+
+Each golfer keeps their own shots, scorecard and plans on the phone. Water adds a penalty stroke to the count. Any score can be edited.
