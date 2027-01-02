@@ -23,6 +23,11 @@ def test_strategy_and_prior(monkeypatch):
     assert card["version"] == VERSION and card["draws"] == 8
     assert card["position_model"] == "position_value"
     assert result == shot_api.strategy_response(rt, body)
+    nullable = dict(body, preference=None)
+    assert result["preference"] == "balanced"
+    assert result["recommendation"]["expected_cost"] == card["costs"]["balanced"]
+    assert shot_api.strategy_response(rt, nullable) == result
+    assert nullable["preference"] is None
     json.dumps(result, allow_nan=False)
 
 

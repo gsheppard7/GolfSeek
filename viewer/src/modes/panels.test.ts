@@ -26,6 +26,14 @@ const point = (easting: number) =>
 function planner(over: Partial<ComponentProps<typeof HolePlannerPanel>> = {}) {
   return renderToStaticMarkup(
     createElement(HolePlannerPanel, {
+      mode: "compare",
+      onMode: noop,
+      onReplay: noop,
+      ball: null,
+      pin: null,
+      onBall: noop,
+      golfer: null,
+      dispersion: 1,
       hole: 4,
       par: 4,
       playerId: "default",
@@ -124,6 +132,30 @@ describe("InfoDisclosure", () => {
 });
 
 describe("hole planner", () => {
+  it("mounts both automatic modes in the production planner with shared conditions", () => {
+    const tee = planner({ mode: "hole", online: true });
+    expect(tee).toContain("Auto plan · mapped tee");
+    expect(tee).toContain("Simulate hole");
+    expect(tee).not.toContain("shot-number");
+    const empty = planner({ mode: "shot", online: true });
+    expect(empty).toContain('aria-label="Hole planning"');
+    expect(empty).toContain('aria-pressed="true">Auto shot');
+    expect(empty).toContain('for="shot-number"');
+    expect(empty).toContain('aria-label="Previous shot number"');
+    expect(empty).toContain('aria-label="Next shot number"');
+    expect(empty).toMatch(/<button[^>]*disabled=""[^>]*>Simulate auto shot/);
+    expect(empty).not.toContain("Plan A shot");
+    expect(empty).not.toContain("Wind · m/s");
+    const placed = planner({
+      mode: "shot", online: true, golfer: "Test bag",
+      ball: { point: { ...point(0), elevation: 10 }, lie: "fairway" }, pin: point(91.44),
+    });
+    expect(placed).toContain("Test bag");
+    expect(placed).toContain("fairway · 100 yd to pin");
+    expect(placed).toContain("Clear ball");
+    expect(placed).toMatch(/<button class="primary">Simulate auto shot/);
+  });
+
   it("renders offline with both plans, the round tab and the shot warning", () => {
     const html = planner();
     expect(html).toContain("Connect the matching course server to run simulations.");
@@ -250,6 +282,16 @@ describe("outcome readouts", () => {
 });
 
 describe("panels.css", () => {
+  it("keeps the switch, number controls and disclosures at 44 px and wraps Clear ball at 390 px", () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "panels.css"), "utf-8");
+    for (const selector of [".planner-modes button", ".simulator :is(button, input, select, summary)"]) {
+      const rule = css.split(selector + " {")[1].split("}")[0];
+      expect(rule).toContain("min-width: 44px");
+      expect(rule).toContain("min-height: 44px");
+    }
+    expect(css.split("@media (max-width: 390px)")[1]).toMatch(/\.clear-ball\s*\{\s*grid-column: 1 \/ -1/);
+  });
+
   it("gives every shell token a fallback", () => {
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "panels.css"), "utf-8");
     expect(css).toContain("var(--gs-pine-950, ");

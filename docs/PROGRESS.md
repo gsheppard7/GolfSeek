@@ -1,5 +1,21 @@
 # Progress
 
+## T129 numbered Auto shot and API corrections · 2026-12-31
+
+Next task **T129** remains `in_progress` for verification. No later task started. See [QA and remaining Chrome steps](CADDIE_GREEN_QA.md) and the local package gap in B7.
+
+- Hole Planner keeps Compare & round as its initial view. Auto plan and Auto shot share the current golfer, edited bag, spread, misses, wind and risk. Auto shot uses the picked position and stroke number, shows prior strokes, projection and penalty outcomes, and replays one numbered swing. Edits cancel both execution and cloud updates and clear the map and replay. A ball on the selected green uses assumed putts only.
+- Null strategy preferences now follow the omitted-field path through ranking and response generation. Putting checks for a whole-number hole from 1 through 18 before using it. No changes to course packages, saved formats or verification flags.
+- Changed `viewer/src/{App.tsx,DecisionMap.tsx,courseReplay.ts}`, `viewer/src/modes/{HolePlannerPanel.tsx,PlanPanel.tsx,SimulatePanel.tsx,autoShot.ts,autoShot.test.ts,panels.css,panels.test.ts}`, `src/golfseek/{shot_api,putting}.py`, `tests/test_{auto_shot,caddie_contract,putting_api}.py` and `docs/{TASKS,PROGRESS,CADDIE_GREEN_QA}.md`.
+
+### Verification
+
+- `.venv/bin/python -m pytest`, `npm --prefix viewer test` and `npm --prefix viewer run build` each exited 127. The worktree lacks the virtual environment and viewer dependencies. No installs were made.
+- `PYTHONPATH=src /opt/homebrew/bin/python3.11 -m pytest tests/test_auto_shot.py tests/test_caddie_contract.py tests/test_putting_api.py tests/test_position_planning.py --tb=short --disable-warnings` passed 41 and skipped five prepared-course checks. The test-only handler comparison matched the full decision and sampled swing at an identical start. The new API cases failed before the fixes and passed afterward.
+- `PYTHONPATH=src /opt/homebrew/bin/python3.11 -m pytest --tb=short --disable-warnings` with loopback exited 1 with 307 passed, 27 skipped and four missing-package failures in test_mayfield_discovery and test_publish. `PYTHONPATH=src /opt/homebrew/bin/python3.11 -m pytest tests/test_overnight_status.py --disable-warnings` passed four after the roadmap edit.
+- `node --input-type=module` with the in-memory test hook in CADDIE_GREEN_QA.md passed all six autoShot.test.ts checks. `node --check` passed for viewer/src/modes/{panels.test,autoShot}.ts and viewer/src/courseReplay.ts. These checks exclude React rendering, type checking and browser behavior.
+- Outstanding checks include the configured suites, build and desktop and 390 × 844 Chrome against the local prepared course and matching API. Confirm target sizes and layout, map placement, single-swing replay and clearing after edits with delayed responses.
+
 ## Sand Ridge green layers and 3D replay · 2026-12-31
 
 Direct viewer request. Next roadmap task remains T129 (in progress). No task status, saved pin, score, verification flag or course package changed.

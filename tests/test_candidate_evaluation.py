@@ -251,3 +251,30 @@ def test_browser_ranks_by_preference_and_counts_unfinished(monkeypatch):
         assert iron["decision_cost"] == card["costs"][preference]
         assert card["counts"]["unfinished"] == 1
         assert iron["green_rate"] == card["probabilities"]["green"] == (n - 1) / n
+
+
+def test_strategy_preference_default_and_overrides(monkeypatch):
+    from golfseek import hole_strategy, shot_api
+
+    fixture = model()
+    monkeypatch.setattr(shot_api, "_player", lambda *args: fixture.player)
+    monkeypatch.setattr(shot_api, "_pin_xy", lambda *args: fixture.pin)
+    effective = []
+
+    class RecordingStrategy(HoleStrategy):
+        def __init__(self, *args):
+            super().__init__(*args)
+            effective.append(self.preference)
+
+    monkeypatch.setattr(hole_strategy, "HoleStrategy", RecordingStrategy)
+
+    def run(expected, **changes):
+        result = shot_api.strategy_response(fixture.runtime, request(hole=1, **changes))
+        assert effective.pop() == result["preference"] == expected
+        winner = result["recommendation"]
+        assert winner["expected_cost"] == winner["caddie"]["costs"][expected]
+        return winner
+
+    assert run("balanced") == run("balanced", preference=None)
+    for preference in ("balanced", "conservative", "aggressive"):
+        run(preference, preference=preference)

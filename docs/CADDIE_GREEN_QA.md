@@ -1,5 +1,39 @@
 # Caddie and green integration review · 2026-12-31
 
+## T129 numbered Auto shot · 2026-12-31
+
+The production Hole Planner opens on Compare & round. Auto plan uses the mapped tee. Auto shot uses the current hole and the picked ball. Both send the current player, edited ranges with the selected spread, miss settings, wind and risk. A shot number includes prior penalties. The projected score adds the strokes already taken to the decision estimate. The single execution separately reports its penalty and any assumed putts. A green start has no swing or replay.
+
+### Checks in this worktree
+
+- The test-only handler comparison found the same opening decision and swing for Auto plan and shot 4 at the identical start with edited settings. The projection added three. The tests also exercised invalid terrain and lies, a green start and a miss without a drop. The strategy response matched in full for null and absent preferences. Green coverage, green reads and practice clouds returned the same invalid-hole error for invalid types and ranges.
+- `PYTHONPATH=src /opt/homebrew/bin/python3.11 -m pytest tests/test_auto_shot.py tests/test_caddie_contract.py tests/test_putting_api.py tests/test_position_planning.py --tb=short --disable-warnings` passed 41 and skipped five Sand Ridge cases.
+- `PYTHONPATH=src /opt/homebrew/bin/python3.11 -m pytest --tb=short --disable-warnings` with loopback exited 1 with 307 passed, 27 skipped, four failures and 22 warnings. Three Mayfield checks need discovery, QA and the published manifest. The Sand Ridge hand-map publication check needs processed features. See B7.
+- Six checks in `viewer/src/modes/autoShot.test.ts` passed using Node 24. These exercise request data, validation, late answers and errors, continuation and single-swing playback logic. The React rendering and CSS tests in `panels.test.ts` still need Vitest. Reproduce the Node fallback from the root with the following command.
+
+```sh
+node --input-type=module <<'JS'
+import {registerHooks} from "node:module";
+registerHooks({resolve(s,c,next) {
+  if (s === "vitest") return next("node:test",c);
+  if (s.startsWith(".") && !s.endsWith(".ts")) return next(s+".ts",c);
+  return next(s,c);
+}});
+await import("./viewer/src/modes/autoShot.test.ts");
+JS
+```
+
+### Required checks still open
+
+`.venv/bin/python -m pytest`, `npm --prefix viewer test` and `npm --prefix viewer run build` exited 127 because the virtual environment, Vitest and tsc are absent. Repeat all three with the B7 course packages and viewer dependencies. Neither desktop nor 390 × 844 Chrome ran here. The worktree lacks processed terrain and published courses.
+
+In both Chrome sizes with the matching Sand Ridge API, check the following before closing T129.
+
+1. Use the hole rail and map picker. Switch from Compare & round to Auto plan and Auto shot. Confirm the active mode, shot label, keyboard focus and 44 px targets. Check the drawer, map and Clear ball control at 390 px without horizontal page scrolling.
+2. Pick a mapped fairway. Compare the posted projected coordinates with the map pick and the returned start. For an exact tee comparison use the Auto plan opening coordinates and identical settings and seed in the shot request. Compare club and aim. Change shot 2 to 4 at the same lie and check the projection increases by two.
+3. Check that the panel and toolbar replay only the numbered swing and stop at its rest. A water re-hit stays at the previous lie and advances two strokes. An unmapped miss advances two to a valid drop or offers no continuation. A normal finish advances one. Check a selected-green start, another green, water and unavailable terrain.
+4. Delay both the simulation and cloud responses. Move or clear the ball, change the number, switch hole or player, edit the bag, miss, spread, wind or risk, and leave the mode. Check that old scores, errors, map paths, clouds and replay disappear and stay cleared after delayed successes and failures. Recheck comparison, saved plans and round playback.
+
 ## Combined checks before the Shot Simulator repair
 
 The orchestrator reported 315 Python tests passed, 287 viewer tests passed and a successful viewer build (exit 0). These results supersede the earlier dependency and package failures for that environment. They do not cover the subsequent repair or manual phone QA.
@@ -30,7 +64,7 @@ JS
 
 ## Roadmap evidence
 
-T129 remains in progress and is next. Its numbered Auto shot flow still needs verification against Auto plan. The owner integration is partial evidence for the dependent tasks. All seven remain todo.
+T129 remains in progress and is next. The handler comparison passed on test-only terrain. Prepared-course and browser checks are outstanding. The owner integration is partial evidence for the dependent tasks. All seven remain todo.
 
 | ID | Existing implementation and checks | Remaining acceptance |
 |---|---|---|

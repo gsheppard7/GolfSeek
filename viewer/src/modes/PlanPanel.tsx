@@ -93,6 +93,7 @@ function preset(club: Club) {
 export type PlanMode = "hole" | "shot" | "compare" | "strategy";
 export interface PlanBall {
   point: Sample;
+  greenHole?: number | null;
   lie: string;
 }
 export interface PlanProps {

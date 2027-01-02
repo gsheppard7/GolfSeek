@@ -9,6 +9,8 @@ from golfseek.features_holes import numbered_fairway_union
 from golfseek.play_server import CourseRuntime
 from golfseek.shot_api import _pin_xy
 from golfseek.hole_strategy import HoleStrategy
+from tests.test_candidate_evaluation import model
+from tests.test_putting_api import post
 
 
 @pytest.fixture(scope="module")
@@ -114,3 +116,75 @@ def test_single_execution_even_on_penalty(course, surface, monkeypatch):
     assert len(calls) == len(trial["shots"]) == 1
     assert trial["penalties"] == int(surface != "green")
     assert trial["score"] == {"water": None, "unknown": 5, "green": 4}[surface]
+
+
+@pytest.fixture
+def flat_course(monkeypatch):
+    """Test-only flat terrain, two clubs and a mapped test green."""
+    strategy = model()
+    rt = strategy.runtime
+    monkeypatch.setattr(planner, "_player", lambda runtime, body: strategy.player)
+    monkeypatch.setattr(planner, "_pin_xy", lambda runtime, hole: strategy.pin)
+    monkeypatch.setattr(planner, "scorecard_document", lambda runtime: {"holes": []})
+    return rt
+
+
+def test_numbered_shot_matches_auto_plan_with_edited_bag_and_wind(flat_course):
+    rt = flat_course
+    body = dict(
+        hole=1,
+        seed=7,
+        preference="conservative",
+        club_ranges={"iron8": {"lateral_std_yd": 5}},
+        miss={"lateral_bias_yd": -2, "execution_rate": 0.6},
+        wind_speed_m_s=3,
+        wind_from_deg=65,
+    )
+    status, plan = post(rt, "simulate-hole", body)
+    assert status == 200
+    opening = plan["trial"]["shots"][0]
+    picked = dict(body, **rt.tee_points()[1], shot_number=4)
+    status, result = post(rt, "simulate-shot", picked)
+    assert status == 200
+    (step,) = result["trial"]["shots"]
+    assert step["decision"] == opening["decision"]
+    assert step["shot"] == opening["shot"]
+    assert result["shot_number"] == 4
+    assert result["projected_score"] == 3 + opening["decision"]["expected_strokes"]
+
+
+def test_numbered_green_and_invalid_picks(flat_course):
+    rt = flat_course
+    picked = dict(hole=1, shot_number=4, **rt.tee_points()[1])
+    east, north = planner._pin_xy(rt, 1)
+    green = dict(picked, easting=east, northing=north + 1)
+    finish = planner.simulate_shot(rt, green)
+    assert finish["trial"] == dict(shots=[], penalties=0, putts=1, score=4)
+    assert finish["projected_score"] == 4
+    for surface in ("wetlands", "unknown"):
+        rt.resolve = lambda x, z: surface
+        assert post(rt, "simulate-shot", picked)[0] == 400
+    rt.valid[:] = False
+    status, error = post(rt, "simulate-shot", picked)
+    assert status == 400 and "valid terrain" in error["message"]
+
+
+def test_numbered_miss_without_playable_drop(flat_course, monkeypatch):
+    public_shot = planner._public_shot
+
+    def unmapped(*args, **kwargs):
+        shot = public_shot(*args, **kwargs)
+        shot["rest"]["surface_class"] = "unknown"
+        return shot
+
+    monkeypatch.setattr(planner, "_public_shot", unmapped)
+    monkeypatch.setattr(planner, "playable_drop", lambda *args: None)
+    body = dict(hole=1, shot_number=3, **flat_course.tee_points()[1])
+    status, result = post(flat_course, "simulate-shot", body)
+    assert status == 200
+    trial = result["trial"]
+    (step,) = trial["shots"]
+    assert step["shot"]["drop"] is None
+    assert trial["penalties"] == 1
+    assert trial["score"] is None and trial["putts"] is None
+    assert result["projected_score"] == 2 + step["decision"]["expected_strokes"]

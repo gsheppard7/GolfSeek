@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { fetchJson } from "../api";
+import {
+  continuation, publishIfCurrent, shotIssue, shotReplay, simulate, simulationInputs, type Simulation, type SimulationProps,
+} from "./autoShot";
 import { dropLabel, playOutcome, yard, type XY } from "../outcomes";
 import { requestCloud } from "../round";
-import type { PlanBall, PlanProps, Trial } from "./PlanPanel";
+import type { Trial } from "./PlanPanel";
 
 interface Option {
   club: string;
@@ -23,15 +25,6 @@ export interface Decision extends Option {
   green: number;
   alternatives: Option[];
 }
-interface Simulation {
-  shot_number?: number;
-  projected_score?: number;
-  trial: Trial;
-  pin: XY;
-  par: number | null;
-  seed: number;
-}
-
 function offset(deg: number) {
   return deg ? Math.abs(deg) + "° " + (deg > 0 ? "right" : "left") : "At pin";
 }
@@ -64,26 +57,26 @@ function Recommendation({ trial, index, number }: { trial: Trial; index: number;
           </span>
           <span>
             <b>
-              {d.water}/{d.completed}
+              {d.water}/{d.count}
             </b>
             Water
           </span>
           <span>
             <b>
-              {d.unknown}/{d.completed}
+              {d.unknown}/{d.count}
             </b>
             Unmapped
           </span>
         </div>
         <small>
-          Estimated strokes include this swing. {d.green}/{d.completed} finished on the green.
+          Estimated strokes include this swing. {d.green}/{d.count} finished on the green.
         </small>
         {d.completed < d.count && <small className="risk-note">{d.count - d.completed} incomplete draws.</small>}
       </div>
       <details className="plan-setup">
         <summary>Why this shot? · {d.screened.toLocaleString()} lines screened</summary>
         <p className="note">
-          Lowest estimated strokes among the finalists. Each finish gets its own follow-up estimate. Water costs a
+          Ranked by estimated strokes and the selected risk preference. Each finish gets its own follow-up estimate. Water costs a
           stroke and a replay. Unmapped misses cost a stroke and a drop.
         </p>
         <table className="comparison">
@@ -105,10 +98,10 @@ function Recommendation({ trial, index, number }: { trial: Trial; index: number;
                   </small>
                 </th>
                 <td>
-                  {o.water}/{o.completed}
+                  {o.water}/{d.count}
                 </td>
                 <td>
-                  {o.unknown}/{o.completed}
+                  {o.unknown}/{d.count}
                 </td>
                 <td>{o.expected_strokes.toFixed(2)}</td>
               </tr>
@@ -121,59 +114,46 @@ function Recommendation({ trial, index, number }: { trial: Trial; index: number;
   );
 }
 
-function shotIssue(ball: PlanBall | null, validStroke: boolean) {
-  if (!ball) return "Tap your ball’s location on the map.";
-  if (ball.point.elevation == null) return "Pick a position on valid terrain.";
-  if (ball.lie === "water") return "Pick your replay or drop position outside the water.";
-  if (ball.lie === "unknown") return "Unmapped ground. Pick a mapped lie or drop position.";
-  if (!validStroke) return "Enter a positive whole shot number.";
-  return "";
-}
-
-export function SimulatePanel({
-  mode,
-  ball,
-  pin,
-  onBall,
-  clubs,
-  miss,
-  golfer,
-  hole,
-  online,
-  wind,
-  windFrom,
-  onWind,
-  onWindFrom,
-  onFit,
-  onScene,
-}: PlanProps) {
+export function SimulatePanel(props: SimulationProps) {
+  const {
+    mode, ball, pin, onBall, golfer, hole, online, wind, windFrom, onWind, onWindFrom,
+    onFit, onScene, onReplay, playerName,
+  } = props;
   const single = mode === "shot";
   const [stroke, setStroke] = useState("2");
   const number = Number(stroke);
   const validStroke = Number.isSafeInteger(number) && number > 0;
   const distance =
     ball && pin ? yard(Math.hypot(ball.point.easting - pin.easting, ball.point.northing - pin.northing)) : null;
-  const issue = shotIssue(ball, validStroke);
+  const issue = single ? shotIssue(ball, number, hole) : "";
+  const inputs = simulationInputs(props, stroke);
   const continuationSeed = useRef(7);
   const [result, setResult] = useState<Simulation | null>(null);
   const [index, setIndex] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const running = useRef<AbortController | null>(null);
+  const cloudRequest = useRef<AbortController | null>(null);
   const setup = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     setResult(null);
+    setIndex(0);
     setBusy(false);
     setError("");
     onScene(null);
-    return () => running.current?.abort();
-  }, [clubs, miss, wind, windFrom, onScene, ball, stroke]);
+    return () => {
+      running.current?.abort();
+      running.current = null;
+      cloudRequest.current?.abort();
+    };
+  }, [inputs.key, onScene, ball, props.clubs, props.miss]);
 
   useEffect(() => {
     if (!result?.trial.shots.length) return;
     const { trial, pin } = result;
     const decision = trial.shots[index].decision!;
     const ctl = new AbortController();
+    cloudRequest.current = ctl;
     const scene = {
       shotNumber: result.shot_number,
       pin,
@@ -185,59 +165,41 @@ export function SimulatePanel({
     };
     onScene({ ...scene, cloud: null });
     setError("");
-    requestCloud(decision.request, ctl.signal)
-      .then((cloud) => {
-        if (!ctl.signal.aborted) onScene({ ...scene, cloud });
-      })
-      .catch((err) => {
-        if (!ctl.signal.aborted) setError(String(err));
-      });
+    void publishIfCurrent(
+      requestCloud(decision.request, ctl.signal), ctl.signal,
+      (cloud) => onScene({ ...scene, cloud }), setError,
+    );
     return () => ctl.abort();
   }, [result, index, onScene]);
 
   async function run() {
-    if (single && issue) return;
+    if (issue || busy || !online) return;
     const ctl = new AbortController();
+    cloudRequest.current?.abort();
     running.current = ctl;
     setBusy(true);
     setError("");
+    setResult(null);
+    onScene(null);
     if (setup.current) setup.current.open = false;
-    try {
-      const value = await fetchJson<Simulation>(single ? "/api/simulate-shot" : "/api/simulate-hole", {
-        method: "POST",
-        signal: ctl.signal,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          hole,
-          ...(single && ball
-            ? { easting: ball.point.easting, northing: ball.point.northing, shot_number: number }
-            : {}),
-          seed: result ? result.seed + 10 : continuationSeed.current,
-          club_ranges: Object.fromEntries(clubs.map((club) => [club.id, club])),
-          miss,
-          wind_speed_m_s: Number(wind),
-          wind_from_deg: Number(windFrom),
-        }),
-      });
-      if (ctl.signal.aborted) return;
+    const seed = result ? result.seed + 10 : continuationSeed.current;
+    await publishIfCurrent(simulate(inputs, seed, ctl.signal), ctl.signal, (value) => {
       setIndex(0);
       setResult(value);
       if (!single) onFit();
-    } catch (err) {
-      if (!ctl.signal.aborted) setError(String(err));
-    } finally {
-      if (ctl === running.current) setBusy(false);
-    }
+    }, setError);
+    if (ctl === running.current) setBusy(false);
   }
 
   const trial = result?.trial;
   const shot = trial?.shots[0]?.shot;
   const outcome = shot && playOutcome(shot);
-  const nextNumber = number + 1 + (outcome?.penalty ?? 0);
+  const next = single && trial && outcome ? continuation(trial, number, outcome) : null;
   return (
-    <section className="mode-panel planner simulator">
+    <section className="mode-panel planner simulator gs-panel">
       <div className="kicker">
-        Hole {hole} · {single ? "Auto shot" : "mapped tee"}
+        Hole {hole} · {single ? "Auto shot" : "Auto plan · mapped tee"}
+        {playerName && ` · ${playerName}`}
         {result?.par ? ` · par ${result.par}` : ""}
       </div>
       {single ? (
@@ -259,6 +221,8 @@ export function SimulatePanel({
             <input
               id="shot-number"
               type="number"
+              aria-describedby="shot-guidance"
+              aria-invalid={!validStroke}
               min="1"
               step="1"
               inputMode="numeric"
@@ -274,13 +238,9 @@ export function SimulatePanel({
               </button>
             )}
           </div>
-          {issue ? (
-            <small role="status" className={ball ? "risk-note" : ""}>
-              {issue}
-            </small>
-          ) : (
-            <small>Count prior penalties. Tap the map again to move the ball.</small>
-          )}
+          <small id="shot-guidance" role="status" className={issue && ball ? "risk-note" : ""}>
+            {issue || "Count prior penalties. Tap the map again to move the ball."}
+          </small>
         </div>
       ) : (
         !trial && (
@@ -293,27 +253,29 @@ export function SimulatePanel({
           </>
         )
       )}
-      <details ref={setup} className="plan-setup">
-        <summary>
-          Golfer &amp; wind · {wind} m/s from {windFrom}°
-        </summary>
-        <div className="two">
-          <label>
-            Wind · m/s
-            <input type="number" min="0" max="40" value={wind} onChange={(e) => onWind(e.target.value)} />
-          </label>
-          <label>
-            From · degrees
-            <input type="number" value={windFrom} onChange={(e) => onWindFrom(e.target.value)} />
-          </label>
-        </div>
-        {golfer}
-        <small>Edits apply immediately. Save golfer to keep them for later.</small>
-      </details>
+      {onWind && onWindFrom ? (
+        <details ref={setup} className="plan-setup">
+          <summary>
+            Golfer &amp; wind · {wind} m/s from {windFrom}°
+          </summary>
+          <div className="two">
+            <label>
+              Wind · m/s
+              <input type="number" min="0" max="40" value={wind} onChange={(e) => onWind(e.target.value)} />
+            </label>
+            <label>
+              From · degrees
+              <input type="number" value={windFrom} onChange={(e) => onWindFrom(e.target.value)} />
+            </label>
+          </div>
+          {golfer}
+          <small>Edits apply immediately. Save golfer to keep them for later.</small>
+        </details>
+      ) : golfer}
       <div className="controls">
         <button
           className="primary"
-          disabled={busy || !online || !wind || !windFrom || (single && !!issue)}
+          disabled={busy || !online || !wind || !windFrom || !!issue}
           onClick={run}
         >
           {busy
@@ -337,16 +299,23 @@ export function SimulatePanel({
         (shot ? (
           <>
             <Recommendation trial={trial} index={index} number={result.shot_number ?? index + 1} />
+            {onReplay && (trial.shots[index].shot.trajectory?.length ?? 0) > 1 && !trial.shots[index].shot.endpointOnly && (
+              <button type="button" className="wide"
+                onClick={() => onReplay(shotReplay(trial.shots[index], result.shot_number ?? index + 1))}>
+                Replay shot {result.shot_number ?? index + 1} in 3D
+              </button>
+            )}
             <small>Gold ring = aim · white diamond = median finish · numbers = simulated finishes</small>
             {single ? (
               <>
-                <h3>Projected hole score · {result.projected_score?.toFixed(2)}</h3>
+                <h3 role="status">Projected hole score · {result.projected_score?.toFixed(2)}</h3>
                 <small>{number - 1} already taken + estimated strokes from here</small>
                 <h3>One simulated finish</h3>
                 <p className="note">
                   {yard(shot.carry_m)} yd carry → {shot.rest.surface_class.replaceAll("_", " ")} ·{" "}
                   {yard(shot.distance_remaining_m ?? 0)} yd left
                 </p>
+                <small>1 swing · {trial.penalties} {trial.penalties === 1 ? "penalty" : "penalties"}</small>
                 {outcome?.penalty === 1 && (
                   <small className="risk-note">{dropLabel(shot) || "+1 · replay from previous lie"}</small>
                 )}
@@ -355,17 +324,17 @@ export function SimulatePanel({
                     Score {trial.score} with {trial.putts} assumed putt{trial.putts === 1 ? "" : "s"}
                   </small>
                 ) : (
-                  outcome &&
-                  (outcome.replay || outcome.next) && (
+                  next && (
                     <button
+                      type="button"
                       className="next-shot"
                       onClick={() => {
                         continuationSeed.current = result.seed + 1;
-                        setStroke(String(nextNumber));
-                        if (!outcome.replay) onBall(outcome.next);
+                        setStroke(String(next.number));
+                        if (next.point) onBall(next.point);
                       }}
                     >
-                      {outcome.replay ? "Replay" : shot.drop ? "Use drop" : "Use finish"} for shot {nextNumber}
+                      {next.label} for shot {next.number}
                     </button>
                   )
                 )}
@@ -395,11 +364,11 @@ export function SimulatePanel({
             )}
           </>
         ) : (
-          <div className="verdict auto-pick">
+          <div className="verdict auto-pick" role="status">
             <div className="kicker">Shot {number} · green</div>
             <strong>Putter · {distance} yd to pin</strong>
             <span>
-              {trial.putts} assumed putt{trial.putts === 1 ? "" : "s"} · projected score {trial.score}
+              {number - 1} already taken + {trial.putts} assumed putt{trial.putts === 1 ? "" : "s"} · projected score {trial.score}
             </span>
             <small>The line points to the pin. Auto plan assumes putts without modeling break.</small>
           </div>

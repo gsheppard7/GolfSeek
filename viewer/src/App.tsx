@@ -19,6 +19,7 @@ import {
 } from "./outcomes";
 import { ShotProfile, SurfaceBar } from "./OutcomePanel";
 import type { PlanBall, PlanMode, PlanScene } from "./modes/PlanPanel";
+import { shotReplay } from "./modes/autoShot";
 import { HolePlannerPanel } from "./modes/HolePlannerPanel";
 import { FirstPersonHud } from "./FirstPersonAimpoint";
 import { OnCoursePanel } from "./modes/OnCoursePanel";
@@ -32,7 +33,7 @@ import {
   type ShotBrowserOverlay,
 } from "./plannerApi";
 import { pinDistanceText, strokesText, zoneAt, zoneStyle, type ZoneScene } from "./strategyZones";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { RoundPanel } from "./RoundPanel";
 import {
@@ -288,7 +289,7 @@ export function App() {
   const [healthError, setHealthError] = useState("");
   const [retry, setRetry] = useState(0);
   const [switcher, setSwitcher] = useState(false);
-  const [planMode, setPlanMode] = useState<PlanMode>("hole");
+  const [planMode, setPlanMode] = useState<PlanMode>("compare");
   const [planBall, setPlanBall] = useState<PlanBall | null>(null);
   const [plan, setPlan] = useState<PlanScene | null>(null);
   const [view, setView] = useState<AppView>(LANDING);
@@ -1327,6 +1328,25 @@ export function App() {
   const planning = appMode === "plan";
   const shooting = appMode === "shot";
   const autoShot = planning && planMode === "shot";
+  const showPlan = useCallback((scene: PlanScene | null) => {
+    setPlan(scene);
+    if (!scene) {
+      setReplay(null);
+      setPovPickBall(false);
+      setCameraView((current) => current.mode === "eye" ? { mode: "orbit" } : current);
+    }
+  }, []);
+
+  function placePlanBall(point: Sample | null, surface?: string) {
+    showPlan(null);
+    if (!point) {
+      setPlanBall(null);
+      return;
+    }
+    // A miss may land on another fairway. Resolve across the whole course.
+    const picked = pickSurfacePolygon(featurePolygons, point.xEast, point.zSouth);
+    setPlanBall({ point, lie: surface ?? picked?.canonicalClass ?? "unknown", greenHole: picked?.hole });
+  }
   // Never draw another hole's zones while a panel remounts or a late reply arrives.
   const { zones: zoneView, optimalZones: shownOptimalZones } = visibleOverlays(view, appMode, selectedHole, {
     zones: zoneScene,
@@ -1530,9 +1550,9 @@ export function App() {
       });
       return;
     }
-    const ballPt = oncourseBall ?? shotBall ?? startPoint;
+    const ballPt = autoShot ? planBall?.point : oncourseBall ?? shotBall ?? startPoint;
     if (ballPt && pinSample) {
-      const targetPt = (shotTargetMode === "custom" && shotTarget) ? shotTarget : pinSample;
+      const targetPt = !autoShot && shotTargetMode === "custom" && shotTarget ? shotTarget : pinSample;
       openFirstPersonPov({
         startX: ballPt.xEast,
         startZ: ballPt.zSouth,
@@ -1844,7 +1864,8 @@ export function App() {
     setMovePin(false);
     setPlan(null);
     setPlanBall(null);
-    setPlanMode("hole");
+    setReplay(null);
+    setPlanMode("compare");
     setShotOverlay(null);
     setShotCloud(null);
     setOptimalZones(null);
@@ -2114,12 +2135,28 @@ export function App() {
         {planning &&
           (typeof selectedHole === "number" && playerClubs.length ? (
             <HolePlannerPanel
+              mode={planMode}
+              onMode={(mode) => {
+                setPractice(false);
+                setOptimalZones(null);
+                setZoneScene(null);
+                placePlanBall(null);
+                setPlanMode(mode);
+              }}
+              ball={planBall}
+              pin={pinSample}
+              golfer={golferFields}
+              onBall={(position) => {
+                const point = position && sampleFromEasting(position.easting, position.northing);
+                placePlanBall(point, position?.surface_class);
+              }}
               onReplay={playReplay}
               key={contextKey}
               courseId={courseId}
               preference={preference}
               miss={golferMiss}
               ranges={clubRangeBag()}
+              dispersion={dispersion}
               onFocus={focusPoints}
               hole={selectedHole}
               par={selectedScorecard?.par || null}
@@ -2130,7 +2167,7 @@ export function App() {
               windFrom={windFrom}
               online={!!playServerOk}
               onSelectHole={(h) => applyHoleOverlaySelection(h)}
-              onScene={setPlan}
+              onScene={showPlan}
               onOptimalZones={setOptimalZones}
               onFit={fitHole}
               savedStrategies={savedStrategies}
@@ -3005,7 +3042,9 @@ export function App() {
                 </button>
               )}
               {!!viewShot?.trajectory?.length && !viewShot.endpointOnly && <MapButton icon="play" label="Replay in 3D"
-                onClick={()=>playShot(viewShot,planStep?.club)}/>}
+                onClick={() => planStep && plan?.shotNumber
+                  ? playReplay(shotReplay(planStep, plan.shotNumber))
+                  : playShot(viewShot, planStep?.club)} />}
               <MapButton icon="fit" label="Fit hole" onClick={fitHole} />
               <MapButton
                 icon={topDown ? "cube" : "plan"}
@@ -3251,7 +3290,9 @@ export function App() {
                 if (cameraView.mode === "eye" && !povPickBall) return;
                 if (cameraView.mode === "eye" && povPickBall) {
                   setPovPickBall(false);
-                  if (oncourse) {
+                  if (autoShot) {
+                    placePlanBall(next);
+                  } else if (oncourse) {
                     setOncoursePickMode("ball");
                     setOncourseBall(next);
                   } else if (shooting) {
@@ -3288,10 +3329,7 @@ export function App() {
                   return;
                 }
                 if (autoShot) {
-                  // Resolve against the entire course, as the server does for a miss across holes.
-                  const picked = pickSurfacePolygon(featurePolygons, next.xEast, next.zSouth);
-                  setPlan(null);
-                  setPlanBall({ point: next, lie: picked?.canonicalClass ?? "unknown" });
+                  placePlanBall(next);
                   return;
                 }
                 if (planning || roundReviewLine || caddieReviewStep) return;
